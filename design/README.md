@@ -6,6 +6,15 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `edge_peek.py`: the opening move, when the mouse reaches the screen edge
 - `render.sh`: renders everything into `gifs/`
 
+## Character
+
+Everything the app tells the user comes from Peeko: no bare panels, pop-ups or system wording. Data may sit under what Peeko says, never without it.
+
+- Speaks in the first person, in one short sentence that fits on one or two bubble lines.
+- Calm, curious and a little dry. Notices things, does not lecture, never blames the user.
+- Stays honest: a joke never hides a problem, and a problem is named plainly (which part, how much).
+- Face and words agree: when Peeko says it is hot, Peeko looks hot.
+
 ## Design rules
 
 - Three gills per side in every pose, unless hidden behind the screen edge. They show the mood: up when happy, hanging when sad or asleep.

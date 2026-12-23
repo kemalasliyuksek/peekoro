@@ -8,9 +8,11 @@ fn main() {
         "qml/fallback/EdgeWindow.qml"
     };
     println!("cargo::rerun-if-changed=cpp/window.h");
-    CxxQtBuilder::new_qml_module(
-        QmlModule::new("dev.peekoro.app").qml_files(["qml/Main.qml", edge_window]),
-    )
+    CxxQtBuilder::new_qml_module(QmlModule::new("dev.peekoro.app").qml_files([
+        "qml/Main.qml",
+        "qml/Bubble.qml",
+        edge_window,
+    ]))
     .qt_module("Quick")
     .qt_module("Network")
     .files(["src/view.rs"])
@@ -20,6 +22,7 @@ fn main() {
         "assets/hint.png",
         "assets/walk.png",
         "assets/idle.png",
+        "assets/hot.png",
     ])
     .build();
 }

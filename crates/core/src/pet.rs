@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use crate::presence::{Goal, Presence, Timing};
-use crate::shapes::{HINT, IDLE, PEEK, WALK};
+use crate::shapes::{HINT, HOT, IDLE, PEEK, WALK};
 use crate::trigger::Trigger;
 
 /// x, y, width, height
@@ -35,6 +35,7 @@ pub enum Sheet {
     Peek,
     Walk,
     Idle,
+    Hot,
 }
 
 impl Sheet {
@@ -44,6 +45,7 @@ impl Sheet {
             Sheet::Peek => &PEEK,
             Sheet::Walk => &WALK,
             Sheet::Idle => &IDLE,
+            Sheet::Hot => &HOT,
         }
     }
 
@@ -55,7 +57,7 @@ impl Sheet {
         match self {
             Sheet::Hint => (HINT_WIDTH, STAGE_HEIGHT),
             Sheet::Peek => (PEEK_WIDTH, STAGE_HEIGHT),
-            Sheet::Walk | Sheet::Idle => (POSE_WIDTH, 46),
+            Sheet::Walk | Sheet::Idle | Sheet::Hot => (POSE_WIDTH, 46),
         }
     }
 }
@@ -77,6 +79,7 @@ pub struct Pet {
     resting: Duration,
     /// Time since the paws started to tap, if they are tapping.
     tapping: Option<Duration>,
+    hot: bool,
 }
 
 impl Default for Pet {
@@ -86,6 +89,7 @@ impl Default for Pet {
             presence: Presence::new(Timing::default()),
             resting: Duration::ZERO,
             tapping: None,
+            hot: false,
         }
     }
 }
@@ -99,6 +103,16 @@ impl Pet {
 
     pub fn set_hovered(&mut self, hovered: bool) {
         self.presence.set_pointer_near(hovered);
+    }
+
+    /// Whether the computer is too hot, which shows on its face.
+    pub fn set_hot(&mut self, hot: bool) {
+        self.hot = hot;
+    }
+
+    /// Standing outside, ready to talk.
+    pub fn is_out(&self) -> bool {
+        self.presence.goal() == Goal::Out && self.presence.reveal() >= 2.0
     }
 
     pub fn click(&mut self) {
@@ -178,7 +192,7 @@ impl Pet {
         }
         if reveal >= 2.0 {
             return Sprite {
-                sheet: Sheet::Idle,
+                sheet: if self.hot { Sheet::Hot } else { Sheet::Idle },
                 frame: looped(IDLE.len()),
                 x: OUT_X,
                 y: POSE_TOP,

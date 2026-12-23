@@ -3,10 +3,14 @@
 use std::pin::Pin;
 use std::time::{Duration, Instant};
 
-use cxx_qt::CxxQtType;
-use cxx_qt_lib::QString;
+use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::{QRectF, QString};
 use peekoro_core::pet::{Pet, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
 use peekoro_core::placement::{DEFAULT_ANCHOR, top_margin};
+use peekoro_core::speech::Speech;
+use peekoro_core::vitals::{Gpu, HeatWatch, Vitals};
+
+use crate::readings::{INTERVAL, Readings};
 
 /// Size of one sprite pixel, before rounding it to whole screen pixels.
 const SPRITE_SCALE: f64 = 3.0;
@@ -21,6 +25,8 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qrectf.h");
+        type QRectF = cxx_qt_lib::QRectF;
     }
 
     unsafe extern "C++" {
@@ -37,7 +43,13 @@ pub mod ffi {
 
         #[namespace = "peekoro"]
         #[cxx_name = "setInputShape"]
-        fn set_input_shape(window: Pin<&mut QQuickWindow>, rects: &[i32], pixel: f64);
+        fn set_input_shape(
+            window: Pin<&mut QQuickWindow>,
+            rects: &[i32],
+            stage_width: f64,
+            pixel: f64,
+            bubble: &QRectF,
+        );
 
         #[namespace = "peekoro"]
         #[cxx_name = "requestFrame"]
@@ -62,6 +74,19 @@ pub mod ffi {
         #[qproperty(i32, sprite_width, READ, NOTIFY)]
         #[qproperty(i32, sprite_height, READ, NOTIFY)]
         #[qproperty(bool, mirrored, READ, NOTIFY)]
+        #[qproperty(bool, talking, READ, NOTIFY)]
+        #[qproperty(QString, line, READ, NOTIFY)]
+        #[qproperty(i32, cpu, READ, NOTIFY)]
+        #[qproperty(i32, cpu_temp, READ, NOTIFY)]
+        #[qproperty(bool, cpu_hot, READ, NOTIFY)]
+        #[qproperty(i32, gpu, READ, NOTIFY)]
+        #[qproperty(i32, gpu_temp, READ, NOTIFY)]
+        #[qproperty(bool, gpu_hot, READ, NOTIFY)]
+        #[qproperty(bool, gpu_asleep, READ, NOTIFY)]
+        #[qproperty(i32, ram, READ, NOTIFY)]
+        #[qproperty(i32, battery, READ, NOTIFY)]
+        /// Where the bubble is in the window, so that it takes the pointer too.
+        #[qproperty(QRectF, bubble)]
         type PetView = super::PetViewRust;
 
         #[qinvokable]
@@ -87,6 +112,8 @@ pub mod ffi {
         #[qinvokable]
         fn top_margin(&self, screen_height: i32, window_height: i32) -> i32;
     }
+
+    impl cxx_qt::Threading for PetView {}
 }
 
 pub struct PetViewRust {
@@ -105,12 +132,31 @@ pub struct PetViewRust {
     sprite_height: i32,
     mirrored: bool,
 
+    talking: bool,
+    line: QString,
+    /// Readings are -1 when unknown.
+    cpu: i32,
+    cpu_temp: i32,
+    cpu_hot: bool,
+    gpu: i32,
+    gpu_temp: i32,
+    gpu_hot: bool,
+    gpu_asleep: bool,
+    ram: i32,
+    battery: i32,
+    bubble: QRectF,
+
     pet: Pet,
+    speech: Speech,
+    heat: HeatWatch,
+    hot: bool,
+    vitals: Vitals,
+    readings: Option<Readings>,
     last_tick: Option<Instant>,
     /// While above zero, the trigger still holds the pointer for the window.
     handover: u8,
     /// What the window's input shape was last built from.
-    shape: (Vec<i32>, f64),
+    shape: (Vec<i32>, f64, QRectF),
 }
 
 impl Default for PetViewRust {
@@ -130,10 +176,27 @@ impl Default for PetViewRust {
             sprite_width: Sheet::Peek.size().0,
             sprite_height: Sheet::Peek.size().1,
             mirrored: false,
+            talking: false,
+            line: QString::default(),
+            cpu: -1,
+            cpu_temp: -1,
+            cpu_hot: false,
+            gpu: -1,
+            gpu_temp: -1,
+            gpu_hot: false,
+            gpu_asleep: false,
+            ram: -1,
+            battery: -1,
+            bubble: QRectF::default(),
             pet: Pet::default(),
+            speech: Speech::default(),
+            heat: HeatWatch::default(),
+            hot: false,
+            vitals: Vitals::default(),
+            readings: None,
             last_tick: None,
             handover: 0,
-            shape: (Vec::new(), 0.0),
+            shape: (Vec::new(), 0.0, QRectF::default()),
         }
     }
 }
@@ -219,9 +282,15 @@ impl ffi::PetView {
                 .into_iter()
                 .flat_map(|(x, y, w, h)| [x, y, w, h])
                 .collect();
-            let shape = (rects, pixel);
+            let bubble = if self.pet.is_out() {
+                self.bubble.clone()
+            } else {
+                QRectF::default()
+            };
+            let shape = (rects, pixel, bubble);
             if self.shape != shape {
-                ffi::set_input_shape(window, &shape.0, pixel);
+                let stage_width = f64::from(STAGE_WIDTH) * pixel;
+                ffi::set_input_shape(window, &shape.0, stage_width, pixel, &shape.2);
                 self.as_mut().rust_mut().shape = shape;
             }
         }
@@ -231,7 +300,45 @@ impl ffi::PetView {
         top_margin(screen_height, window_height, DEFAULT_ANCHOR)
     }
 
+    /// Peeko starts talking once it stands outside, and only then are readings taken.
+    fn converse(mut self: Pin<&mut Self>) {
+        let out = self.pet.is_out();
+        if out == self.readings.is_some() {
+            return;
+        }
+        let readings = out.then(|| {
+            let thread = self.qt_thread();
+            Readings::start(move |vitals| {
+                // Fails only when the app is closing
+                let _ = thread.queue(move |view| view.hear(vitals));
+            })
+        });
+        let mut rust = self.as_mut().rust_mut();
+        rust.readings = readings;
+        if out {
+            rust.speech.begin();
+            rust.vitals = Vitals::default();
+            rust.heat = HeatWatch::default();
+            rust.hot = false;
+            rust.pet.set_hot(false);
+        }
+    }
+
+    fn hear(mut self: Pin<&mut Self>, vitals: Vitals) {
+        if self.readings.is_none() {
+            return;
+        }
+        let mut rust = self.as_mut().rust_mut();
+        let hot = rust.heat.update(&vitals, INTERVAL);
+        rust.pet.set_hot(hot);
+        rust.speech.update(&vitals, hot);
+        rust.hot = hot;
+        rust.vitals = vitals;
+        self.publish();
+    }
+
     fn publish(mut self: Pin<&mut Self>) {
+        self.as_mut().converse();
         macro_rules! update {
             ($field:ident, $changed:ident, $value:expr) => {
                 let value = $value;
@@ -248,6 +355,7 @@ impl ffi::PetView {
             Sheet::Peek => "peek",
             Sheet::Walk => "walk",
             Sheet::Idle => "idle",
+            Sheet::Hot => "hot",
         };
         let ticking = self.pet.needs_ticks();
         if ticking && !self.ticking {
@@ -273,5 +381,31 @@ impl ffi::PetView {
         );
         update!(pet_shown, pet_shown_changed, self.pet.is_visible());
         update!(ticking, ticking_changed, ticking);
+
+        let vitals = self.vitals;
+        let whole = |value: Option<f32>| value.map_or(-1, |v| v.round() as i32);
+        let gpu_temp = match vitals.gpu {
+            Some(Gpu::Awake { temp, .. }) => temp,
+            _ => None,
+        };
+        let asleep = vitals.gpu == Some(Gpu::Asleep);
+        update!(talking, talking_changed, self.pet.is_out());
+        if self.talking {
+            // While the bubble fades out it keeps what it said last
+            update!(line, line_changed, QString::from(self.speech.line()));
+            update!(cpu, cpu_changed, whole(vitals.cpu));
+            update!(cpu_temp, cpu_temp_changed, whole(vitals.cpu_temp));
+            update!(cpu_hot, cpu_hot_changed, self.hot && vitals.cpu_is_hot());
+            update!(gpu, gpu_changed, whole(vitals.gpu_load()));
+            update!(gpu_temp, gpu_temp_changed, whole(gpu_temp));
+            update!(gpu_hot, gpu_hot_changed, self.hot && vitals.gpu_is_hot());
+            update!(gpu_asleep, gpu_asleep_changed, asleep);
+            update!(ram, ram_changed, whole(vitals.ram));
+            update!(
+                battery,
+                battery_changed,
+                whole(vitals.battery.map(|b| b.level))
+            );
+        }
     }
 }

@@ -1,0 +1,218 @@
+//! What Peeko says about the computer. The character is described in design/README.md.
+
+use crate::vitals::Vitals;
+
+const LOW_BATTERY: f32 = 15.0;
+const FULL_RAM: f32 = 90.0;
+const BUSY: f32 = 80.0;
+/// Readings in a row before the subject changes, so that Peeko does not chatter.
+const STEADY: u8 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Subject {
+    LowBattery,
+    HotCpu,
+    HotGpu,
+    FullRam,
+    BusyCpu,
+    BusyGpu,
+    Calm,
+}
+
+impl Subject {
+    /// The most pressing thing comes first.
+    fn of(vitals: &Vitals, hot: bool) -> Self {
+        let above = |value: Option<f32>, limit: f32| value.is_some_and(|v| v >= limit);
+        if vitals
+            .battery
+            .is_some_and(|b| b.draining && b.level <= LOW_BATTERY)
+        {
+            Subject::LowBattery
+        } else if hot && vitals.cpu_is_hot() {
+            Subject::HotCpu
+        } else if hot && vitals.gpu_is_hot() {
+            Subject::HotGpu
+        } else if above(vitals.ram, FULL_RAM) {
+            Subject::FullRam
+        } else if above(vitals.cpu, BUSY) {
+            Subject::BusyCpu
+        } else if above(vitals.gpu_load(), BUSY) {
+            Subject::BusyGpu
+        } else {
+            Subject::Calm
+        }
+    }
+
+    fn lines(self) -> &'static [&'static str] {
+        match self {
+            Subject::LowBattery => &[
+                "The battery is nearly empty. Got a charger?",
+                "We're running low. Plug us in soon?",
+            ],
+            Subject::HotCpu => &[
+                "Phew. The CPU is really hot.",
+                "The CPU is boiling. I'd open a window.",
+            ],
+            Subject::HotGpu => &[
+                "Phew. The GPU is really hot.",
+                "The GPU is boiling. I prefer cool water.",
+            ],
+            Subject::FullRam => &[
+                "It's crowded in here. RAM is almost full.",
+                "RAM is almost full. Close something big?",
+            ],
+            Subject::BusyCpu => &[
+                "The CPU is working hard. I'm just watching.",
+                "Busy CPU. Something big going on?",
+            ],
+            Subject::BusyGpu => &[
+                "The GPU is working hard. Is it a game?",
+                "Busy GPU. Can I watch too?",
+            ],
+            Subject::Calm => &[
+                "All calm here.",
+                "Nice and quiet. I like it.",
+                "Everything's fine. I checked.",
+                "Smooth waters today.",
+                "Nothing to worry about.",
+            ],
+        }
+    }
+}
+
+/// What is said before the first reading arrives.
+pub const LOOKING: &str = "Let me have a look...";
+
+#[derive(Debug, Default)]
+pub struct Speech {
+    current: Option<(Subject, &'static str)>,
+    /// How many readings in a row had another subject.
+    other: u8,
+    /// Picks the next line, so that each visit sounds a little different.
+    turn: usize,
+}
+
+impl Speech {
+    /// A new visit starts a new conversation.
+    pub fn begin(&mut self) {
+        self.current = None;
+        self.other = 0;
+    }
+
+    pub fn line(&self) -> &'static str {
+        self.current.map_or(LOOKING, |(_, line)| line)
+    }
+
+    /// `hot` is lasting heat, the same that shows on Peeko's face, so that both agree.
+    pub fn update(&mut self, vitals: &Vitals, hot: bool) {
+        let subject = Subject::of(vitals, hot);
+        match self.current {
+            Some((current, _)) if current == subject => self.other = 0,
+            Some(_) if self.other + 1 < STEADY => self.other += 1,
+            _ => {
+                let lines = subject.lines();
+                self.current = Some((subject, lines[self.turn % lines.len()]));
+                self.turn = self.turn.wrapping_add(1);
+                self.other = 0;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vitals::{Battery, Gpu};
+
+    const ALL: [Subject; 7] = [
+        Subject::LowBattery,
+        Subject::HotCpu,
+        Subject::HotGpu,
+        Subject::FullRam,
+        Subject::BusyCpu,
+        Subject::BusyGpu,
+        Subject::Calm,
+    ];
+
+    fn busy() -> Vitals {
+        Vitals {
+            cpu: Some(95.0),
+            ..Vitals::default()
+        }
+    }
+
+    #[test]
+    fn the_most_pressing_thing_wins() {
+        let mut vitals = Vitals {
+            cpu: Some(99.0),
+            cpu_temp: Some(97.0),
+            gpu: Some(Gpu::Awake {
+                load: Some(99.0),
+                temp: Some(90.0),
+            }),
+            ram: Some(95.0),
+            battery: Some(Battery {
+                level: 9.0,
+                draining: true,
+            }),
+        };
+        assert_eq!(Subject::of(&vitals, true), Subject::LowBattery);
+        vitals.battery = Some(Battery {
+            level: 9.0,
+            draining: false,
+        });
+        assert_eq!(Subject::of(&vitals, true), Subject::HotCpu);
+        vitals.cpu_temp = None;
+        assert_eq!(Subject::of(&vitals, true), Subject::HotGpu);
+        vitals.gpu = Some(Gpu::Asleep);
+        assert_eq!(Subject::of(&vitals, true), Subject::FullRam);
+        assert_eq!(Subject::of(&Vitals::default(), true), Subject::Calm);
+    }
+
+    #[test]
+    fn a_spike_is_not_worth_a_word() {
+        let spike = Vitals {
+            cpu_temp: Some(97.0),
+            ..Vitals::default()
+        };
+        assert_eq!(Subject::of(&spike, false), Subject::Calm);
+        assert_eq!(Subject::of(&spike, true), Subject::HotCpu);
+    }
+
+    #[test]
+    fn keeps_to_its_subject_through_a_flicker() {
+        let mut speech = Speech::default();
+        assert_eq!(speech.line(), LOOKING);
+        speech.update(&Vitals::default(), false);
+        let calm = speech.line();
+        for _ in 0..5 {
+            speech.update(&busy(), false);
+            speech.update(&busy(), false);
+            speech.update(&Vitals::default(), false);
+            assert_eq!(speech.line(), calm);
+        }
+        for _ in 0..STEADY {
+            speech.update(&busy(), false);
+        }
+        assert!(Subject::BusyCpu.lines().contains(&speech.line()));
+    }
+
+    #[test]
+    fn says_something_else_on_the_next_visit() {
+        let mut speech = Speech::default();
+        speech.update(&Vitals::default(), false);
+        let first = speech.line();
+        speech.begin();
+        assert_eq!(speech.line(), LOOKING);
+        speech.update(&Vitals::default(), false);
+        assert_ne!(speech.line(), first);
+    }
+
+    #[test]
+    fn every_line_fits_the_bubble() {
+        for subject in ALL {
+            assert!(subject.lines().len() > 1);
+            assert!(subject.lines().iter().all(|line| line.len() <= 48));
+        }
+    }
+}

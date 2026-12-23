@@ -70,12 +70,34 @@ QtObject {
     // Always on the screen, holding just the paw tips while the pet hides. Opening a window for
     // each visit would let the desktop fade and scale it.
     readonly property EdgeWindow stage: EdgeWindow {
-        width: Math.ceil(root.pet.stageWidth * root.pet.pixel)
+        // Room for the bubble is always there: resizing would blink. Clicks go through it.
+        width: Math.ceil((root.pet.stageWidth + 100) * root.pet.pixel)
         height: root.stageHeight
         topMargin: root.topMargin
         visible: root.ready
         onClosing: root.reopen()
         onFrameSwapped: root.pet.painted(root.stage)
+
+        Bubble {
+            id: bubble
+
+            pet: root.pet
+            faceY: 38 * root.pet.pixel
+            x: parent.width - (root.pet.stageWidth + 99) * root.pet.pixel
+            opacity: root.pet.talking ? 1 : 0
+            visible: opacity > 0
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 120
+                }
+            }
+            Binding {
+                target: root.pet
+                property: "bubble"
+                value: Qt.rect(bubble.x, bubble.y, bubble.width, bubble.height)
+            }
+        }
 
         Item {
             id: sprite
@@ -94,7 +116,7 @@ QtObject {
 
             Repeater {
                 // All sheets stay loaded, so switching never shows an empty frame
-                model: ["hint", "peek", "walk", "idle"]
+                model: ["hint", "peek", "walk", "idle", "hot"]
 
                 Image {
                     required property string modelData

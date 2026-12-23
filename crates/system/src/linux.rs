@@ -1,0 +1,203 @@
+//! Values that the kernel offers as files.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use peekoro_core::vitals::{Battery, Gpu};
+
+const NVIDIA: &str = "0x10de";
+const AMD: &str = "0x1002";
+
+pub fn cpu_temp() -> Option<f32> {
+    cpu_temp_in(Path::new("/sys/class/hwmon"))
+}
+
+pub fn battery() -> Option<Battery> {
+    battery_in(Path::new("/sys/class/power_supply"))
+}
+
+pub fn nvidia_is_asleep() -> bool {
+    nvidia_is_asleep_in(Path::new("/sys/class/drm"))
+}
+
+pub fn amd_gpu() -> Option<Gpu> {
+    amd_gpu_in(Path::new("/sys/class/drm"))
+}
+
+fn text(path: impl AsRef<Path>) -> Option<String> {
+    Some(fs::read_to_string(path).ok()?.trim().to_owned())
+}
+
+fn number(path: impl AsRef<Path>) -> Option<f32> {
+    text(path)?.parse().ok()
+}
+
+/// Sorted, because the system lists them in no particular order.
+fn entries(dir: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    paths.sort();
+    paths
+}
+
+fn cpu_temp_in(root: &Path) -> Option<f32> {
+    // The first sensor of each of these drivers is the whole CPU
+    let driver = |name: &str| {
+        entries(root)
+            .into_iter()
+            .find(|dir| text(dir.join("name")).as_deref() == Some(name))
+    };
+    ["k10temp", "zenpower", "coretemp", "cpu_thermal"]
+        .into_iter()
+        .find_map(|name| number(driver(name)?.join("temp1_input")))
+        .map(|millidegrees| millidegrees / 1000.0)
+}
+
+fn battery_in(root: &Path) -> Option<Battery> {
+    entries(root).into_iter().find_map(|dir| {
+        let is_battery = text(dir.join("type")).as_deref() == Some("Battery");
+        // Mice and headphones have batteries too
+        let is_device = text(dir.join("scope")).as_deref() == Some("Device");
+        if !is_battery || is_device {
+            return None;
+        }
+        Some(Battery {
+            level: number(dir.join("capacity"))?,
+            draining: text(dir.join("status")).as_deref() == Some("Discharging"),
+        })
+    })
+}
+
+fn cards(root: &Path, vendor: &str) -> Vec<PathBuf> {
+    entries(root)
+        .into_iter()
+        // "card1" is a card, "card1-DP-1" is one of its outputs
+        .filter(|dir| {
+            dir.file_name()
+                .and_then(|name| name.to_str()?.strip_prefix("card"))
+                .is_some_and(|n| n.parse::<u32>().is_ok())
+        })
+        .map(|dir| dir.join("device"))
+        .filter(|device| text(device.join("vendor")).as_deref() == Some(vendor))
+        .collect()
+}
+
+fn is_asleep(device: &Path) -> bool {
+    text(device.join("power/runtime_status")).as_deref() == Some("suspended")
+}
+
+fn nvidia_is_asleep_in(root: &Path) -> bool {
+    let cards = cards(root, NVIDIA);
+    !cards.is_empty() && cards.iter().all(|device| is_asleep(device))
+}
+
+fn amd_gpu_in(root: &Path) -> Option<Gpu> {
+    // With two of them, the one with more memory of its own is the real graphics card
+    let device = cards(root, AMD).into_iter().max_by_key(|device| {
+        text(device.join("mem_info_vram_total")).and_then(|v| v.parse::<u64>().ok())
+    })?;
+    if is_asleep(&device) {
+        return Some(Gpu::Asleep);
+    }
+    Some(Gpu::Awake {
+        load: number(device.join("gpu_busy_percent")),
+        temp: entries(&device.join("hwmon"))
+            .first()
+            .and_then(|hwmon| number(hwmon.join("temp1_input")))
+            .map(|millidegrees| millidegrees / 1000.0),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Tree(PathBuf);
+
+    impl Tree {
+        fn new(name: &str, files: &[(&str, &str)]) -> Self {
+            let root = std::env::temp_dir().join(format!("peekoro-{name}-{}", std::process::id()));
+            for (path, content) in files {
+                let path = root.join(path);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, format!("{content}\n")).unwrap();
+            }
+            Self(root)
+        }
+    }
+
+    impl Drop for Tree {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn finds_the_cpu_among_other_sensors() {
+        let tree = Tree::new(
+            "cpu",
+            &[
+                ("hwmon0/name", "nvme"),
+                ("hwmon0/temp1_input", "32000"),
+                ("hwmon1/name", "acpitz"),
+                ("hwmon1/temp1_input", "99000"),
+                ("hwmon7/name", "k10temp"),
+                ("hwmon7/temp1_input", "83250"),
+            ],
+        );
+        assert_eq!(cpu_temp_in(&tree.0), Some(83.25));
+        assert_eq!(cpu_temp_in(Path::new("/nonexistent")), None);
+    }
+
+    #[test]
+    fn a_mouse_battery_is_not_the_computers() {
+        let mut files = vec![
+            ("ADP0/type", "Mains"),
+            ("AMOUSE/type", "Battery"),
+            ("AMOUSE/scope", "Device"),
+            ("AMOUSE/capacity", "5"),
+        ];
+        let desktop = Tree::new("desktop", &files);
+        assert_eq!(battery_in(&desktop.0), None);
+        files.extend([
+            ("BAT0/type", "Battery"),
+            ("BAT0/capacity", "78"),
+            ("BAT0/status", "Discharging"),
+        ]);
+        let laptop = Tree::new("laptop", &files);
+        let battery = battery_in(&laptop.0).unwrap();
+        assert_eq!((battery.level, battery.draining), (78.0, true));
+    }
+
+    #[test]
+    fn prefers_the_real_card_and_leaves_sleeping_ones_alone() {
+        let tree = Tree::new(
+            "gpu",
+            &[
+                ("card0/device/vendor", NVIDIA),
+                ("card0/device/power/runtime_status", "suspended"),
+                ("card1/device/vendor", AMD),
+                ("card1/device/mem_info_vram_total", "536870912"),
+                ("card1/device/gpu_busy_percent", "3"),
+                ("card2/device/vendor", AMD),
+                ("card2/device/mem_info_vram_total", "17163091968"),
+                ("card2/device/gpu_busy_percent", "61"),
+                ("card2/device/hwmon/hwmon4/temp1_input", "54000"),
+                ("card2-DP-1/device/vendor", AMD),
+            ],
+        );
+        assert!(nvidia_is_asleep_in(&tree.0));
+        assert_eq!(
+            amd_gpu_in(&tree.0),
+            Some(Gpu::Awake {
+                load: Some(61.0),
+                temp: Some(54.0)
+            })
+        );
+        assert!(!nvidia_is_asleep_in(Path::new("/nonexistent")));
+    }
+}

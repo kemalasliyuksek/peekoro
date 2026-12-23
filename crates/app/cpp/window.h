@@ -21,12 +21,15 @@ inline double devicePixelRatio(const QQuickWindow &window)
     return window.devicePixelRatio();
 }
 
-// Takes the pointer only inside the rectangles, given as x, y, width, height in sprite pixels.
-inline void setInputShape(QQuickWindow &window, rust::Slice<const std::int32_t> rects, double pixel)
+// Takes the pointer only inside the rectangles and the bubble. The rectangles are given as x, y,
+// width, height in sprite pixels, within the pet's stage on the right side of the window.
+inline void setInputShape(QQuickWindow &window, rust::Slice<const std::int32_t> rects, double stageWidth,
+                          double pixel, const QRectF &bubble)
 {
-    QRegion region;
+    QRegion region(bubble.toAlignedRect());
+    const double left = window.width() - stageWidth;
     for (std::size_t i = 0; i + 3 < rects.size(); i += 4) {
-        const QRectF rect(rects[i] * pixel, rects[i + 1] * pixel, rects[i + 2] * pixel, rects[i + 3] * pixel);
+        const QRectF rect(left + rects[i] * pixel, rects[i + 1] * pixel, rects[i + 2] * pixel, rects[i + 3] * pixel);
         region += rect.toAlignedRect();
     }
     // Qt reads an empty mask as "no mask", which would take every click
