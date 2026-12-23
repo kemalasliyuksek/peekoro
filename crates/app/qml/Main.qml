@@ -9,10 +9,32 @@ QtObject {
     readonly property int stageHeight: Math.ceil(pet.stageHeight * pet.pixel)
     readonly property int topMargin: pet.topMargin(stage.Screen.height, stageHeight)
 
-    Component.onCompleted: {
+    readonly property string home: Qt.application.screens.length > 0 ? Qt.application.screens[0].name : ""
+
+    onHomeChanged: reopen()
+
+    Component.onCompleted: open()
+
+    function open() {
+        const screen = Qt.application.screens[0];
+        if (!screen)
+            return;
+        stage.screen = screen;
+        trigger.screen = screen;
         // Sets the click shape before the window appears
         pet.tick(stage);
         ready = true;
+    }
+
+    // A window stays on the monitor it was opened on and closes when that goes away
+    function reopen() {
+        ready = false;
+        opening.restart();
+    }
+
+    readonly property Timer opening: Timer {
+        interval: 500
+        onTriggered: root.open()
     }
 
     readonly property Timer clock: Timer {
@@ -36,7 +58,8 @@ QtObject {
         width: 1
         height: root.stageHeight
         topMargin: root.topMargin
-        visible: root.pet.triggerShown
+        visible: root.ready && root.pet.triggerShown
+        onClosing: root.reopen()
 
         HoverHandler {
             // Hiding the window from inside its own event would pull it from under Qt
@@ -51,6 +74,7 @@ QtObject {
         height: root.stageHeight
         topMargin: root.topMargin
         visible: root.ready
+        onClosing: root.reopen()
         onFrameSwapped: root.pet.painted(root.stage)
 
         Item {

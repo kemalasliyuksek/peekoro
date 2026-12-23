@@ -104,6 +104,7 @@ int main(int argc, char **argv)
             else if (verb == "full") then(5, [&] { under.showFullScreen(); });
             else if (verb == "max") then(5, [&] { under.showMaximized(); });
             else if (verb == "say") then(5, [rest] { say("----", rest); });
+            else if (verb == "sh") then(5, [rest] { QProcess::startDetached("sh", {"-c", QString(rest).replace('+', ' ')}); }); // + stands for a space
             else if (verb == "burst") then(1, [&screen, rest] { burst(rest.section(',', 0, 0), rest.section(',', 1).toInt(), screen.width()); });
             else if (verb == "shot") then(5, [rest] { QProcess::startDetached("spectacle", {"-b", "-n", "-f", "-o", rest}); });
         }

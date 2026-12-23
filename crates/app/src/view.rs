@@ -28,6 +28,10 @@ pub mod ffi {
         type QQuickWindow;
 
         #[namespace = "peekoro"]
+        #[cxx_name = "configureQt"]
+        fn configure_qt();
+
+        #[namespace = "peekoro"]
         #[cxx_name = "devicePixelRatio"]
         fn device_pixel_ratio(window: &QQuickWindow) -> f64;
 

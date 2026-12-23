@@ -1,10 +1,20 @@
 #pragma once
+#include <QtGui/QGuiApplication>
 #include <QtGui/QRegion>
 #include <QtQuick/QQuickWindow>
 
 #include "rust/cxx.h"
 
 namespace peekoro {
+
+// Call before the application is created.
+inline void configureQt()
+{
+    // The pet's window closes whenever its monitor goes away
+    QGuiApplication::setQuitOnLastWindowClosed(false);
+    // A few small images need no GPU: without it the pet takes about 20 MB instead of 70
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+}
 
 inline double devicePixelRatio(const QQuickWindow &window)
 {

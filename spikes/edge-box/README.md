@@ -26,4 +26,5 @@ keyboard focus, entering fullscreen while shown, and resting on the edge during 
 - KWin fades and scales every window that opens or closes. Keep the pet in one lasting window.
 - The hidden session needs `KWIN_COMPOSE=O2`. With `Q` (no effects) KWin itself crashes on
   screenshots and on the `kde` protocol.
-- Not covered: a real mouse, several monitors, and other compositors.
+- A window closes when its monitor goes away. Without another window Qt then quits the app.
+- Not covered: other compositors.
