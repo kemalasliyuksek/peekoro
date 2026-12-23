@@ -330,15 +330,18 @@ Item {
             Accessible.name: bubble.pet.sky
         }
         Label {
-            width: 104
-            text: bubble.pet.outside + "°C" + (bubble.pet.feelsLike === bubble.pet.outside ? "" : ", feels " + bubble.pet.feelsLike + "°")
+            readonly property string look: ({
+                    "clear": "clear",
+                    "night": "clear",
+                    "cloudy": "cloudy",
+                    "fog": "foggy",
+                    "rain": "rainy",
+                    "snow": "snowy",
+                    "storm": "stormy"
+                })[bubble.pet.sky] ?? ""
+
+            text: bubble.pet.outside + "°C, " + look + (bubble.pet.feelsLike === bubble.pet.outside ? "" : ", feels " + bubble.pet.feelsLike + "°")
             font.weight: Font.DemiBold
-            anchors.verticalCenter: parent.verticalCenter
-        }
-        Link {
-            // Its terms ask for a link next to the data
-            text: "Open-Meteo"
-            target: "https://open-meteo.com/"
             anchors.verticalCenter: parent.verticalCenter
         }
     }
