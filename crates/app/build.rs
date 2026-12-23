@@ -8,6 +8,12 @@ fn main() {
         "qml/fallback/EdgeWindow.qml"
     };
     println!("cargo::rerun-if-changed=cpp/window.h");
+    println!("cargo::rerun-if-changed=assets");
+    let mut assets: Vec<String> = std::fs::read_dir("assets")
+        .unwrap()
+        .map(|entry| format!("assets/{}", entry.unwrap().file_name().display()))
+        .collect();
+    assets.sort();
     CxxQtBuilder::new_qml_module(QmlModule::new("dev.peekoro.app").qml_files([
         "qml/Main.qml",
         "qml/Bubble.qml",
@@ -17,14 +23,6 @@ fn main() {
     .qt_module("Network")
     .files(["src/view.rs"])
     .include_dir("cpp")
-    .qrc_resources([
-        "assets/peek.png",
-        "assets/hint.png",
-        "assets/walk.png",
-        "assets/idle.png",
-        "assets/hot.png",
-        "assets/warm.png",
-        "assets/cool.png",
-    ])
+    .qrc_resources(assets)
     .build();
 }

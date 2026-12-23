@@ -38,7 +38,9 @@ DROPS=((3,-1,1.9,2.6),(3,1,1.5,2.0),(4,1,2.1,2.7),(5,-1,1.4,2.1),(5,-1,2.2,1.7),
 WHEAD=["....llllllll........","..llcccccccccll.....",".lcccccccccccccl....","lcccccccccccccccll..","cccccccccccccccccccl","cccccccccccccccccccc","cccccccccccccccccccc","cccccccccccccccccccc","cccccccccccccccccccd",".cccccccccccccccccd.","..ccccccccccccccdd..","....ddddddddddd....."]
 WBODY=["..cccccccc",".cccccccww",".ccccccwww","ccccccwwww","ccccccwwww","ccccccwwww",".dcccccww."]
 STRIDE=[3,2,1,0,-1,-2,-3,-2,0,2,3,3]; LIFT=[0,0,0,0,0,0,0,1,2,2,1,0]; DIP=[1,1,0,0,0,0,1,1,0,0,0,0]
-def walk(q,f,bg,gr,typ=False):
+RED_HOT,SWEAT=(232,70,66),(130,206,250)   # heat colours the top of the head and the paws
+def flush(c,t): return tuple(int(a*(1-t)+b*t) for a,b in zip(c,RED_HOT))
+def walk(q,f,bg,gr,typ=False,hot=False):
     im=Image.new("RGB",(W,H),bg)
     def p(x,y,c):
         x,y=int(round(x)),int(round(y))
@@ -64,7 +66,7 @@ def walk(q,f,bg,gr,typ=False):
         for x,y in pts: p(x,y,g); p(x+nx,y+ny,g)
         p(pts[-1][0]+sd*.6,pts[-1][1]-1,g2)
     fg,fg2=mix(q["g"],q["d"],.35),mix(q["g2"],q["d"],.35); fc=mix(q["c"],q["d"],.7)
-    sway=.08*math.sin(ph*2)
+    sway=.08*math.sin(ph*2)-(.3 if hot else 0)
     for sx,sy,a,ln in((13,1,1.0,6),(16,3,.6,6),(18,4,.2,5)): gill(hx+sx,hy+sy,1,a+sway,ln,fg,fg2)
     # tail trails behind, tip lagging
     for i in range(14):
@@ -94,12 +96,21 @@ def walk(q,f,bg,gr,typ=False):
             if k==".": continue
             c=q[k]
             if k=="c" and q["spot"] and any(0<=x-a<2 and 0<=y-b<1+(a%2) for a,b in((5,2),(9,1),(12,3),(3,6))): c=q["spot"]
+            if hot and y<6: c=flush(c,(.8-.13*y)*.85)
             p(hx+x,hy+y,c)
     for sy,a,ln in((2,.75,8),(5,.2,8),(8,-.3,7)): gill(hx+2,hy+sy,-1,a+sway,ln,q["g"],q["g2"])
     ed=1 if typ else 0
-    if f in(17,18): r(hx+10,hy+6,3,1,q["eye"]); r(hx+16,hy+6,2,1,q["eye"])
+    if hot: r(hx+9,hy+5,5,1,q["eye"]); r(hx+10,hy+6,3,1,q["eye"]); r(hx+15,hy+5,4,1,q["eye"]); r(hx+16,hy+6,2,1,q["eye"])
+    elif f in(17,18): r(hx+10,hy+6,3,1,q["eye"]); r(hx+16,hy+6,2,1,q["eye"])
     else: r(hx+10+ed,hy+4+ed,3,3,q["eye"]); p(hx+10+ed,hy+4+ed,WH); r(hx+16+ed,hy+4+ed,2,3,q["eye"]); p(hx+16+ed,hy+4+ed,WH)
-    r(hx+8,hy+8,2,1,q["cheek"]); r(hx+13,hy+9,3,1,q["m"]); p(hx+12,hy+8,q["m"]); p(hx+16,hy+8,q["m"])
+    r(hx+8,hy+8,2,1,q["cheek"]); 
+    if hot:
+        for a in range(5): p(hx+12+a,hy+8+(a+f//3)%2,q["m"])
+        u=t%6; r(hx+7,hy+2+u,1,2,SWEAT)   # one drop runs down the temple, others stay behind
+        for d in(0,6):
+            u=(t+d)%12
+            if u<7: r(hx-1-u*1.6,hy-1+u*u*.42,1 if u>3 else 2,2,SWEAT)
+    else: r(hx+13,hy+9,3,1,q["m"]); p(hx+12,hy+8,q["m"]); p(hx+16,hy+8,q["m"])
     if not typ: limb(bx+3,by+1,bx+3+na*.9,by+4-abs(na)*.4,q["c"],q["l"],q["d"])
     else:
         ta,tb=((0,1),(1,0),(0,1),(1,0),(1,1),(1,1))[(f//2)%6]   # short bursts, then a pause

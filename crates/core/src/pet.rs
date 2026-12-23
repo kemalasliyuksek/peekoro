@@ -3,8 +3,10 @@
 use std::time::Duration;
 
 use crate::presence::{Goal, Presence, Timing};
-use crate::shapes::{COOL, HINT, HOT, IDLE, PEEK, WALK, WARM};
+pub use crate::shapes::SHEETS;
+use crate::shapes::frames;
 use crate::trigger::Trigger;
+use crate::vitals::Heat;
 
 /// x, y, width, height
 pub type Rect = (i32, i32, i32, i32);
@@ -28,53 +30,97 @@ const DUCK: f32 = 0.2;
 /// Share of that time in which nothing shows between walking off and taking hold.
 const GONE: f32 = 0.4;
 
+/// After it has come out to show how it feels, it does not do so again for this long.
+const SHOW_PAUSE: Duration = Duration::from_secs(180);
+
+/// How Peeko feels. Every mood brings its own drawings for everything Peeko does, so it looks the
+/// same way whether it hides, peeks, walks or stands. How to add one: design/README.md.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mood {
+    #[default]
+    Calm,
+    Hot,
+}
+
+impl Mood {
+    pub fn of(heat: Heat) -> Self {
+        if heat.any() { Mood::Hot } else { Mood::Calm }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Mood::Calm => "calm",
+            Mood::Hot => "hot",
+        }
+    }
+
+    /// Shortest and longest time between two moves of the paws while hidden. The stronger the
+    /// mood, the more often.
+    fn tap_every(self) -> (Duration, Duration) {
+        let seconds = Duration::from_secs;
+        match self {
+            Mood::Calm => (seconds(90), seconds(270)),
+            Mood::Hot => (seconds(20), seconds(40)),
+        }
+    }
+
+    /// Whether it is worth coming out for by itself.
+    fn shows_itself(self) -> bool {
+        match self {
+            Mood::Calm => false,
+            Mood::Hot => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sheet {
-    /// Paw tips on the edge. Frame 0 rests, the others are one tap.
+    /// Paw tips on the edge. Frame 0 rests, the others are one move of the paws.
     Hint,
     Peek,
     Walk,
     Idle,
-    Hot,
-    /// Letting off steam, once, on the way from idle to hot.
-    Warm,
-    /// Shaking the sweat off, once, on the way from hot back to idle.
-    Cool,
+    /// Plays once when the mood begins while standing outside.
+    Enter,
+    /// Plays once when the mood ends while standing outside.
+    Leave,
 }
 
 impl Sheet {
-    fn shapes(self) -> &'static [&'static [Rect]] {
+    pub fn name(self) -> &'static str {
         match self {
-            Sheet::Hint => &HINT,
-            Sheet::Peek => &PEEK,
-            Sheet::Walk => &WALK,
-            Sheet::Idle => &IDLE,
-            Sheet::Hot => &HOT,
-            Sheet::Warm => &WARM,
-            Sheet::Cool => &COOL,
+            Sheet::Hint => "hint",
+            Sheet::Peek => "peek",
+            Sheet::Walk => "walk",
+            Sheet::Idle => "idle",
+            Sheet::Enter => "enter",
+            Sheet::Leave => "leave",
         }
-    }
-
-    pub fn frame_count(self) -> usize {
-        self.shapes().len()
     }
 
     pub fn size(self) -> (i32, i32) {
         match self {
             Sheet::Hint => (HINT_WIDTH, STAGE_HEIGHT),
             Sheet::Peek => (PEEK_WIDTH, STAGE_HEIGHT),
-            Sheet::Walk | Sheet::Idle | Sheet::Hot | Sheet::Warm | Sheet::Cool => (POSE_WIDTH, 46),
+            Sheet::Walk | Sheet::Idle | Sheet::Enter | Sheet::Leave => (POSE_WIDTH, 46),
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sprite {
+    pub mood: Mood,
     pub sheet: Sheet,
     pub frame: usize,
     pub x: i32,
     pub y: i32,
     pub mirrored: bool,
+}
+
+impl Sprite {
+    fn shapes(&self) -> &'static [Rect] {
+        frames(self.mood, self.sheet)[self.frame]
+    }
 }
 
 #[derive(Debug)]
@@ -85,9 +131,11 @@ pub struct Pet {
     resting: Duration,
     /// Time since the paws started to tap, if they are tapping.
     tapping: Option<Duration>,
-    hot: bool,
-    /// The animation between idle and hot, either way, and for how long it has been playing.
-    change: Option<(Sheet, Duration)>,
+    mood: Mood,
+    /// The animation between two moods, and for how long it has been playing.
+    change: Option<(Mood, Sheet, Duration)>,
+    /// Time since it last came out to show its mood.
+    since_shown: Duration,
 }
 
 impl Default for Pet {
@@ -97,8 +145,9 @@ impl Default for Pet {
             presence: Presence::new(Timing::default()),
             resting: Duration::ZERO,
             tapping: None,
-            hot: false,
+            mood: Mood::Calm,
             change: None,
+            since_shown: SHOW_PAUSE,
         }
     }
 }
@@ -114,13 +163,37 @@ impl Pet {
         self.presence.set_pointer_near(hovered);
     }
 
-    /// Whether the computer is too hot, which shows on its face.
-    pub fn set_hot(&mut self, hot: bool) {
-        if self.hot != hot && self.is_out() {
-            let sheet = if hot { Sheet::Warm } else { Sheet::Cool };
-            self.change = Some((sheet, Duration::ZERO));
+    /// Tells it how to feel, and how long ago it was told last.
+    pub fn feel(&mut self, mood: Mood, elapsed: Duration) {
+        self.since_shown = self.since_shown.saturating_add(elapsed);
+        let before = std::mem::replace(&mut self.mood, mood);
+        if before == mood {
+            return;
         }
-        self.hot = hot;
+        self.tapping = None;
+        if self.is_out() {
+            let (owner, sheet) = if mood == Mood::Calm {
+                (before, Sheet::Leave)
+            } else {
+                (mood, Sheet::Enter)
+            };
+            self.change = Some((owner, sheet, Duration::ZERO));
+        } else if mood.shows_itself() && self.since_shown >= SHOW_PAUSE && self.presence.show() {
+            self.trigger.disarm();
+            self.since_shown = Duration::ZERO;
+        } else {
+            self.tap();
+        }
+    }
+
+    /// How long to rest until the next tap, given a random number from 0 to 1.
+    pub fn next_tap(&self, random: f32) -> Duration {
+        let (shortest, longest) = self.mood.tap_every();
+        shortest + (longest - shortest).mul_f32(random.clamp(0.0, 1.0))
+    }
+
+    pub fn mood(&self) -> Mood {
+        self.mood
     }
 
     /// Standing outside, ready to talk.
@@ -144,10 +217,11 @@ impl Pet {
     }
 
     pub fn tick(&mut self, elapsed: Duration) {
+        let taps = FRAME_TIME * (frames(self.mood, Sheet::Hint).len() as u32 - 1);
         self.tapping = self
             .tapping
             .map(|t| t + elapsed)
-            .filter(|t| !self.is_visible() && *t < FRAME_TIME * (HINT.len() as u32 - 1));
+            .filter(|t| !self.is_visible() && *t < taps);
         self.trigger.tick(elapsed);
         let before = self.presence.reveal();
         self.presence.tick(elapsed);
@@ -156,10 +230,10 @@ impl Pet {
         } else {
             Duration::ZERO
         };
-        if let Some((sheet, time)) = self.change {
+        if let Some((owner, sheet, time)) = self.change {
             let time = time + elapsed;
-            let done = time >= FRAME_TIME * sheet.frame_count() as u32;
-            self.change = (self.is_out() && !done).then_some((sheet, time));
+            let done = time >= FRAME_TIME * frames(owner, sheet).len() as u32;
+            self.change = (self.is_out() && !done).then_some((owner, sheet, time));
             if done {
                 // What follows starts from its first frame
                 self.resting = Duration::ZERO;
@@ -184,10 +258,12 @@ impl Pet {
     }
 
     pub fn sprite(&self) -> Sprite {
+        let mood = self.mood;
         let reveal = self.presence.reveal();
         let looped =
             |len: usize| (self.resting.as_millis() / FRAME_TIME.as_millis()) as usize % len;
         let peek = |frame| Sprite {
+            mood,
             sheet: Sheet::Peek,
             frame,
             x: STAGE_WIDTH - PEEK_WIDTH,
@@ -201,6 +277,7 @@ impl Pet {
 
         if !self.is_visible() {
             return Sprite {
+                mood,
                 sheet: Sheet::Hint,
                 frame: self
                     .tapping
@@ -214,17 +291,19 @@ impl Pet {
             return between(PEEK_HINT, reveal);
         }
         if reveal == 1.0 {
-            return peek(PEEK_LOOP + looped(PEEK.len() - PEEK_LOOP));
+            return peek(PEEK_LOOP + looped(frames(mood, Sheet::Peek).len() - PEEK_LOOP));
         }
         if reveal >= 2.0 {
-            let (sheet, frame) = match self.change {
-                Some((sheet, time)) => {
-                    (sheet, (time.as_millis() / FRAME_TIME.as_millis()) as usize)
-                }
-                None if self.hot => (Sheet::Hot, looped(HOT.len())),
-                None => (Sheet::Idle, looped(IDLE.len())),
+            let (mood, sheet, frame) = match self.change {
+                Some((owner, sheet, time)) => (
+                    owner,
+                    sheet,
+                    (time.as_millis() / FRAME_TIME.as_millis()) as usize,
+                ),
+                None => (mood, Sheet::Idle, looped(frames(mood, Sheet::Idle).len())),
             };
             return Sprite {
+                mood,
                 sheet,
                 frame,
                 x: OUT_X,
@@ -246,8 +325,9 @@ impl Pet {
         // One frame per pixel of travel keeps the feet from sliding, whichever way it faces.
         let steps = if leaving { distance - walked } else { walked };
         Sprite {
+            mood,
             sheet: Sheet::Walk,
-            frame: steps as usize % WALK.len(),
+            frame: steps as usize % frames(mood, Sheet::Walk).len(),
             x: STAGE_WIDTH - walked,
             y: POSE_TOP,
             mirrored: !leaving,
@@ -261,7 +341,8 @@ impl Pet {
         }
         let sprite = self.sprite();
         let (width, _) = sprite.sheet.size();
-        let mut rects: Vec<Rect> = sprite.sheet.shapes()[sprite.frame]
+        let mut rects: Vec<Rect> = sprite
+            .shapes()
             .iter()
             .map(|&(x, y, w, h)| {
                 let x = if sprite.mirrored { width - x - w } else { x } + sprite.x;
@@ -306,7 +387,7 @@ mod tests {
 
     fn valid(pet: &Pet) {
         let sprite = pet.sprite();
-        assert!(sprite.frame < sprite.sheet.frame_count());
+        assert!(sprite.frame < frames(sprite.mood, sprite.sheet).len());
         for (x, y, w, h) in pet.shape() {
             assert!(x >= 0 && y >= 0 && w > 0 && h > 0, "{:?}", (x, y, w, h));
             assert!(x + w <= STAGE_WIDTH && y + h <= STAGE_HEIGHT);
@@ -363,47 +444,127 @@ mod tests {
         pet
     }
 
-    /// Plays the animation that `set_hot` starts and returns its frames.
-    fn play(pet: &mut Pet, hot: bool, sheet: Sheet) -> Vec<usize> {
+    const SECOND: Duration = Duration::from_secs(1);
+
+    /// Plays the animation that `feel` starts and returns its frames.
+    fn play(pet: &mut Pet, mood: Mood, sheet: Sheet) -> Vec<usize> {
         let mut seen = Vec::new();
-        pet.set_hot(hot);
+        pet.feel(mood, SECOND);
         while pet.sprite().sheet == sheet {
             valid(pet);
             if seen.last() != Some(&pet.sprite().frame) {
                 seen.push(pet.sprite().frame);
             }
             // The next readings say the same and must not start it again
-            pet.set_hot(hot);
+            pet.feel(mood, SECOND);
             pet.tick(FRAME);
         }
         seen
     }
 
     #[test]
-    fn heating_up_and_cooling_down_each_play_once() {
-        let mut pet = out();
-        pet.set_hot(false);
-        assert_eq!(pet.sprite().sheet, Sheet::Idle);
-        let warm = play(&mut pet, true, Sheet::Warm);
-        assert_eq!(warm, (0..WARM.len()).collect::<Vec<_>>());
-        assert_eq!((pet.sprite().sheet, pet.sprite().frame), (Sheet::Hot, 0));
-        let cool = play(&mut pet, false, Sheet::Cool);
-        assert_eq!(cool, (0..COOL.len()).collect::<Vec<_>>());
-        assert_eq!((pet.sprite().sheet, pet.sprite().frame), (Sheet::Idle, 0));
+    fn every_mood_can_do_everything() {
+        for mood in SHEETS.map(|(mood, _)| mood) {
+            for sheet in [Sheet::Hint, Sheet::Peek, Sheet::Walk, Sheet::Idle] {
+                assert!(frames(mood, sheet).len() > 1, "{mood:?} {sheet:?}");
+            }
+            // The mood can change on the way, which must not break the movement
+            for sheet in [Sheet::Peek, Sheet::Walk] {
+                assert_eq!(frames(mood, sheet).len(), frames(Mood::Calm, sheet).len());
+            }
+            for sheet in [Sheet::Enter, Sheet::Leave] {
+                assert_eq!(frames(mood, sheet).is_empty(), mood == Mood::Calm);
+            }
+        }
     }
 
     #[test]
-    fn a_change_of_heat_or_leaving_ends_the_animation() {
+    fn a_mood_begins_and_ends_with_its_own_animation() {
         let mut pet = out();
-        pet.set_hot(true);
+        pet.feel(Mood::Calm, SECOND);
+        assert_eq!(pet.sprite().sheet, Sheet::Idle);
+        for (mood, sheet) in [(Mood::Hot, Sheet::Enter), (Mood::Calm, Sheet::Leave)] {
+            let seen = play(&mut pet, mood, sheet);
+            assert_eq!(
+                seen,
+                (0..frames(Mood::Hot, sheet).len()).collect::<Vec<_>>()
+            );
+            let sprite = pet.sprite();
+            assert_eq!(
+                (sprite.mood, sprite.sheet, sprite.frame),
+                (mood, Sheet::Idle, 0)
+            );
+        }
+    }
+
+    #[test]
+    fn a_change_of_mood_or_leaving_ends_the_animation() {
+        let mut pet = out();
+        pet.feel(Mood::Hot, SECOND);
         run(&mut pet, 500);
-        pet.set_hot(false);
-        assert_eq!((pet.sprite().sheet, pet.sprite().frame), (Sheet::Cool, 0));
+        pet.feel(Mood::Calm, SECOND);
+        assert_eq!((pet.sprite().sheet, pet.sprite().frame), (Sheet::Leave, 0));
         pet.close();
         run(&mut pet, 100);
         assert_eq!(pet.sprite().sheet, Sheet::Walk);
-        pet.set_hot(true);
         assert_eq!(pet.change, None);
+    }
+
+    #[test]
+    fn comes_out_by_itself_to_show_heat_but_not_all_the_time() {
+        let mut pet = Pet::default();
+        pet.feel(Mood::Hot, SECOND);
+        assert!(pet.is_visible() && !pet.is_trigger_shown());
+        run(&mut pet, 2000);
+        assert_eq!(
+            (pet.sprite().mood, pet.sprite().sheet),
+            (Mood::Hot, Sheet::Peek)
+        );
+        run(&mut pet, 6000);
+        assert!(!pet.is_visible() && pet.is_trigger_shown() && !pet.needs_ticks());
+        assert_eq!(
+            (pet.sprite().mood, pet.sprite().sheet),
+            (Mood::Hot, Sheet::Hint)
+        );
+
+        // Soon after, only the paws tell
+        pet.feel(Mood::Calm, SECOND);
+        pet.feel(Mood::Hot, SECOND);
+        assert!(!pet.is_visible() && pet.needs_ticks());
+        pet.feel(Mood::Calm, SECOND);
+        pet.feel(Mood::Hot, SHOW_PAUSE);
+        assert!(pet.is_visible());
+    }
+
+    #[test]
+    fn stays_hot_from_the_paws_all_the_way_out_and_back() {
+        let mut pet = Pet::default();
+        pet.feel(Mood::Hot, SECOND);
+        pet.set_hovered(true);
+        run(&mut pet, 1000);
+        pet.click();
+        let mut seen = Vec::new();
+        for i in 0..400 {
+            if i == 200 {
+                pet.close();
+            }
+            pet.tick(FRAME);
+            valid(&pet);
+            assert_eq!(pet.sprite().mood, Mood::Hot);
+            if seen.last() != Some(&pet.sprite().sheet) {
+                seen.push(pet.sprite().sheet);
+            }
+        }
+        use Sheet::*;
+        assert_eq!(seen, [Peek, Walk, Idle, Walk, Peek, Hint]);
+    }
+
+    #[test]
+    fn moves_its_paws_more_often_when_hot() {
+        let mut pet = Pet::default();
+        assert!(pet.next_tap(0.0) >= Duration::from_secs(60));
+        pet.feel(Mood::Hot, SECOND);
+        assert!(pet.next_tap(1.0) <= Duration::from_secs(40));
     }
 
     #[test]
@@ -488,7 +649,7 @@ mod tests {
             seen.insert(pet.sprite().frame);
             pet.tick(FRAME);
         }
-        assert_eq!(seen, (1..HINT.len()).collect());
+        assert_eq!(seen, (1..frames(Mood::Calm, Sheet::Hint).len()).collect());
         assert_eq!(pet.sprite().frame, 0);
         let mut pet = peeking();
         pet.tap();

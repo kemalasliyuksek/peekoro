@@ -47,6 +47,11 @@ impl Trigger {
         self.0 == State::Off
     }
 
+    /// Steps aside for a pet that comes out unasked, until [`Trigger::arm`].
+    pub fn disarm(&mut self) {
+        self.0 = State::Off;
+    }
+
     pub fn arm(&mut self) {
         if self.0 == State::Off {
             self.0 = State::Armed;

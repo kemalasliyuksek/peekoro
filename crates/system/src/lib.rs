@@ -1,5 +1,4 @@
-//! Reads the computer's state. Create a [`Sampler`] only while someone is looking: it keeps the
-//! graphics card awake.
+//! Reads the computer's state: temperatures at any time, everything while someone is looking.
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -17,24 +16,66 @@ pub struct Sampler {
 
 impl Default for Sampler {
     fn default() -> Self {
-        let mut system = System::new().ok();
-        // The CPU load is a difference between two readings. This is the first one.
-        if let Some(system) = &mut system {
-            system.refresh_cpu_usage();
-        }
         Self {
-            system,
-            #[cfg(target_os = "linux")]
-            nvidia: (!linux::nvidia_is_asleep())
-                .then(nvidia::Nvidia::open)
-                .flatten(),
-            #[cfg(windows)]
-            nvidia: nvidia::Nvidia::open(),
+            system: None,
+            #[cfg(any(target_os = "linux", windows))]
+            nvidia: (!nvidia_may_sleep()).then(nvidia::Nvidia::open).flatten(),
         }
     }
 }
 
+#[cfg(target_os = "linux")]
+use linux::nvidia_may_sleep;
+
+/// Unknown here, so better leave it alone.
+#[cfg(windows)]
+fn nvidia_may_sleep() -> bool {
+    true
+}
+
 impl Sampler {
+    /// Gets ready for [`Sampler::sample`]. Keeps the graphics card awake until
+    /// [`Sampler::look_away`].
+    pub fn look_closely(&mut self) {
+        self.system = System::new().ok();
+        // The CPU load is a difference between two readings. This is the first one.
+        if let Some(system) = &mut self.system {
+            system.refresh_cpu_usage();
+        }
+        #[cfg(target_os = "linux")]
+        if self.nvidia.is_none() && !linux::nvidia_is_asleep() {
+            self.nvidia = nvidia::Nvidia::open();
+        }
+        #[cfg(windows)]
+        if self.nvidia.is_none() {
+            self.nvidia = nvidia::Nvidia::open();
+        }
+    }
+
+    pub fn look_away(&mut self) {
+        self.system = None;
+        #[cfg(any(target_os = "linux", windows))]
+        if nvidia_may_sleep() {
+            self.nvidia = None;
+        }
+    }
+
+    /// Only the temperatures, cheap enough to ask for all day. Never keeps a graphics card awake
+    /// that could sleep.
+    pub fn temperatures(&self) -> Vitals {
+        #[cfg(any(target_os = "linux", windows))]
+        let gpu = self.nvidia.as_ref().and_then(nvidia::Nvidia::read);
+        #[cfg(target_os = "linux")]
+        let gpu = gpu.or_else(|| (!linux::has_nvidia()).then(linux::amd_gpu).flatten());
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let gpu = None;
+        Vitals {
+            cpu_temp: self.cpu_temp(),
+            gpu,
+            ..Vitals::default()
+        }
+    }
+
     /// Wait at least [`sysinfo::MINIMUM_CPU_UPDATE_INTERVAL`] between calls.
     pub fn sample(&mut self) -> Vitals {
         let (cpu, ram) = self.system.as_mut().map_or((None, None), cpu_and_ram);

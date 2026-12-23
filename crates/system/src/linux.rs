@@ -20,6 +20,16 @@ pub fn nvidia_is_asleep() -> bool {
     nvidia_is_asleep_in(Path::new("/sys/class/drm"))
 }
 
+pub fn has_nvidia() -> bool {
+    !cards(Path::new("/sys/class/drm"), NVIDIA).is_empty()
+}
+
+/// Whether an NVIDIA card switches itself off when nobody uses it. Asking for its temperature
+/// would then keep it on.
+pub fn nvidia_may_sleep() -> bool {
+    nvidia_may_sleep_in(Path::new("/proc/driver/nvidia/gpus"))
+}
+
 pub fn amd_gpu() -> Option<Gpu> {
     amd_gpu_in(Path::new("/sys/class/drm"))
 }
@@ -93,6 +103,23 @@ fn is_asleep(device: &Path) -> bool {
 fn nvidia_is_asleep_in(root: &Path) -> bool {
     let cards = cards(root, NVIDIA);
     !cards.is_empty() && cards.iter().all(|device| is_asleep(device))
+}
+
+fn nvidia_may_sleep_in(root: &Path) -> bool {
+    let cards = entries(root);
+    cards.is_empty()
+        || cards.iter().any(|dir| {
+            let power = text(dir.join("power")).unwrap_or_default();
+            let status = power
+                .lines()
+                .find_map(|line| line.strip_prefix("Runtime D3 status:"));
+            // Anything but a clear no means that it might
+            !status.is_some_and(|s| {
+                ["Disabled", "Not supported"]
+                    .iter()
+                    .any(|no| s.trim().starts_with(no))
+            })
+        })
 }
 
 fn amd_gpu_in(root: &Path) -> Option<Gpu> {
@@ -171,6 +198,25 @@ mod tests {
         let laptop = Tree::new("laptop", &files);
         let battery = battery_in(&laptop.0).unwrap();
         assert_eq!((battery.level, battery.draining), (78.0, true));
+    }
+
+    #[test]
+    fn only_a_clear_no_means_that_the_card_never_sleeps() {
+        let status = |name, text: &str| {
+            let tree = Tree::new(name, &[("0000:01:00.0/power", text)]);
+            nvidia_may_sleep_in(&tree.0)
+        };
+        assert!(!status("d3-off", "Runtime D3 status:          Disabled"));
+        assert!(!status(
+            "d3-none",
+            "Runtime D3 status:          Not supported"
+        ));
+        assert!(status(
+            "d3-on",
+            "Runtime D3 status:          Enabled (fine-grained)"
+        ));
+        assert!(status("d3-odd", "Video Memory:               Active"));
+        assert!(nvidia_may_sleep_in(Path::new("/nonexistent")));
     }
 
     #[test]

@@ -2,12 +2,13 @@
 
 use std::time::Duration;
 
-/// Gaming laptops work at 80 to 90 degrees all day, so only what is above that counts as hot.
-const CPU_HOT: f32 = 90.0;
+/// Gaming laptops work at 80 to 90 degrees all day, and one busy core alone brings them to 94. Only
+/// what is above that counts as hot.
+const CPU_HOT: f32 = 95.0;
 const GPU_HOT: f32 = 87.0;
 /// Once hot, it has to cool this far below the limit. Otherwise Peeko's face would flicker while
 /// the temperature wanders around it.
-const COOLED: f32 = 5.0;
+const COOLED: f32 = 2.0;
 /// A short spike is normal. It has to last this long.
 const HOT_FOR: Duration = Duration::from_secs(3);
 
@@ -116,17 +117,17 @@ mod tests {
 
     #[test]
     fn a_spike_is_not_heat() {
-        assert_eq!(cpu_heat(&[96.0, 96.0, 89.0, 96.0, 96.0]), [false; 5]);
+        assert_eq!(cpu_heat(&[96.0, 96.0, 94.0, 96.0, 96.0]), [false; 5]);
     }
 
     #[test]
     fn lasting_heat_is_noticed_after_three_seconds() {
-        assert_eq!(cpu_heat(&[93.0, 94.0, 93.0]), [false, false, true]);
+        assert_eq!(cpu_heat(&[95.0, 97.0, 96.0]), [false, false, true]);
     }
 
     #[test]
     fn stays_hot_around_the_limit_until_it_really_cools() {
-        let heat = cpu_heat(&[91.0, 91.0, 91.0, 88.0, 91.0, 86.0, 84.0, 91.0]);
+        let heat = cpu_heat(&[95.0, 95.0, 95.0, 94.0, 95.0, 93.0, 92.0, 95.0]);
         assert_eq!(heat, [false, false, true, true, true, true, false, false]);
     }
 

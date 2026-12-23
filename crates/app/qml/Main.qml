@@ -46,12 +46,19 @@ QtObject {
     }
 
     readonly property Timer tapping: Timer {
-        interval: 120000
+        // Starts anew with the mood, which decides how often
+        readonly property string mood: root.pet.mood
+        onMoodChanged: rest()
+        Component.onCompleted: rest()
         repeat: true
         running: !root.pet.petShown
         onTriggered: {
-            interval = 90000 + Math.random() * 180000;
             root.pet.tap();
+            rest();
+        }
+
+        function rest() {
+            interval = root.pet.nextTap(Math.random());
         }
     }
 
@@ -124,7 +131,7 @@ QtObject {
 
             Repeater {
                 // All sheets stay loaded, so switching never shows an empty frame
-                model: ["hint", "peek", "walk", "idle", "hot", "warm", "cool"]
+                model: root.pet.sheets
 
                 Image {
                     required property string modelData

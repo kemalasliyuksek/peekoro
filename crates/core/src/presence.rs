@@ -23,6 +23,8 @@ impl Goal {
 pub struct Timing {
     /// How long the pet keeps peeking after the pointer leaves it.
     pub leave_after_peek: Duration,
+    /// How long it keeps peeking when it came by itself to show something.
+    pub show: Duration,
     /// Time from hidden to peeking.
     pub peek: Duration,
     /// Time from peeking to fully out.
@@ -33,6 +35,7 @@ impl Default for Timing {
     fn default() -> Self {
         Self {
             leave_after_peek: Duration::from_millis(500),
+            show: Duration::from_millis(5000),
             peek: Duration::from_millis(450),
             walk: Duration::from_millis(1400),
         }
@@ -46,6 +49,8 @@ pub struct Presence {
     reveal: f32,
     pointer_near: bool,
     suppressed: bool,
+    /// Came out by itself and nobody has reacted yet.
+    showing: bool,
     /// Time without the pointer, counted once the pet has arrived where it was going.
     alone: Duration,
 }
@@ -58,6 +63,7 @@ impl Presence {
             reveal: 0.0,
             pointer_near: false,
             suppressed: false,
+            showing: false,
             alone: Duration::ZERO,
         }
     }
@@ -74,8 +80,19 @@ impl Presence {
     pub fn set_pointer_near(&mut self, near: bool) {
         if self.pointer_near != near {
             self.pointer_near = near;
+            self.showing = false;
             self.alone = Duration::ZERO;
         }
+    }
+
+    /// Peeks out by itself to show how it feels. Returns whether it does.
+    pub fn show(&mut self) -> bool {
+        if self.goal != Goal::Hidden || self.reveal > 0.0 {
+            return false;
+        }
+        self.wake();
+        self.showing = self.goal == Goal::Peeking;
+        self.showing
     }
 
     pub fn wake(&mut self) {
@@ -115,8 +132,14 @@ impl Presence {
         if !self.pointer_near && self.reveal == target {
             self.alone = self.alone.saturating_add(elapsed);
         }
-        if self.goal == Goal::Peeking && self.alone >= self.timing.leave_after_peek {
+        let patience = if self.showing {
+            self.timing.show
+        } else {
+            self.timing.leave_after_peek
+        };
+        if self.goal == Goal::Peeking && self.alone >= patience {
             self.goal = Goal::Hidden;
+            self.showing = false;
             self.alone = Duration::ZERO;
         }
 
@@ -247,6 +270,33 @@ mod tests {
                 last = pet.reveal();
             }
         }
+    }
+
+    #[test]
+    fn showing_itself_lasts_longer_unless_someone_reacts() {
+        let mut pet = Presence::new(Timing::default());
+        assert!(pet.show());
+        run(&mut pet, 5000);
+        assert_eq!(pet.goal(), Goal::Peeking);
+        run(&mut pet, 1000);
+        assert_eq!((pet.goal(), pet.reveal()), (Goal::Hidden, 0.0));
+
+        assert!(pet.show());
+        run(&mut pet, 1000);
+        pet.set_pointer_near(true);
+        pet.set_pointer_near(false);
+        run(&mut pet, 600);
+        assert_eq!(pet.goal(), Goal::Hidden);
+    }
+
+    #[test]
+    fn shows_itself_only_when_hidden_and_allowed() {
+        assert!(!out().show());
+        assert!(!peeking().show());
+        let mut pet = Presence::new(Timing::default());
+        pet.set_suppressed(true);
+        assert!(!pet.show());
+        assert_eq!(pet.goal(), Goal::Hidden);
     }
 
     #[test]

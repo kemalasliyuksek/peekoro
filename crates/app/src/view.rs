@@ -4,13 +4,13 @@ use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::{QRectF, QString};
-use peekoro_core::pet::{Pet, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
+use cxx_qt_lib::{QRectF, QString, QStringList};
+use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
 use peekoro_core::placement::{DEFAULT_ANCHOR, top_margin};
 use peekoro_core::speech::Speech;
 use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
 
-use crate::readings::{INTERVAL, Readings};
+use crate::readings::{Reading, Readings};
 
 /// Size of one sprite pixel, before rounding it to whole screen pixels.
 const SPRITE_SCALE: f64 = 3.0;
@@ -25,6 +25,8 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
         include!("cxx-qt-lib/qrectf.h");
         type QRectF = cxx_qt_lib::QRectF;
     }
@@ -66,8 +68,10 @@ pub mod ffi {
         #[qproperty(f64, pixel, READ, NOTIFY)]
         #[qproperty(i32, stage_width, READ, CONSTANT)]
         #[qproperty(i32, stage_height, READ, CONSTANT)]
+        /// Every sheet there is, to load them all before they are needed.
+        #[qproperty(QStringList, sheets, READ, CONSTANT)]
         #[qproperty(QString, sheet, READ, NOTIFY)]
-        #[qproperty(i32, sheet_frames, READ, NOTIFY)]
+        #[qproperty(QString, mood, READ, NOTIFY)]
         #[qproperty(i32, frame, READ, NOTIFY)]
         #[qproperty(i32, sprite_x, READ, NOTIFY)]
         #[qproperty(i32, sprite_y, READ, NOTIFY)]
@@ -104,6 +108,10 @@ pub mod ffi {
         #[qinvokable]
         fn tap(self: Pin<&mut Self>);
 
+        /// Milliseconds until the next tap, given a random number from 0 to 1.
+        #[qinvokable]
+        fn next_tap(&self, random: f32) -> i32;
+
         /// The window has put a frame on the screen.
         #[qinvokable]
         unsafe fn painted(self: Pin<&mut Self>, window: *mut QQuickWindow);
@@ -126,8 +134,9 @@ pub struct PetViewRust {
     pixel: f64,
     stage_width: i32,
     stage_height: i32,
+    sheets: QStringList,
     sheet: QString,
-    sheet_frames: i32,
+    mood: QString,
     frame: i32,
     sprite_x: i32,
     sprite_y: i32,
@@ -162,6 +171,10 @@ pub struct PetViewRust {
     shape: (Vec<i32>, f64, QRectF),
 }
 
+fn sheet_name(mood: Mood, sheet: Sheet) -> QString {
+    QString::from(&format!("{}-{}", mood.name(), sheet.name()))
+}
+
 impl Default for PetViewRust {
     fn default() -> Self {
         Self {
@@ -171,8 +184,14 @@ impl Default for PetViewRust {
             pixel: SPRITE_SCALE,
             stage_width: STAGE_WIDTH,
             stage_height: STAGE_HEIGHT,
-            sheet: QString::from("peek"),
-            sheet_frames: Sheet::Peek.frame_count() as i32,
+            sheets: SHEETS
+                .iter()
+                .map(|&(mood, sheet)| sheet_name(mood, sheet))
+                .collect::<Vec<_>>()
+                .iter()
+                .collect(),
+            sheet: QString::default(),
+            mood: QString::default(),
             frame: 0,
             sprite_x: 0,
             sprite_y: 0,
@@ -304,44 +323,49 @@ impl ffi::PetView {
         }
     }
 
+    fn next_tap(&self, random: f32) -> i32 {
+        self.pet.next_tap(random).as_millis() as i32
+    }
+
     fn top_margin(&self, screen_height: i32, window_height: i32) -> i32 {
         top_margin(screen_height, window_height, DEFAULT_ANCHOR)
     }
 
-    /// Peeko starts talking once it stands outside, and only then are readings taken.
+    /// Peeko starts talking once it stands outside. Until then only the temperatures are read.
     fn converse(mut self: Pin<&mut Self>) {
-        let out = self.pet.is_out();
-        if out == self.readings.is_some() {
-            return;
-        }
-        let readings = out.then(|| {
+        if self.readings.is_none() {
             let thread = self.qt_thread();
-            Readings::start(move |vitals| {
+            let readings = Readings::start(move |reading| {
                 // Fails only when the app is closing
-                let _ = thread.queue(move |view| view.hear(vitals));
-            })
-        });
-        let mut rust = self.as_mut().rust_mut();
-        rust.readings = readings;
-        if out {
+                let _ = thread.queue(move |view| view.hear(reading));
+            });
+            self.as_mut().rust_mut().readings = Some(readings);
+        }
+        let out = self.pet.is_out();
+        if out && !self.talking {
+            let mut rust = self.as_mut().rust_mut();
             rust.speech.begin();
             rust.vitals = Vitals::default();
-            rust.heat = HeatWatch::default();
-            rust.hot = Heat::default();
-            rust.pet.set_hot(false);
+        }
+        if let Some(readings) = &self.readings {
+            readings.set_talking(out);
         }
     }
 
-    fn hear(mut self: Pin<&mut Self>, vitals: Vitals) {
-        if self.readings.is_none() {
-            return;
-        }
+    fn hear(mut self: Pin<&mut Self>, reading: Reading) {
+        let was_visible = self.pet.is_visible();
         let mut rust = self.as_mut().rust_mut();
-        let hot = rust.heat.update(&vitals, INTERVAL);
-        rust.pet.set_hot(hot.any());
-        rust.speech.update(&vitals, hot);
+        let hot = rust.heat.update(&reading.vitals, reading.elapsed);
         rust.hot = hot;
-        rust.vitals = vitals;
+        rust.pet.feel(Mood::of(hot), reading.elapsed);
+        if reading.full {
+            rust.speech.update(&reading.vitals, hot);
+            rust.vitals = reading.vitals;
+        }
+        if !was_visible && rust.pet.is_visible() {
+            // It came out by itself. The trigger leaves once the window is in place.
+            rust.handover = HANDOVER_FRAMES;
+        }
         self.publish();
     }
 
@@ -358,27 +382,14 @@ impl ffi::PetView {
         }
         let sprite = self.pet.sprite();
         let (width, height) = sprite.sheet.size();
-        let name = match sprite.sheet {
-            Sheet::Hint => "hint",
-            Sheet::Peek => "peek",
-            Sheet::Walk => "walk",
-            Sheet::Idle => "idle",
-            Sheet::Hot => "hot",
-            Sheet::Warm => "warm",
-            Sheet::Cool => "cool",
-        };
         let ticking = self.pet.needs_ticks();
         if ticking && !self.ticking {
             // Time spent asleep must not count towards the first tick.
             self.as_mut().rust_mut().last_tick = None;
         }
         update!(frame, frame_changed, sprite.frame as i32);
-        update!(sheet, sheet_changed, QString::from(name));
-        update!(
-            sheet_frames,
-            sheet_frames_changed,
-            sprite.sheet.frame_count() as i32
-        );
+        update!(sheet, sheet_changed, sheet_name(sprite.mood, sprite.sheet));
+        update!(mood, mood_changed, QString::from(self.pet.mood().name()));
         update!(sprite_width, sprite_width_changed, width);
         update!(sprite_height, sprite_height_changed, height);
         update!(sprite_x, sprite_x_changed, sprite.x);

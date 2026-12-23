@@ -9,7 +9,7 @@ OUT=[0]*9+[.18,.45,.75,.98,1.1,1.04]+[1]*21+[1.04,.8,.45,.12]+[0]*6
 PAW=[".llll","lllll","llllc",".cccc"]
 CUR=["k.....","kk....","kwk...","kwwk..","kwwwk.","kwwwwk","kwwkkk","kk.kwk","....kk"]
 def ease(t): t=max(0,min(1,t)); return t*t*(3-2*t)
-def edge(q,f,bg=BG,scene=True,e=None):   # e: how far out it is, 0 to 1
+def edge(q,f,bg=BG,scene=True,e=None,hot=False):   # e: how far out it is, 0 to 1
     im=Image.new("RGB",(EW,EH),bg)
     def p(x,y,c,lim=E):
         x,y=int(round(x)),int(round(y))
@@ -47,6 +47,7 @@ def edge(q,f,bg=BG,scene=True,e=None):   # e: how far out it is, 0 to 1
                     c=q[k]
                     if k=="c" and i>=19: c=tuple((a+b)//2 for a,b in zip(q["c"],q["d"]))
                     if k=="c" and q["spot"] and any(0<=i-a<2 and 0<=j-b<1+(a%2) for a,b in sp): c=q["spot"]
+                    if hot and m is HEAD and j<6: c=flush(c,(.8-.13*j)*.85)
                     p(x,y,c)
         # body: straight-sided and short; its right side always runs past the edge, so it can't detach
         by_=cy-nod; bl=tuple((a+b)//2 for a,b in zip(q["c"],q["w"]))
@@ -67,7 +68,7 @@ def edge(q,f,bg=BG,scene=True,e=None):   # e: how far out it is, 0 to 1
                     p(x,y,c)
         for sd in(-1,1):
             for j,(oy,a0,ln) in enumerate(((2,.62,8),(5,.12,8),(8,-.35,7))):
-                a=a0+sd*th+(.32 if sd<0 else 0)+.09*math.sin(f*.55+j*1.1)-(.5*(1-min(e,1)))
+                a=a0+sd*th+(.32 if sd<0 else 0)+.09*math.sin(f*.55+j*1.1)-(.5*(1-min(e,1)))-(.3 if hot else 0)
                 sx,sy=rot(cx,cy,th,sd*9.5,oy-6); n1,n2=sd*math.sin(a),math.cos(a)
                 pts=[(sx+sd*i*math.cos(a),sy-i*math.sin(a)-(i/ln)**2*1.5) for i in range(ln)]
                 for i in(3,5,7):
@@ -84,14 +85,27 @@ def edge(q,f,bg=BG,scene=True,e=None):   # e: how far out it is, 0 to 1
             if col and col[0]>0 and was.getpixel((x,col[0]-1)) in(tc,q["g2"],q["g"]) and x>cx-6: p(x,col[0]-1,sh)
         for u in(-6.5,6.5):   # eyes stay upright blocks, only their places tilt
             x,y=rot(cx,cy,th,u,-.5); x,y=round(x),round(y)
-            if f in(19,20,30): [p(x+i,y+1,q["eye"]) for i in(-1,0,1)]
+            if hot:
+                for i in range(-2,3): p(x+i,y,q["eye"])
+                for i in(-1,0,1): p(x+i,y+1,q["eye"])
+            elif f in(19,20,30): [p(x+i,y+1,q["eye"]) for i in(-1,0,1)]
             else:
                 for i in(-1,0,1):
                     for j in(-1,0,1): p(x+i,y+j,q["eye"])
                 p(x-1,y-1,WH)
             x,y=rot(cx,cy,th,u*1.32,2.4); p(x,y,q["cheek"]); p(x-1,y,q["cheek"])
         x,y=rot(cx,cy,th,0,1.7); x,y=round(x),round(y)
-        if 16<=f<34:   # happy open mouth once it has seen us
+        if hot:
+            for a_ in range(5): p(x-2+a_,y+(a_+int(f)//3)%2,q["m"])
+            for u_,d in((-9,0),(8,4)):   # sweat runs down both temples and drips off
+                k=(int(f)+d)%9; a_,b_=rot(cx,cy,th,u_,-3)
+                if k<7: p(a_-(k>4),b_+k*1.5,SWEAT); p(a_-(k>4),b_+k*1.5+1,SWEAT)
+            for a_,d in((-8,0),(-2,4)):   # steam
+                k=(int(f)+d)%9
+                if k<6 and e>=1:
+                    for i in range(2 if k<4 else 1):
+                        for j in range(2): p(cx-8+a_+i+(k//2)%2,cy-8-k*1.6+j,(196,196,204))
+        elif 16<=f<34:   # happy open mouth once it has seen us
             for a_,b_,w_ in((-2,0,5),(-2,1,5),(-1,2,3)):
                 for i in range(w_): p(x+a_+i,y+b_,q["m"])
             p(x,y+2,q["g2"]); p(x+1,y+2,q["g2"])
@@ -102,7 +116,7 @@ def edge(q,f,bg=BG,scene=True,e=None):   # e: how far out it is, 0 to 1
         w=round(5*min(ease((f-5-k)/2.5),ease((42-k-f)/2.5)))
         for j,row in enumerate(PAW):
             for i in range(w):
-                if row[i]!=".": p(E-w+i,y+j,q[row[i]])
+                if row[i]!=".": p(E-w+i,y+j,flush(q[row[i]],.4) if hot else q[row[i]])
         dk=tuple(int(v*.86) for v in q["d"])
         if w>=3 and e>.3:   # contour lifts the paw off the body
             for j in(1,2): p(E-w-1,y+j,dk)

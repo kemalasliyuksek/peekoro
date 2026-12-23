@@ -14,6 +14,30 @@ Everything the app tells the user comes from Peeko: no bare panels, pop-ups or s
 - Calm, curious and a little dry. Notices things, does not lecture, never blames the user.
 - Stays honest: a joke never hides a problem, and a problem is named plainly (which part, how much).
 - Face and words agree: when Peeko says it is hot, Peeko looks hot.
+- Always alive: whatever Peeko feels shows from the hidden paw tips to standing outside, and one state flows into the next instead of jumping.
+
+## Moods
+
+A mood is how Peeko feels about something, such as heat. It is a full set of drawings, so that Peeko looks the same way wherever it is:
+
+| Sheet | Shows | Frames |
+| --- | --- | --- |
+| `hint` | paw tips while hidden: frame 0 rests, the rest is one move of the paws | any number |
+| `peek` | coming out halfway and looking | same as calm |
+| `walk` | walking out and in | same as calm |
+| `idle` | standing outside, loops | any number |
+| `enter` | plays once when the mood begins while standing outside | any number |
+| `leave` | plays once when it ends | any number |
+
+When a mood begins while Peeko hides, it can come out halfway by itself to show it, at most once every three minutes. After that only the paws tell, more often than when calm.
+
+To add one (low battery, a finished agent, rain...):
+
+1. Draw its sheets and add them to `MOODS` in `export_sprites.py`, then run it. It writes the images and the click shapes.
+2. Add it to `Mood` in `crates/core/src/pet.rs`: its name, how often the paws move, and whether it is worth coming out for.
+3. Decide in `Mood::of` when Peeko feels it, and give it words in `speech.rs`.
+
+The tests check that every mood has every sheet.
 
 ## Design rules
 
@@ -24,7 +48,7 @@ Everything the app tells the user comes from Peeko: no bare panels, pop-ups or s
 - Poses must not look human: no waist, no long torso, no spread arms at the edge.
 - At the screen edge, draw only what fits inside the screen. The body always runs past the edge, and only the tail shows above the head.
 - Keep the mouth level on a tilted head: at 5 px wide, a tilt breaks its shape.
-- While hidden, only two paw tips stay on the edge. They rest almost all the time and tap once every few minutes. The peek starts from these same pixels.
+- While hidden, only two paw tips stay on the edge. They rest almost all the time and tap once every few minutes, or about twice a minute in a strong mood. The peek starts from these same pixels.
 - Morphs change the palette only.
 
 ## Known weak spots
