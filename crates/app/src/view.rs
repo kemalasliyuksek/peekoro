@@ -67,6 +67,8 @@ pub mod ffi {
         #[qproperty(bool, trigger_shown, READ, NOTIFY)]
         #[qproperty(bool, pet_shown, READ, NOTIFY)]
         #[qproperty(bool, ticking, READ, NOTIFY)]
+        /// Whether it moves faster than it does while standing still.
+        #[qproperty(bool, lively, READ, NOTIFY)]
         #[qproperty(f64, pixel, READ, NOTIFY)]
         #[qproperty(i32, stage_width, READ, CONSTANT)]
         #[qproperty(i32, stage_height, READ, CONSTANT)]
@@ -133,6 +135,7 @@ pub struct PetViewRust {
     trigger_shown: bool,
     pet_shown: bool,
     ticking: bool,
+    lively: bool,
     pixel: f64,
     stage_width: i32,
     stage_height: i32,
@@ -183,6 +186,7 @@ impl Default for PetViewRust {
             trigger_shown: true,
             pet_shown: false,
             ticking: false,
+            lively: false,
             pixel: SPRITE_SCALE,
             stage_width: STAGE_WIDTH,
             stage_height: STAGE_HEIGHT,
@@ -364,6 +368,9 @@ impl ffi::PetView {
         if reading.full {
             rust.speech.update(&reading.vitals, hot);
             rust.vitals = reading.vitals;
+            if rust.speech.has_news() {
+                rust.pet.rouse();
+            }
         }
         if !was_visible && rust.pet.is_visible() {
             // It came out by itself. The trigger leaves once the window is in place.
@@ -405,6 +412,7 @@ impl ffi::PetView {
         );
         update!(pet_shown, pet_shown_changed, self.pet.is_visible());
         update!(ticking, ticking_changed, ticking);
+        update!(lively, lively_changed, self.pet.is_lively());
 
         let vitals = self.vitals;
         let whole = |value: Option<f32>| value.map_or(-1, |v| v.round() as i32);

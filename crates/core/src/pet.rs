@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::acts::{Act, Dice, fidgets, reactions};
+use crate::acts::{Act, Dice, SLEEPY, fidgets, reactions};
 use crate::presence::{Goal, Presence, Timing};
 pub use crate::shapes::SHEETS;
 use crate::shapes::frames;
@@ -25,6 +25,9 @@ const PEEK_HINT: usize = 2;
 const PEEK_LOOP: usize = 26;
 const HINT_WIDTH: i32 = 4;
 const FRAME_TIME: Duration = Duration::from_millis(100);
+const TURN_TIME: Duration = Duration::from_millis(50);
+/// How much faster it finishes what it is doing when something else is waiting.
+const HURRY: u32 = 8;
 /// Share of the way out spent ducking back before walking out. On the way in, the paws take
 /// hold of the edge again in this time.
 const DUCK: f32 = 0.2;
@@ -33,6 +36,11 @@ const GONE: f32 = 0.4;
 
 /// Rest between two things it does by itself.
 const FIDGET_EVERY: (Duration, Duration) = (Duration::from_secs(12), Duration::from_secs(30));
+/// Without a click or news for this long, it starts to yawn, and then falls asleep.
+const SLEEPY_AFTER: Duration = Duration::from_secs(240);
+const ASLEEP_AFTER: Duration = Duration::from_secs(300);
+const DREAM_EVERY: (Duration, Duration) = (Duration::from_secs(20), Duration::from_secs(45));
+const SNORE: &str = "Zzz...";
 /// This many clicks, each soon after the one before, make it dizzy.
 const DIZZY_CLICKS: u8 = 6;
 const SOON: Duration = Duration::from_millis(900);
@@ -88,10 +96,19 @@ pub enum Sheet {
     Peek,
     Walk,
     Idle,
-    /// Plays once when the mood begins while standing outside.
+    /// Loops after dozing off.
+    Sleep,
+    /// From facing us to walking off.
+    Turn,
+    /// From walking in to facing us.
+    Arrive,
+    /// These play once when the mood begins or ends: standing outside, peeking and hidden.
     Enter,
-    /// Plays once when the mood ends while standing outside.
     Leave,
+    PeekEnter,
+    PeekLeave,
+    HintEnter,
+    HintLeave,
     Act(Act),
 }
 
@@ -104,17 +121,37 @@ impl Sheet {
             Sheet::Idle => "idle",
             Sheet::Enter => "enter",
             Sheet::Leave => "leave",
+            Sheet::Sleep => "sleep",
+            Sheet::Turn => "turn",
+            Sheet::Arrive => "arrive",
+            Sheet::PeekEnter => "peek_enter",
+            Sheet::PeekLeave => "peek_leave",
+            Sheet::HintEnter => "hint_enter",
+            Sheet::HintLeave => "hint_leave",
             Sheet::Act(act) => act.name(),
         }
     }
 
     pub fn size(self) -> (i32, i32) {
         match self {
-            Sheet::Hint => (HINT_WIDTH, STAGE_HEIGHT),
-            Sheet::Peek => (PEEK_WIDTH, STAGE_HEIGHT),
-            Sheet::Walk | Sheet::Idle | Sheet::Enter | Sheet::Leave | Sheet::Act(_) => {
-                (POSE_WIDTH, 46)
-            }
+            Sheet::Hint | Sheet::HintEnter | Sheet::HintLeave => (HINT_WIDTH, STAGE_HEIGHT),
+            Sheet::Peek | Sheet::PeekEnter | Sheet::PeekLeave => (PEEK_WIDTH, STAGE_HEIGHT),
+            _ => (POSE_WIDTH, 46),
+        }
+    }
+
+    fn position(self) -> (i32, i32) {
+        match self.size() {
+            (HINT_WIDTH, _) => (STAGE_WIDTH - HINT_WIDTH, 0),
+            (_, STAGE_HEIGHT) => (STAGE_WIDTH - PEEK_WIDTH, 0),
+            _ => (OUT_X, POSE_TOP),
+        }
+    }
+
+    fn frame_time(self) -> Duration {
+        match self {
+            Sheet::Turn | Sheet::Arrive => TURN_TIME,
+            _ => FRAME_TIME,
         }
     }
 }
@@ -135,6 +172,41 @@ impl Sprite {
     }
 }
 
+/// Something that plays once. It starts and ends in a pose that fits what comes before and after.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Playing {
+    mood: Mood,
+    sheet: Sheet,
+    time: Duration,
+}
+
+impl Playing {
+    fn new(mood: Mood, sheet: Sheet) -> Self {
+        Self {
+            mood,
+            sheet,
+            time: Duration::ZERO,
+        }
+    }
+
+    fn length(&self) -> Duration {
+        self.sheet.frame_time() * frames(self.mood, self.sheet).len() as u32
+    }
+
+    fn frame(&self) -> usize {
+        let frame = self.time.as_millis() / self.sheet.frame_time().as_millis();
+        (frame as usize).min(frames(self.mood, self.sheet).len() - 1)
+    }
+}
+
+/// Where it is when it is not on the way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Hidden,
+    Peeking,
+    Outside,
+}
+
 #[derive(Debug)]
 pub struct Pet {
     trigger: Trigger,
@@ -144,13 +216,24 @@ pub struct Pet {
     /// Time since the paws started to tap, if they are tapping.
     tapping: Option<Duration>,
     mood: Mood,
-    /// What plays once instead of standing still: the way from one mood to another or an act.
-    playing: Option<(Mood, Sheet, Duration)>,
+    /// The mood it shows. Follows `mood` through an animation, never by itself.
+    shown: Mood,
+    /// Plays instead of resting.
+    playing: Option<Playing>,
+    /// The act that a click asked for. Begins once the pose allows it.
+    wanted: Option<Act>,
+    /// Has turned towards the edge and may walk off.
+    turned: bool,
+    /// Came out to show a mood, so it also shows when that is over.
+    owes_relief: bool,
     last_act: Option<Act>,
     /// What it says about the act, and for how much longer.
     aside: Option<(&'static str, Duration)>,
     /// Time until it does something by itself.
     next_fidget: Duration,
+    /// Time outside without a click or news.
+    undisturbed: Duration,
+    asleep: bool,
     /// Clicks in a row and the time since the last one.
     clicks: (u8, Duration),
     dice: Dice,
@@ -166,10 +249,16 @@ impl Default for Pet {
             resting: Duration::ZERO,
             tapping: None,
             mood: Mood::Calm,
+            shown: Mood::Calm,
             playing: None,
+            wanted: None,
+            turned: false,
+            owes_relief: false,
             last_act: None,
             aside: None,
             next_fidget: FIDGET_EVERY.0,
+            undisturbed: Duration::ZERO,
+            asleep: false,
             clicks: (0, Duration::ZERO),
             dice: Dice::new(0),
             since_shown: SHOW_PAUSE,
@@ -199,24 +288,21 @@ impl Pet {
     /// Tells it how to feel, and how long ago it was told last.
     pub fn feel(&mut self, mood: Mood, elapsed: Duration) {
         self.since_shown = self.since_shown.saturating_add(elapsed);
-        let before = std::mem::replace(&mut self.mood, mood);
-        if before == mood {
+        if self.mood == mood {
             return;
         }
-        self.tapping = None;
+        self.mood = mood;
         self.aside = None;
-        if self.is_out() {
-            let (owner, sheet) = if mood == Mood::Calm {
-                (before, Sheet::Leave)
-            } else {
-                (mood, Sheet::Enter)
-            };
-            self.playing = Some((owner, sheet, Duration::ZERO));
-        } else if mood.shows_itself() && self.since_shown >= SHOW_PAUSE && self.presence.show() {
+        self.wanted = None;
+        self.undisturbed = Duration::ZERO;
+        let news = mood.shows_itself() && self.since_shown >= SHOW_PAUSE;
+        let relief = std::mem::take(&mut self.owes_relief) && !mood.shows_itself();
+        if (news || relief) && self.presence.show() {
             self.trigger.disarm();
-            self.since_shown = Duration::ZERO;
-        } else {
-            self.tap();
+            if news {
+                self.since_shown = Duration::ZERO;
+                self.owes_relief = true;
+            }
         }
     }
 
@@ -243,36 +329,69 @@ impl Pet {
         }
     }
 
-    fn react(&mut self) {
-        let (count, since) = self.clicks;
-        let count = if since <= SOON { count + 1 } else { 1 };
-        self.clicks = (count, Duration::ZERO);
-        // Changing moods and being dizzy are not cut short
-        if let Some((_, Sheet::Enter | Sheet::Leave | Sheet::Act(Act::Dizzy), _)) = self.playing {
-            self.clicks.0 = 0;
-            return;
-        }
-        if count >= DIZZY_CLICKS && self.mood == Mood::Calm {
-            self.clicks.0 = 0;
-            self.act(Act::Dizzy);
-        } else if let Some(act) = self.dice.pick(reactions(self.mood), self.last_act) {
-            self.act(act);
+    /// There is something to pay attention to: keeps it awake, or wakes it up.
+    pub fn rouse(&mut self) {
+        self.undisturbed = Duration::ZERO;
+        if self.asleep {
+            self.wanted = Some(Act::Wake);
+        } else if self.is_playing(Sheet::Act(Act::Doze)) {
+            self.wanted = Some(Act::Surprise);
         }
     }
 
+    fn react(&mut self) {
+        self.rouse();
+        let (count, since) = self.clicks;
+        let count = if since <= SOON { count + 1 } else { 1 };
+        self.clicks = (count, Duration::ZERO);
+        // Changing moods, waking up and being dizzy are not cut short
+        let busy = self.shown != self.mood
+            || matches!(self.wanted, Some(Act::Wake | Act::Surprise))
+            || self.playing.is_some_and(|p| {
+                matches!(p.sheet, Sheet::Enter | Sheet::Leave)
+                    || matches!(p.sheet, Sheet::Act(Act::Dizzy | Act::Wake))
+            });
+        if busy {
+            self.clicks.0 = 0;
+        } else if count >= DIZZY_CLICKS && self.mood == Mood::Calm {
+            self.clicks.0 = 0;
+            self.wanted = Some(Act::Dizzy);
+        } else {
+            self.wanted = self.dice.pick(reactions(self.mood), self.last_act);
+        }
+    }
+
+    fn is_playing(&self, sheet: Sheet) -> bool {
+        self.playing.is_some_and(|p| p.sheet == sheet)
+    }
+
     fn act(&mut self, act: Act) {
-        self.playing = Some((self.mood, Sheet::Act(act), Duration::ZERO));
+        let playing = Playing::new(self.shown, Sheet::Act(act));
+        self.playing = Some(playing);
         self.last_act = Some(act);
-        self.aside = self.dice.pick(act.lines(), None).map(|line| {
-            let frames = frames(self.mood, Sheet::Act(act)).len() as u32;
-            (line, SAY_FOR.max(FRAME_TIME * frames))
-        });
-        self.next_fidget = self.dice.between(FIDGET_EVERY.0, FIDGET_EVERY.1);
+        self.aside = self
+            .dice
+            .pick(act.lines(), None)
+            .map(|line| (line, SAY_FOR.max(playing.length())));
+        self.asleep &= act == Act::Dream;
+        self.rest();
+    }
+
+    /// Until the next thing it does by itself.
+    fn rest(&mut self) {
+        let (shortest, longest) = if self.asleep {
+            DREAM_EVERY
+        } else {
+            FIDGET_EVERY
+        };
+        self.next_fidget = self.dice.between(shortest, longest);
     }
 
     /// What it says about what it is doing.
     pub fn aside(&self) -> Option<&'static str> {
-        self.aside.map(|(line, _)| line)
+        self.aside
+            .map(|(line, _)| line)
+            .or(self.asleep.then_some(SNORE))
     }
 
     pub fn close(&mut self) {
@@ -281,50 +400,252 @@ impl Pet {
 
     /// A small sign of life while hidden.
     pub fn tap(&mut self) {
-        if !self.is_visible() {
+        if !self.is_visible() && self.playing.is_none() && self.shown == self.mood {
             self.tapping = Some(Duration::ZERO);
         }
     }
 
     pub fn tick(&mut self, elapsed: Duration) {
-        let taps = FRAME_TIME * (frames(self.mood, Sheet::Hint).len() as u32 - 1);
+        let taps = FRAME_TIME * (frames(self.shown, Sheet::Hint).len() as u32 - 1);
         self.tapping = self
             .tapping
             .map(|t| t + elapsed)
             .filter(|t| !self.is_visible() && *t < taps);
         self.trigger.tick(elapsed);
-        let before = self.presence.reveal();
-        self.presence.tick(elapsed);
-        self.resting = if self.presence.reveal() == before {
-            self.resting.saturating_add(elapsed)
-        } else {
-            Duration::ZERO
-        };
-        if let Some((owner, sheet, time)) = self.playing {
-            let time = time + elapsed;
-            let done = time >= FRAME_TIME * frames(owner, sheet).len() as u32;
-            self.playing = (self.is_out() && !done).then_some((owner, sheet, time));
-            if done {
-                // What follows starts from its first frame
-                self.resting = Duration::ZERO;
-            }
-        }
         self.clicks.1 = self.clicks.1.saturating_add(elapsed);
         self.aside = self
             .aside
             .filter(|&(_, left)| self.is_out() && left > elapsed)
             .map(|(line, left)| (line, left - elapsed));
-        if self.is_out() && self.playing.is_none() {
-            self.next_fidget = self.next_fidget.saturating_sub(elapsed);
-            if self.next_fidget.is_zero()
-                && let Some(act) = self.dice.pick(fidgets(self.mood), self.last_act)
-            {
-                self.act(act);
-            }
+
+        let mut next = self.presence.clone();
+        next.tick(elapsed);
+        let moves = next.reveal() != self.presence.reveal();
+        match self.place() {
+            // It goes only once its pose allows it
+            Some(place) if !self.stay(place, moves, elapsed) && moves => self.go(next),
+            Some(_) if moves => {}
+            Some(_) => self.presence = next,
+            None => self.go(next),
+        }
+
+        if self.is_out() {
+            self.undisturbed = self.undisturbed.saturating_add(elapsed);
+        } else {
+            self.undisturbed = Duration::ZERO;
+            self.wanted = None;
         }
         if !self.is_visible() {
             self.trigger.arm();
         }
+    }
+
+    fn place(&self) -> Option<Place> {
+        let reveal = self.presence.reveal();
+        if reveal <= 0.0 {
+            Some(Place::Hidden)
+        } else if reveal == 1.0 {
+            Some(Place::Peeking)
+        } else if reveal >= 2.0 {
+            Some(Place::Outside)
+        } else {
+            None
+        }
+    }
+
+    fn go(&mut self, next: Presence) {
+        self.presence = next;
+        self.resting = Duration::ZERO;
+        self.turned = false;
+        if self.presence.goal() == Goal::Out && self.presence.reveal() >= 2.0 {
+            self.playing = Some(Playing::new(self.shown, Sheet::Arrive));
+            self.rest();
+        }
+    }
+
+    /// Lives on in one place. Nothing ever starts in the middle of something else: that is first
+    /// brought to an end, quickly. Returns whether it still needs to stay for that.
+    fn stay(&mut self, place: Place, leaving: bool, elapsed: Duration) -> bool {
+        if self.playing.is_some() {
+            self.play(leaving, elapsed);
+            return true;
+        }
+        let changing = self.shown != self.mood;
+        if place == Place::Hidden {
+            // On the way out already, it shows the change where it can be seen
+            if changing && !self.is_visible() {
+                self.tapping = None;
+                self.change(Sheet::HintEnter, Sheet::HintLeave);
+            }
+            return false;
+        }
+        self.next_fidget = self.next_fidget.saturating_sub(elapsed);
+        let turning = leaving && place == Place::Outside && !self.turned;
+        let idea = if place != Place::Outside || leaving {
+            None
+        } else if self.is_settled(place) {
+            self.wanted.or_else(|| self.idea())
+        } else {
+            self.wanted
+        };
+        if !(leaving || changing || idea.is_some()) {
+            self.resting = self.resting.saturating_add(elapsed);
+            return false;
+        }
+        if self.turned {
+            return false;
+        }
+        if !self.settle(place, elapsed) {
+            return true;
+        }
+        if self.asleep && (leaving || changing) {
+            self.act(Act::Wake);
+        } else if turning {
+            self.playing = Some(Playing::new(self.shown, Sheet::Turn));
+        } else if leaving {
+            return false;
+        } else if changing {
+            if place == Place::Peeking {
+                self.change(Sheet::PeekEnter, Sheet::PeekLeave);
+            } else {
+                self.change(Sheet::Enter, Sheet::Leave);
+            }
+        } else if let Some(act) = idea {
+            self.wanted = None;
+            self.act(act);
+        }
+        true
+    }
+
+    /// One mood ends before another begins.
+    fn change(&mut self, enter: Sheet, leave: Sheet) {
+        self.playing = Some(if self.shown == Mood::Calm {
+            Playing::new(self.mood, enter)
+        } else {
+            Playing::new(self.shown, leave)
+        });
+    }
+
+    /// How far the loop it rests in has come, and how long one round takes.
+    fn round(&self, place: Place) -> (Duration, Duration) {
+        let sheet = self.loop_sheet(place);
+        let skipped = if sheet == Sheet::Peek { PEEK_LOOP } else { 0 };
+        let count = frames(self.shown, sheet).len() - skipped;
+        let length = FRAME_TIME * count as u32;
+        let time = self.resting.as_nanos() % length.as_nanos();
+        (Duration::from_nanos(time as u64), length)
+    }
+
+    fn is_settled(&self, place: Place) -> bool {
+        self.round(place).0 < FRAME_TIME
+    }
+
+    /// Brings the loop it rests in to its first frame, the shorter way around.
+    fn settle(&mut self, place: Place, elapsed: Duration) -> bool {
+        // Only once that frame has been seen
+        if self.is_settled(place) {
+            return true;
+        }
+        let (time, length) = self.round(place);
+        let step = elapsed * HURRY;
+        self.resting = if time < length / 2 {
+            time.saturating_sub(step)
+        } else {
+            // Not past the end, where the next round would begin
+            (time + step).min(length)
+        };
+        false
+    }
+
+    fn loop_sheet(&self, place: Place) -> Sheet {
+        match place {
+            Place::Hidden => Sheet::Hint,
+            Place::Peeking => Sheet::Peek,
+            Place::Outside if self.asleep => Sheet::Sleep,
+            Place::Outside => Sheet::Idle,
+        }
+    }
+
+    fn play(&mut self, leaving: bool, elapsed: Duration) {
+        let Some(mut playing) = self.playing else {
+            return;
+        };
+        let length = playing.length();
+        let changing = self.shown != self.mood;
+        let (hurried, back) = match playing.sheet {
+            // Changing its mind on the way to a mood leads back the same way
+            Sheet::Enter | Sheet::PeekEnter | Sheet::HintEnter => {
+                let wrong = playing.mood != self.mood;
+                (leaving || wrong, wrong)
+            }
+            Sheet::Leave | Sheet::PeekLeave | Sheet::HintLeave => {
+                let wrong = playing.mood == self.mood;
+                (leaving || wrong, wrong)
+            }
+            Sheet::Turn | Sheet::Arrive => (false, false),
+            sheet => {
+                // Nobody falls asleep in a hurry, and waking up cannot be taken back
+                let back = match sheet {
+                    Sheet::Act(Act::Doze) => true,
+                    Sheet::Act(Act::Wake) => false,
+                    _ => playing.time < length / 2,
+                };
+                (leaving || changing || self.wanted.is_some(), back)
+            }
+        };
+        let step = if hurried { elapsed * HURRY } else { elapsed };
+        playing.time = if hurried && back {
+            playing.time.saturating_sub(step)
+        } else {
+            playing.time + step
+        };
+        self.playing = Some(playing);
+        let undone = hurried && back && playing.time.is_zero();
+        if !undone && playing.time < length {
+            return;
+        }
+        self.playing = None;
+        // What follows starts from its first frame
+        self.resting = Duration::ZERO;
+        if undone {
+            return;
+        }
+        match playing.sheet {
+            Sheet::Enter | Sheet::PeekEnter | Sheet::HintEnter => self.shown = playing.mood,
+            Sheet::Leave | Sheet::PeekLeave | Sheet::HintLeave => self.shown = Mood::Calm,
+            Sheet::Turn => self.turned = true,
+            Sheet::Act(Act::Doze) => {
+                self.asleep = true;
+                self.rest();
+            }
+            _ => {}
+        }
+    }
+
+    /// What comes to its mind, if it is time.
+    fn idea(&mut self) -> Option<Act> {
+        let due = self.next_fidget.is_zero();
+        if self.asleep {
+            return due.then_some(Act::Dream);
+        }
+        if self.mood == Mood::Calm && self.undisturbed >= ASLEEP_AFTER {
+            return Some(Act::Doze);
+        }
+        if !due {
+            return None;
+        }
+        let options = if self.mood == Mood::Calm && self.undisturbed >= SLEEPY_AFTER {
+            SLEEPY
+        } else {
+            fidgets(self.mood)
+        };
+        self.dice.pick(options, self.last_act)
+    }
+
+    /// Something moves too fast for the slow pace that is enough for standing still.
+    pub fn is_lively(&self) -> bool {
+        let turning = self.is_playing(Sheet::Arrive) || self.is_playing(Sheet::Turn);
+        turning || self.wanted.is_some() || self.shown != self.mood || !self.is_out()
     }
 
     pub fn is_trigger_shown(&self) -> bool {
@@ -337,11 +658,26 @@ impl Pet {
 
     /// False when nothing moves until the next input, so the caller can stop its timer.
     pub fn needs_ticks(&self) -> bool {
-        self.is_visible() || !self.trigger.is_idle() || self.tapping.is_some()
+        self.is_visible()
+            || !self.trigger.is_idle()
+            || self.tapping.is_some()
+            || self.playing.is_some()
+            || self.shown != self.mood
     }
 
     pub fn sprite(&self) -> Sprite {
-        let mood = self.mood;
+        let mood = self.shown;
+        if let Some(playing) = self.playing {
+            let (x, y) = playing.sheet.position();
+            return Sprite {
+                mood: playing.mood,
+                sheet: playing.sheet,
+                frame: playing.frame(),
+                x,
+                y,
+                mirrored: false,
+            };
+        }
         let reveal = self.presence.reveal();
         let looped =
             |len: usize| (self.resting.as_millis() / FRAME_TIME.as_millis()) as usize % len;
@@ -377,13 +713,18 @@ impl Pet {
             return peek(PEEK_LOOP + looped(frames(mood, Sheet::Peek).len() - PEEK_LOOP));
         }
         if reveal >= 2.0 {
-            let (mood, sheet, frame) = match self.playing {
-                Some((owner, sheet, time)) => (
-                    owner,
-                    sheet,
-                    (time.as_millis() / FRAME_TIME.as_millis()) as usize,
-                ),
-                None => (mood, Sheet::Idle, looped(frames(mood, Sheet::Idle).len())),
+            let sheet = self.loop_sheet(Place::Outside);
+            let frame = if self.turned {
+                return Sprite {
+                    mood,
+                    sheet: Sheet::Walk,
+                    frame: 0,
+                    x: OUT_X,
+                    y: POSE_TOP,
+                    mirrored: false,
+                };
+            } else {
+                looped(frames(mood, sheet).len())
             };
             return Sprite {
                 mood,
@@ -510,7 +851,9 @@ mod tests {
             [
                 (Peek, false),
                 (Walk, true),
+                (Arrive, false),
                 (Idle, false),
+                (Turn, false),
                 (Walk, false),
                 (Peek, false),
                 (Hint, false)
@@ -529,10 +872,38 @@ mod tests {
 
     const SECOND: Duration = Duration::from_secs(1);
 
+    /// Lets it finish what it is doing, which must not take long.
+    fn soon(pet: &mut Pet, sheet: Sheet) {
+        for _ in 0..500 / 16 {
+            if pet.sprite().sheet == sheet {
+                return;
+            }
+            valid(pet);
+            pet.tick(FRAME);
+        }
+        panic!("{:?} instead of {sheet:?}", pet.sprite());
+    }
+
+    fn soon_acts(pet: &mut Pet) -> Act {
+        let before = pet.sprite();
+        for _ in 0..500 / 16 {
+            pet.tick(FRAME);
+            let now = pet.sprite();
+            if let Sheet::Act(act) = now.sheet
+                && (now.sheet != before.sheet || now.frame < before.frame)
+                && pet.wanted.is_none()
+            {
+                return act;
+            }
+        }
+        panic!("{:?} does not react", pet.sprite());
+    }
+
     /// Plays the animation that `feel` starts and returns its frames.
     fn play(pet: &mut Pet, mood: Mood, sheet: Sheet) -> Vec<usize> {
         let mut seen = Vec::new();
         pet.feel(mood, SECOND);
+        soon(pet, sheet);
         while pet.sprite().sheet == sheet {
             valid(pet);
             if seen.last() != Some(&pet.sprite().frame) {
@@ -549,13 +920,15 @@ mod tests {
     fn every_mood_can_do_everything() {
         for (mood, sheet) in SHEETS {
             assert!(!frames(mood, sheet).is_empty());
+            if let Sheet::Act(act) = sheet {
+                // One bubble line, so that the bubble does not jump
+                assert!(act.lines().iter().all(|line| line.len() <= 24), "{act:?}");
+            }
         }
         for mood in SHEETS.map(|(mood, _)| mood) {
             for &act in reactions(mood).iter().chain(fidgets(mood)) {
                 let count = frames(mood, Sheet::Act(act)).len();
                 assert!(count > 1, "{mood:?} {act:?}");
-                // One bubble line, so that the bubble does not jump
-                assert!(act.lines().iter().all(|line| line.len() <= 24));
             }
             for sheet in [Sheet::Hint, Sheet::Peek, Sheet::Walk, Sheet::Idle] {
                 assert!(frames(mood, sheet).len() > 1, "{mood:?} {sheet:?}");
@@ -590,16 +963,76 @@ mod tests {
     }
 
     #[test]
-    fn a_change_of_mood_or_leaving_ends_the_animation() {
+    fn a_change_of_mind_goes_back_the_same_way() {
         let mut pet = out();
         pet.feel(Mood::Hot, SECOND);
+        soon(&mut pet, Sheet::Enter);
         run(&mut pet, 500);
+        let reached = pet.sprite().frame;
         pet.feel(Mood::Calm, SECOND);
-        assert_eq!((pet.sprite().sheet, pet.sprite().frame), (Sheet::Leave, 0));
-        pet.close();
-        run(&mut pet, 100);
-        assert_eq!(pet.sprite().sheet, Sheet::Walk);
-        assert_eq!(pet.playing, None);
+        while pet.sprite().sheet == Sheet::Enter {
+            assert!(pet.sprite().frame <= reached);
+            pet.tick(FRAME);
+        }
+        assert_eq!(
+            (pet.sprite().mood, pet.sprite().sheet),
+            (Mood::Calm, Sheet::Idle)
+        );
+    }
+
+    /// One and the same pose may be left or entered only where animations meet.
+    fn is_joint(sprite: Sprite) -> bool {
+        let last = frames(sprite.mood, sprite.sheet).len() - 1;
+        let near = |frame: usize| sprite.frame.abs_diff(frame) <= 1;
+        match sprite.sheet {
+            Sheet::Walk | Sheet::Hint => true,
+            Sheet::Peek => sprite.frame <= PEEK_LOOP + 1 || near(last),
+            _ => near(0) || near(last),
+        }
+    }
+
+    #[test]
+    fn nothing_ever_changes_at_once() {
+        for seed in 0..40 {
+            let mut pet = Pet::new(seed);
+            let mut dice = Dice::new(seed + 1000);
+            let mut last = pet.sprite();
+            let mut next = Duration::ZERO;
+            for _ in 0..200_000 / 16 {
+                next = next.saturating_sub(FRAME);
+                if next.is_zero() {
+                    next = dice.between(FRAME, Duration::from_millis(2500));
+                    match dice.pick(&[0, 1, 2, 3, 4, 5, 6, 7, 8], None).unwrap() {
+                        0 | 1 => pet.click(),
+                        2 => pet.close(),
+                        3 => pet.feel(Mood::Hot, Duration::from_secs(60)),
+                        4 => pet.feel(Mood::Calm, Duration::from_secs(60)),
+                        5 => pet.touch_edge(),
+                        6 => pet.set_hovered(true),
+                        7 => pet.undisturbed += Duration::from_secs(150),
+                        _ => pet.rouse(),
+                    }
+                }
+                pet.tick(FRAME);
+                valid(&pet);
+                let now = pet.sprite();
+                let place = format!("seed {seed}: {last:?} -> {now:?}");
+                if (now.mood, now.sheet) != (last.mood, last.sheet) {
+                    assert!(is_joint(last) && is_joint(now), "{place}");
+                }
+                if now.mood != last.mood {
+                    use Sheet::*;
+                    let changes = |s| {
+                        matches!(
+                            s,
+                            Enter | Leave | PeekEnter | PeekLeave | HintEnter | HintLeave
+                        )
+                    };
+                    assert!(changes(last.sheet) || changes(now.sheet), "{place}");
+                }
+                last = now;
+            }
+        }
     }
 
     #[test]
@@ -607,6 +1040,13 @@ mod tests {
         let mut pet = Pet::default();
         pet.feel(Mood::Hot, SECOND);
         assert!(pet.is_visible() && !pet.is_trigger_shown());
+        // It comes as it was and turns red where it can be seen
+        assert_eq!(
+            (pet.sprite().mood, pet.sprite().sheet),
+            (Mood::Calm, Sheet::Peek)
+        );
+        run(&mut pet, 1000);
+        assert_eq!(pet.sprite().sheet, Sheet::PeekEnter);
         run(&mut pet, 2000);
         assert_eq!(
             (pet.sprite().mood, pet.sprite().sheet),
@@ -619,11 +1059,26 @@ mod tests {
             (Mood::Hot, Sheet::Hint)
         );
 
+        // It comes once more to shake the sweat off
+        pet.feel(Mood::Calm, SECOND);
+        run(&mut pet, 1000);
+        assert_eq!(pet.sprite().sheet, Sheet::PeekLeave);
+        run(&mut pet, 7000);
+        assert!(!pet.is_visible() && !pet.needs_ticks());
+
         // Soon after, only the paws tell
-        pet.feel(Mood::Calm, SECOND);
-        pet.feel(Mood::Hot, SECOND);
-        assert!(!pet.is_visible() && pet.needs_ticks());
-        pet.feel(Mood::Calm, SECOND);
+        for (mood, sheet) in [
+            (Mood::Hot, Sheet::HintEnter),
+            (Mood::Calm, Sheet::HintLeave),
+        ] {
+            pet.feel(mood, SECOND);
+            assert!(!pet.is_visible() && pet.needs_ticks());
+            pet.tick(FRAME);
+            assert_eq!(pet.sprite().sheet, sheet);
+            run(&mut pet, 2000);
+            assert!(!pet.needs_ticks());
+            assert_eq!((pet.sprite().mood, pet.sprite().sheet), (mood, Sheet::Hint));
+        }
         pet.feel(Mood::Hot, SHOW_PAUSE);
         assert!(pet.is_visible());
     }
@@ -633,10 +1088,10 @@ mod tests {
         let mut pet = Pet::default();
         pet.feel(Mood::Hot, SECOND);
         pet.set_hovered(true);
-        run(&mut pet, 1000);
+        run(&mut pet, 3000);
         pet.click();
         let mut seen = Vec::new();
-        for i in 0..400 {
+        for i in 0..500 {
             if i == 200 {
                 pet.close();
             }
@@ -648,7 +1103,7 @@ mod tests {
             }
         }
         use Sheet::*;
-        assert_eq!(seen, [Peek, Walk, Idle, Walk, Peek, Hint]);
+        assert_eq!(seen, [Peek, Walk, Arrive, Idle, Turn, Walk, Peek, Hint]);
     }
 
     #[test]
@@ -670,18 +1125,15 @@ mod tests {
     fn a_click_gets_a_different_reaction_each_time() {
         let mut pet = out();
         let mut last = None;
-        for _ in 0..30 {
+        for i in 0..30 {
             pet.click();
-            let act = acting(&pet);
-            assert!(act.is_some_and(|a| reactions(Mood::Calm).contains(&a)));
-            assert_ne!(act, last);
+            let act = soon_acts(&mut pet);
+            assert!(reactions(Mood::Calm).contains(&act));
+            assert_ne!(Some(act), last);
             assert!(pet.is_out() && pet.aside().is_some());
-            last = act;
-            while acting(&pet).is_some() {
-                valid(&pet);
-                pet.tick(FRAME);
-            }
-            assert_eq!((pet.sprite().sheet, pet.sprite().frame), (Sheet::Idle, 0));
+            last = Some(act);
+            // Every other time it is clicked again before it is done
+            run(&mut pet, if i % 2 == 0 { 1000 } else { 4000 });
         }
     }
 
@@ -693,6 +1145,7 @@ mod tests {
             pet.click();
             run(&mut pet, 200);
         }
+        soon(&mut pet, Sheet::Act(Act::Dizzy));
         for _ in 0..5 {
             assert_eq!(acting(&pet), Some(Act::Dizzy));
             pet.click();
@@ -700,7 +1153,7 @@ mod tests {
         }
         run(&mut pet, 4000);
         pet.click();
-        assert_ne!(acting(&pet), Some(Act::Dizzy));
+        assert_ne!(soon_acts(&mut pet), Act::Dizzy);
     }
 
     #[test]
@@ -709,6 +1162,7 @@ mod tests {
         let (mut acts, mut busy, mut last) = (Vec::new(), 0, None);
         let ticks = 600_000 / 16;
         for _ in 0..ticks {
+            pet.rouse();
             pet.tick(FRAME);
             let act = acting(&pet);
             busy += act.is_some() as u32;
@@ -726,16 +1180,109 @@ mod tests {
     fn heat_and_closing_come_before_any_act() {
         let mut pet = out();
         pet.click();
+        soon_acts(&mut pet);
+        run(&mut pet, 500);
         pet.feel(Mood::Hot, SECOND);
-        assert_eq!((pet.sprite().sheet, pet.aside()), (Sheet::Enter, None));
+        assert_eq!(pet.aside(), None);
+        soon(&mut pet, Sheet::Enter);
         pet.click();
+        run(&mut pet, 500);
         assert_eq!(pet.sprite().sheet, Sheet::Enter);
         run(&mut pet, 3000);
         pet.click();
-        assert_eq!(acting(&pet), Some(Act::Puff));
+        assert_eq!(soon_acts(&mut pet), Act::Puff);
+        run(&mut pet, 500);
         pet.close();
-        run(&mut pet, 100);
-        assert_eq!((pet.sprite().sheet, pet.playing), (Sheet::Walk, None));
+        assert!(!pet.is_out());
+        soon(&mut pet, Sheet::Walk);
+        assert_eq!(pet.playing, None);
+    }
+
+    fn asleep() -> Pet {
+        let mut pet = out();
+        run(&mut pet, 310_000);
+        assert_eq!(pet.sprite().sheet, Sheet::Sleep);
+        pet
+    }
+
+    #[test]
+    fn yawns_dozes_off_and_dreams_when_left_alone() {
+        let mut pet = out();
+        let mut acts = Vec::new();
+        let mut last = pet.sprite();
+        for _ in 0..500_000 / 16 {
+            pet.tick(FRAME);
+            valid(&pet);
+            let sprite = pet.sprite();
+            if sprite.sheet != last.sheet {
+                acts.extend(acting(&pet));
+                if acting(&pet) == Some(Act::Dream) {
+                    // Between two breaths
+                    assert_eq!(last.frame, 0);
+                }
+            }
+            last = sprite;
+        }
+        let at = |act| acts.iter().position(|&a| a == act).unwrap();
+        assert!(at(Act::Look) < at(Act::Yawn) && at(Act::Yawn) < at(Act::Doze));
+        let doze = at(Act::Doze);
+        assert!(acts[doze + 1..].iter().all(|&a| a == Act::Dream));
+        assert!(acts.len() > doze + 3);
+        assert!(pet.is_out() && pet.aside().is_some());
+    }
+
+    #[test]
+    fn a_click_or_news_wakes_it_and_keeps_it_awake() {
+        for wake in [Pet::click, Pet::rouse] {
+            let mut pet = asleep();
+            wake(&mut pet);
+            soon(&mut pet, Sheet::Act(Act::Wake));
+            // Clicking on does not cut it short
+            pet.click();
+            run(&mut pet, 500);
+            assert_eq!(acting(&pet), Some(Act::Wake));
+            run(&mut pet, 3000);
+            assert_eq!(pet.sprite().sheet, Sheet::Idle);
+            run(&mut pet, 200_000);
+            assert!(!pet.asleep);
+        }
+        let mut pet = out();
+        for _ in 0..600 {
+            run(&mut pet, 1000);
+            pet.rouse();
+            assert!(!matches!(acting(&pet), Some(Act::Yawn | Act::Doze)));
+        }
+    }
+
+    #[test]
+    fn is_startled_when_clicked_while_dozing_off() {
+        let mut pet = out();
+        while acting(&pet) != Some(Act::Doze) {
+            pet.tick(FRAME);
+        }
+        run(&mut pet, 1000);
+        pet.click();
+        soon(&mut pet, Sheet::Act(Act::Surprise));
+        run(&mut pet, 5000);
+        assert!(!pet.asleep && pet.sprite().sheet != Sheet::Sleep);
+    }
+
+    #[test]
+    fn heat_and_closing_end_the_sleep() {
+        let mut pet = asleep();
+        pet.feel(Mood::Hot, SECOND);
+        soon(&mut pet, Sheet::Act(Act::Wake));
+        soon(&mut pet, Sheet::Enter);
+        run(&mut pet, 400_000);
+        assert_eq!(pet.sprite().sheet, Sheet::Idle);
+
+        let mut pet = asleep();
+        pet.close();
+        soon(&mut pet, Sheet::Act(Act::Wake));
+        soon(&mut pet, Sheet::Walk);
+        assert_eq!(pet.aside(), None);
+        run(&mut pet, 3000);
+        assert!(!pet.is_visible() && !pet.needs_ticks());
     }
 
     #[test]

@@ -19,6 +19,13 @@ pub enum Act {
     Look,
     Flick,
     Chase,
+    Yawn,
+    /// Falling asleep. Sleep follows.
+    Doze,
+    /// While asleep.
+    Dream,
+    /// Waking up when clicked or needed.
+    Wake,
 }
 
 impl Act {
@@ -34,6 +41,10 @@ impl Act {
             Act::Look => "look",
             Act::Flick => "flick",
             Act::Chase => "chase",
+            Act::Yawn => "yawn",
+            Act::Doze => "doze",
+            Act::Dream => "dream",
+            Act::Wake => "wake",
         }
     }
 
@@ -47,6 +58,10 @@ impl Act {
             Act::Surprise => &["Eek! Oh, it's you.", "You startled me."],
             Act::Dizzy => &["Everything is spinning.", "Too... many... clicks."],
             Act::Chase => &["Come back here, tail!", "Almost got it."],
+            Act::Yawn => &["Aaah... excuse me.", "Is it late already?"],
+            Act::Doze => &["Just resting my eyes."],
+            Act::Dream => &["Mmm... little fish...", "Zzz... blub... zzz..."],
+            Act::Wake => &["Huh? I wasn't asleep.", "Mmh. Five more minutes."],
             // The heat has the word
             Act::Puff => &[],
             Act::Look | Act::Flick => &[],
@@ -69,6 +84,9 @@ pub fn fidgets(mood: Mood) -> &'static [Act] {
         Mood::Hot => &[],
     }
 }
+
+/// What it does instead when nothing has happened for a long time.
+pub const SLEEPY: &[Act] = &[Act::Yawn, Act::Look];
 
 /// Small random numbers. Good enough to be surprising, not for secrets.
 #[derive(Debug, Clone)]

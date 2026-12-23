@@ -106,12 +106,18 @@ impl Speech {
         self.other = 0;
     }
 
+    /// Whether there is something the user should hear about.
+    pub fn has_news(&self) -> bool {
+        self.current
+            .is_some_and(|(s, _)| !matches!(s, Subject::Calm | Subject::Cooled))
+    }
+
     /// `aside` is what goes with something Peeko is doing. News about the computer comes first.
     pub fn line(&self, aside: Option<&'static str>) -> &'static str {
         match (self.current, aside) {
-            (Some((Subject::Calm | Subject::Cooled, _)), Some(aside)) => aside,
-            (Some((_, line)), _) => line,
             (None, _) => LOOKING,
+            (Some(_), Some(aside)) if !self.has_news() => aside,
+            (Some((_, line)), _) => line,
         }
     }
 
@@ -244,9 +250,11 @@ mod tests {
         let mut speech = Speech::default();
         speech.update(&Vitals::default(), COOL);
         assert_eq!(speech.line(Some("Wheee!")), "Wheee!");
+        assert!(!speech.has_news());
         speech.begin();
         speech.update(&busy(), COOL);
         assert_eq!(speech.line(Some("Wheee!")), speech.line(None));
+        assert!(speech.has_news());
     }
 
     #[test]

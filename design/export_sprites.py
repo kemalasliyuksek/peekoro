@@ -30,8 +30,8 @@ def on_ground(frame):
     return frame
 
 
-def standing(pose, f):
-    return on_ground(cell(MORPHS[0], pose, f, KEY, KEY))
+def standing(pose, f, **how):
+    return on_ground(cell(MORPHS[0], pose, f, KEY, KEY, **how))
 
 
 def walking(f, hot=False):
@@ -56,8 +56,9 @@ def paws(frame, upper, lower, heat=0.0):
 PAW_HEAT = 0.4
 
 
-def peek(f, e=None, width=0, hot=False):
-    frame = cut_out(edge(MORPHS[0], f, KEY, scene=False, e=e, hot=hot), (0, 0, E, EH))
+def peek(f, e=None, width=0, hot=False, **how):
+    frame = edge(MORPHS[0], f, KEY, scene=False, e=e, hot=hot, **how)
+    frame = cut_out(frame, (0, 0, E, EH))
     return paws(frame, width, width, PAW_HEAT if hot else 0)
 
 
@@ -75,6 +76,38 @@ def peeking(hot=False):
         *(entering(i / 23, hot) for i in range(24)),
         *(peek(f, hot=hot) for f in range(16, 34)),
     ]
+
+
+def peek_enter():
+    """One round of the calm loop in which it blushes. The hot loop follows."""
+    return [peek(16 + f, hot=f > 7, heat=min(1, max(0, f - 1) / 11), shut=5 <= f <= 7) for f in range(18)]
+
+
+def peek_leave():
+    """Shakes the sweat off while the colour fades. The calm loop follows."""
+    frames = []
+    for f in range(18):
+        swing = (0, 0, 1, -1, 2, -2, 2, -2, 1, -1, 0)[f] if f < 11 else 0
+        heat = 1 if f < 3 else max(0, 1 - (f - 2) / 11)
+        frame = peek(16 + f, hot=f < 2, heat=heat, shake=swing, shut=2 <= f <= 10)
+        for start, side in ((3, -1), (4, 1), (6, -1), (7, 1), (8, -1)):  # drops fly off
+            t = f - start
+            if 0 <= t < 6:
+                x = 33 + side * (9 + 2.6 * t)
+                y = 25 - 2 * t + 0.7 * t * t
+                for i in (0, 1):
+                    if 0 <= x < E and 0 <= y + i < EH:
+                        frame.putpixel((int(x), int(y) + i), (*SWEAT, 255))
+        frames.append(frame)
+    return frames
+
+
+def paws_changing(f, count, warming):
+    """The colour of the resting paws comes or goes, with one small move of each."""
+    share = (f + 1) / (count + 1)
+    upper, lower = f in (3, 4, 5), f in (6, 7, 8)
+    heat = PAW_HEAT * (share if warming else 1 - share)
+    return paws(Image.new("RGBA", (4, EH)), 3 + upper, 3 + lower, heat)
 
 
 def tapping(f):
@@ -108,20 +141,48 @@ def shape(frame):
     return rects
 
 
+def flipped(frame):
+    return frame.transpose(Image.FLIP_LEFT_RIGHT)
+
+
+def turning(pose=0):
+    """From facing us to walking right."""
+    return [standing(pose, 0, turn=1), standing(pose, 0, turn=2)]
+
+
+def arriving(pose=0):
+    """From walking left to facing us. The tail passes behind the body to its other side."""
+    return [
+        flipped(standing(pose, 0, turn=2, tail=0.7)),
+        flipped(standing(pose, 0, turn=1, tail=0.35)),
+        standing(pose, 0, tail=0.35),
+        standing(pose, 0, tail=0.7),
+    ]
+
+
+def with_arms(frames):
+    """The arms lift before the pose and sink after it."""
+    lift = [standing(30, 0), standing(30, 1)]
+    return lift + frames + lift[::-1]
+
+
 def chasing_tail():
     """Turns after its own tail: a few steps each way, faster and faster, then a puzzled look."""
-    frames, step, right = [], 0, True
+    frames, step, right = turning(), 0, True
     for steps in (5, 4, 3, 3, 2, 2, 2, 2):
         for _ in range(steps):
             frame = walking(step % 12)
-            frames.append(frame if right else frame.transpose(Image.FLIP_LEFT_RIGHT))
+            frames.append(frame if right else flipped(frame))
             step += 2
         right = not right
-    return frames + [standing(22, f) for f in range(10, 24)]
+    return frames + arriving() + [standing(22, f) for f in range(10, 24)]
 
 
 # Everything else in a mood is an act: it plays once while Peeko stands outside.
-SHEET_NAMES = ("hint", "peek", "walk", "idle", "enter", "leave")
+SHEET_NAMES = (
+    "hint", "peek", "walk", "idle", "sleep", "turn", "arrive",
+    "enter", "leave", "peek_enter", "peek_leave", "hint_enter", "hint_leave",
+)  # fmt: skip
 
 # A mood is a full set of sheets, so that Peeko looks the same way wherever it is. "enter" and
 # "leave" play once between calm and the mood. See "Moods" in README.md.
@@ -132,22 +193,35 @@ MOODS = {
         "walk": [walking(f) for f in range(12)],
         "idle": [standing(0, f) for f in range(24)],
         "giggle": [standing(19, f) for f in range(14)],
-        "love": [standing(14, f) for f in range(24)],
-        "jump": [standing(7, f) for f in range(16)],
-        "wave": [standing(1, f) for f in range(18)],
+        "turn": turning(),
+        "arrive": arriving(),
+        "love": with_arms([standing(14, f) for f in range(24)]),
+        "jump": with_arms([standing(7, f) for f in range(16)]),
+        "wave": with_arms([standing(1, f) for f in range(18)]),
         "surprise": [standing(20, f) for f in range(14)],
         "dizzy": [standing(21, f) for f in range(28)],
         "look": [standing(22, f) for f in range(24)],
         "flick": [standing(23, f) for f in range(12)],
         "chase": chasing_tail(),
+        "yawn": [standing(26, f) for f in range(22)],
+        "doze": [standing(27, f) for f in range(30)],
+        "sleep": [standing(25, f) for f in range(36)],  # loops; "dream" fits in between
+        "dream": [standing(29, f) for f in range(36)],
+        "wake": [standing(28, f) for f in range(28)],
     },
     "hot": {
         "hint": [sweating(f) for f in range(27)],
         "peek": peeking(hot=True),
         "walk": [walking(f, hot=True) for f in range(12)],
         "idle": [standing(9, f) for f in range(24)],
+        "turn": turning(9),
+        "arrive": arriving(9),
         "enter": [standing(18, f) for f in range(18)],
         "leave": [standing(17, f) for f in range(24)],
+        "peek_enter": peek_enter(),
+        "peek_leave": peek_leave(),
+        "hint_enter": [paws_changing(f, 14, True) for f in range(14)],
+        "hint_leave": [paws_changing(f, 14, False) for f in range(14)],
         "puff": [standing(24, f) for f in range(12)],
     },
 }
@@ -172,7 +246,7 @@ def export():
             sheet.save(ASSETS / f"{mood}-{name}.png", optimize=True)
             print(mood, name, len(frames), (w, h))
             const = f"{mood}_{name}".upper()
-            title = f"Sheet::{name.title()}"
+            title = f"Sheet::{name.title().replace('_', '')}"
             if name not in SHEET_NAMES:
                 title = f"Sheet::Act(Act::{name.title()})"
             names.append((f"Mood::{mood.title()}", title, const))

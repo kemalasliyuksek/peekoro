@@ -42,7 +42,7 @@ impl Default for Timing {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Presence {
     timing: Timing,
     goal: Goal,

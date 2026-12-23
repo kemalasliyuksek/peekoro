@@ -39,7 +39,7 @@ QtObject {
 
     readonly property Timer clock: Timer {
         // Standing still only needs its ten frames a second
-        interval: root.pet.talking ? 50 : 16
+        interval: root.pet.lively ? 16 : 50
         repeat: true
         running: root.pet.ticking
         onTriggered: root.pet.tick(root.stage)

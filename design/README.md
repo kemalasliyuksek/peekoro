@@ -26,10 +26,12 @@ A mood is how Peeko feels about something, such as heat. It is a full set of dra
 | `peek` | coming out halfway and looking | same as calm |
 | `walk` | walking out and in | same as calm |
 | `idle` | standing outside, loops | any number |
-| `enter` | plays once when the mood begins while standing outside | any number |
-| `leave` | plays once when it ends | any number |
+| `turn`, `arrive` | from facing us to walking off, and from walking in to facing us | any number |
+| `enter`, `leave` | play once when the mood begins or ends while standing outside | any number |
+| `peek_enter`, `peek_leave` | the same while peeking | any number |
+| `hint_enter`, `hint_leave` | the same for the hidden paws | any number |
 
-When a mood begins while Peeko hides, it can come out halfway by itself to show it, at most once every three minutes. After that only the paws tell, more often than when calm.
+When a mood begins while Peeko hides, it can come out halfway by itself to show it, at most once every three minutes. It comes out as it was and changes where it can be seen. When the mood is over, it comes out once more to show that too. The rest of the time only the paws tell, more often than when calm.
 
 To add one (low battery, a finished agent, rain...):
 
@@ -39,9 +41,17 @@ To add one (low battery, a finished agent, rain...):
 
 The tests check that every mood has every sheet.
 
+## Transitions
+
+Nothing changes at once. Peeko starts something new only from a pose that fits it, so everything that plays once starts and ends close to the first frame of the loop around it (`idle`, `sleep`, the looking part of `peek`). When something else is waiting, Peeko first finishes what it is doing or takes it back, whichever is shorter, at eight times the speed. That takes less than half a second. A test plays thousands of random transitions and fails when one is cut.
+
+## Sleep
+
+After four minutes without a click or news Peeko starts to yawn, and after five it dozes off. `sleep` loops, with a `dream` in between now and then. A click, news about the computer or a change of mood wakes it. It never falls asleep while there is news.
+
 ## Acts
 
-An act is a little thing Peeko does once while it stands outside: a reaction to a click, or something that comes to its mind when nothing happens. Acts belong to a mood and start and end close to its `idle` pose. A change of mood and the close button always come first, and what Peeko says about an act never hides news about the computer.
+An act is a little thing Peeko does once while it stands outside: a reaction to a click, or something that comes to its mind when nothing happens. Acts belong to a mood. A change of mood and the close button always come first, and what Peeko says about an act never hides news about the computer.
 
 To add one:
 
