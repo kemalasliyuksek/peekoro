@@ -119,6 +119,10 @@ impl Pet {
         self.presence.click();
     }
 
+    pub fn close(&mut self) {
+        self.presence.close();
+    }
+
     /// A small sign of life while hidden.
     pub fn tap(&mut self) {
         if !self.is_visible() {
@@ -294,7 +298,8 @@ mod tests {
         let mut seen = Vec::new();
         for i in 0..900 {
             if i == 200 {
-                pet.set_hovered(false);
+                assert!(pet.is_out());
+                pet.close();
             }
             pet.tick(FRAME);
             valid(&pet);

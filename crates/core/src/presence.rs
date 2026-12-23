@@ -21,9 +21,8 @@ impl Goal {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
-    /// How long the pet stays after the pointer leaves it.
+    /// How long the pet keeps peeking after the pointer leaves it.
     pub leave_after_peek: Duration,
-    pub leave_after_out: Duration,
     /// Time from hidden to peeking.
     pub peek: Duration,
     /// Time from peeking to fully out.
@@ -34,9 +33,8 @@ impl Default for Timing {
     fn default() -> Self {
         Self {
             leave_after_peek: Duration::from_millis(500),
-            leave_after_out: Duration::from_millis(2500),
             peek: Duration::from_millis(450),
-            walk: Duration::from_millis(2200),
+            walk: Duration::from_millis(1400),
         }
     }
 }
@@ -104,17 +102,20 @@ impl Presence {
         }
     }
 
+    /// Sends it back in. Once out, it never leaves by itself.
+    pub fn close(&mut self) {
+        if self.goal == Goal::Out {
+            self.goal = Goal::Hidden;
+            self.alone = Duration::ZERO;
+        }
+    }
+
     pub fn tick(&mut self, elapsed: Duration) {
         let target = self.goal.reveal();
         if !self.pointer_near && self.reveal == target {
             self.alone = self.alone.saturating_add(elapsed);
         }
-        let patience = match self.goal {
-            Goal::Hidden => Duration::MAX,
-            Goal::Peeking => self.timing.leave_after_peek,
-            Goal::Out => self.timing.leave_after_out,
-        };
-        if self.alone >= patience {
+        if self.goal == Goal::Peeking && self.alone >= self.timing.leave_after_peek {
             self.goal = Goal::Hidden;
             self.alone = Duration::ZERO;
         }
@@ -216,13 +217,16 @@ mod tests {
     }
 
     #[test]
-    fn walks_all_the_way_out_without_the_pointer_then_returns() {
+    fn walks_all_the_way_out_and_stays_until_closed() {
         let mut pet = peeking();
         pet.click();
         pet.set_pointer_near(false);
-        run(&mut pet, 2300);
+        run(&mut pet, 1500);
         assert_eq!((pet.goal(), pet.reveal()), (Goal::Out, 2.0));
-        run(&mut pet, 6000);
+        run(&mut pet, 600_000);
+        assert_eq!((pet.goal(), pet.reveal()), (Goal::Out, 2.0));
+        pet.close();
+        run(&mut pet, 1500);
         assert_eq!((pet.goal(), pet.reveal()), (Goal::Hidden, 0.0));
     }
 
@@ -231,6 +235,7 @@ mod tests {
         for start in [peeking as fn() -> Presence, out] {
             let mut pet = start();
             pet.set_pointer_near(false);
+            pet.close();
             let mut last = pet.reveal();
             for frame in 0..1500 {
                 if pet.goal() == Goal::Hidden && pet.reveal() < 0.5 && frame % 7 == 0 {
@@ -242,6 +247,13 @@ mod tests {
                 last = pet.reveal();
             }
         }
+    }
+
+    #[test]
+    fn closing_does_nothing_before_it_is_out() {
+        let mut pet = peeking();
+        pet.close();
+        assert_eq!(pet.goal(), Goal::Peeking);
     }
 
     #[test]

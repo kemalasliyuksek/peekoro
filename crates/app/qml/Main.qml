@@ -38,7 +38,8 @@ QtObject {
     }
 
     readonly property Timer clock: Timer {
-        interval: 16
+        // Standing still only needs its ten frames a second
+        interval: root.pet.talking ? 50 : 16
         repeat: true
         running: root.pet.ticking
         onTriggered: root.pet.tick(root.stage)
@@ -77,6 +78,13 @@ QtObject {
         visible: root.ready
         onClosing: root.reopen()
         onFrameSwapped: root.pet.painted(root.stage)
+
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            onContainsMouseChanged: root.pet.setHovered(containsMouse)
+            onClicked: root.pet.click()
+        }
 
         Bubble {
             id: bubble
@@ -129,13 +137,6 @@ QtObject {
                     height: implicitHeight * sprite.pixel
                 }
             }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            hoverEnabled: true
-            onContainsMouseChanged: root.pet.setHovered(containsMouse)
-            onClicked: root.pet.click()
         }
     }
 }

@@ -43,6 +43,10 @@ impl Subject {
         }
     }
 
+    fn is_heat(self) -> bool {
+        matches!(self, Subject::HotCpu | Subject::HotGpu)
+    }
+
     fn lines(self) -> &'static [&'static str] {
         match self {
             Subject::LowBattery => &[
@@ -108,7 +112,12 @@ impl Speech {
         let subject = Subject::of(vitals, hot);
         match self.current {
             Some((current, _)) if current == subject => self.other = 0,
-            Some(_) if self.other + 1 < STEADY => self.other += 1,
+            // Heat has already lasted, and the face changes with it, so the words cannot wait
+            Some((current, _))
+                if current.is_heat() == subject.is_heat() && self.other + 1 < STEADY =>
+            {
+                self.other += 1
+            }
             _ => {
                 let lines = subject.lines();
                 self.current = Some((subject, lines[self.turn % lines.len()]));
@@ -177,6 +186,21 @@ mod tests {
         };
         assert_eq!(Subject::of(&spike, false), Subject::Calm);
         assert_eq!(Subject::of(&spike, true), Subject::HotCpu);
+    }
+
+    #[test]
+    fn words_change_together_with_the_hot_face() {
+        let hot = Vitals {
+            cpu_temp: Some(97.0),
+            ..Vitals::default()
+        };
+        let mut speech = Speech::default();
+        speech.update(&hot, false);
+        assert!(Subject::Calm.lines().contains(&speech.line()));
+        speech.update(&hot, true);
+        assert!(Subject::HotCpu.lines().contains(&speech.line()));
+        speech.update(&Vitals::default(), false);
+        assert!(Subject::Calm.lines().contains(&speech.line()));
     }
 
     #[test]

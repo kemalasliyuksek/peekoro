@@ -138,7 +138,8 @@ Item {
         spacing: 5
 
         Label {
-            width: parent.width
+            // Leaves the corner to the close button
+            width: parent.width - 8 * bubble.p
             text: bubble.pet.line
             wrapMode: Text.WordWrap
             font.pixelSize: 15
@@ -165,6 +166,36 @@ Item {
         Reading {
             name: "Battery"
             value: bubble.pet.battery
+        }
+    }
+
+    MouseArea {
+        id: closeButton
+
+        anchors.right: parent.right
+        width: 13 * bubble.p
+        height: 13 * bubble.p
+        enabled: bubble.pet.talking
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: bubble.pet.close()
+
+        Accessible.role: Accessible.Button
+        Accessible.name: "Close"
+        Accessible.onPressAction: bubble.pet.close()
+
+        Repeater {
+            model: 10
+            Rectangle {
+                required property int index
+                readonly property int row: index % 5
+
+                x: (4 + (index < 5 ? row : 4 - row)) * bubble.p
+                y: (4 + row) * bubble.p
+                width: bubble.p
+                height: bubble.p
+                color: closeButton.containsMouse ? bubble.bar : bubble.soft
+            }
         }
     }
 }

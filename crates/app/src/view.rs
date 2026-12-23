@@ -99,6 +99,9 @@ pub mod ffi {
         fn click(self: Pin<&mut Self>);
 
         #[qinvokable]
+        fn close(self: Pin<&mut Self>);
+
+        #[qinvokable]
         fn tap(self: Pin<&mut Self>);
 
         /// The window has put a frame on the screen.
@@ -224,6 +227,11 @@ impl ffi::PetView {
 
     fn click(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().pet.click();
+        self.publish();
+    }
+
+    fn close(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().pet.close();
         self.publish();
     }
 
