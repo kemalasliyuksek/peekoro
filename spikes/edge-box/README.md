@@ -22,7 +22,8 @@ keyboard focus, entering fullscreen while shown, and resting on the edge during 
 
 - The top layer stays below a fullscreen window without extra code.
 - KWin looks up what is under a resting pointer when a window appears, not when its input region
-  changes. Set the region before showing the window.
+  changes. Closing a window that holds the pointer also makes it look again.
+- KWin fades and scales every window that opens or closes. Keep the pet in one lasting window.
 - The hidden session needs `KWIN_COMPOSE=O2`. With `Q` (no effects) KWin itself crashes on
   screenshots and on the `kde` protocol.
 - Not covered: a real mouse, several monitors, and other compositors.

@@ -2,12 +2,19 @@
 #include "log.h"
 #include <functional>
 #include "qwayland-fake-input.h"
+#include <QDBusInterface>
+#include <QDBusReply>
+#include <QDBusUnixFileDescriptor>
+#include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QProcess>
 #include <QRasterWindow>
 #include <QScreen>
+#include <QElapsedTimer>
+#include <QImage>
+#include <QThread>
 #include <QTimer>
 #include <QWaylandClientExtension>
 #include <linux/input-event-codes.h>
@@ -31,6 +38,32 @@ protected:
     void focusOutEvent(QFocusEvent *) override { say("UNDER", "LOST FOCUS"); }
     void paintEvent(QPaintEvent *) override { QPainter(this).fillRect(QRect(QPoint(), size()), Qt::darkGray); }
 };
+
+// Saves the right screen edge every 20 ms, to see what the compositor makes of a short moment.
+void burst(const QString &prefix, int count, int screenWidth)
+{
+    QDBusInterface kwin("org.kde.KWin", "/org/kde/KWin/ScreenShot2", "org.kde.KWin.ScreenShot2");
+    QElapsedTimer clock;
+    clock.start();
+    for (int i = 0; i < count; ++i) {
+        while (clock.elapsed() < i * 20) QThread::msleep(1);
+        const qint64 at = clock.elapsed();
+        QFile file(prefix + ".raw");
+        if (!file.open(QIODevice::ReadWrite | QIODevice::Truncate)) return;
+        const QDBusReply<QVariantMap> reply = kwin.call("CaptureArea", screenWidth - 180, 80, 180u, 220u,
+            QVariantMap(), QVariant::fromValue(QDBusUnixFileDescriptor(file.handle())));
+        if (!reply.isValid()) { say("BURST", reply.error().message()); return; }
+        const QVariantMap m = reply.value();
+        const qint64 size = qint64(m["stride"].toUInt()) * m["height"].toUInt();
+        QByteArray data;
+        for (int n = 0; n < 200 && file.size() < size; ++n) QThread::msleep(1);
+        file.seek(0);
+        data = file.readAll();
+        if (data.size() < size) { say("BURST", "short read"); return; }
+        QImage(reinterpret_cast<const uchar *>(data.constData()), m["width"].toUInt(), m["height"].toUInt(),
+            m["stride"].toUInt(), QImage::Format(m["format"].toUInt())).save(QString("%1-%2.png").arg(prefix).arg(at, 5, 10, QChar('0')));
+    }
+}
 
 int main(int argc, char **argv)
 {
@@ -71,6 +104,7 @@ int main(int argc, char **argv)
             else if (verb == "full") then(5, [&] { under.showFullScreen(); });
             else if (verb == "max") then(5, [&] { under.showMaximized(); });
             else if (verb == "say") then(5, [rest] { say("----", rest); });
+            else if (verb == "burst") then(1, [&screen, rest] { burst(rest.section(',', 0, 0), rest.section(',', 1).toInt(), screen.width()); });
             else if (verb == "shot") then(5, [rest] { QProcess::startDetached("spectacle", {"-b", "-n", "-f", "-o", rest}); });
         }
         steps.emplace_back(1500, [&] { app.quit(); });

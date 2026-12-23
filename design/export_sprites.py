@@ -1,4 +1,5 @@
 """Exports transparent sprite sheets and their click shapes for the app."""
+import math
 import subprocess
 from pathlib import Path
 from PIL import Image
@@ -44,8 +45,15 @@ def paws(frame, upper, lower):
     return frame
 
 
-def peek(f, width=0):
-    return paws(cut_out(edge(MORPHS[0], f, KEY, scene=False), (0, 0, E, EH)), width, width)
+def peek(f, e=None, width=0):
+    return paws(cut_out(edge(MORPHS[0], f, KEY, scene=False, e=e), (0, 0, E, EH)), width, width)
+
+
+def entering(t):
+    """From the resting paws (t=0) to looking at us (t=1): the paws reach out, the body follows."""
+    u = max(0, (t - 0.15) / 0.85)
+    e = u * u * (3 - 2 * u) + 0.1 * u * math.sin(math.pi * u)
+    return peek(9 + 5.9 * t, e, 0 if e > 0.3 else 3 + (t > 0.05) + (t > 0.13))
 
 
 def tapping(f):
@@ -65,11 +73,11 @@ def shape(frame):
 
 
 SHEETS = {
-    # 0-1 let go of the edge, 2-12 come out starting from the hint, 13-30 loop while looking
+    # 0-1 let go of the edge, 2-25 come out starting from the hint, 26-43 loop while looking
     "peek": [
-        *(peek(5, width) for width in (1, 2)),
-        *(peek(f, width) for f, width in zip(range(5, 10), (3, 3, 4, 5, 5))),
-        *(peek(f) for f in range(10, 34)),
+        *(peek(9, 0, width) for width in (1, 2)),
+        *(entering(i / 23) for i in range(24)),
+        *(peek(f) for f in range(16, 34)),
     ],
     "hint": [tapping(f) for f in range(15)],
     "walk": [standing(15, f) for f in range(12)],
@@ -84,8 +92,6 @@ for name, frames in SHEETS.items():
         sheet.paste(frame, (i * w, 0))
     sheet.save(ASSETS / f"{name}.png", optimize=True)
     print(name, len(frames), (w, h))
-    if name == "hint":  # never takes the pointer
-        continue
     rust.append(f"pub const {name.upper()}: [&[Rect]; {len(frames)}] = [")
     rust += ["&[" + ", ".join(map(str, shape(frame))) + "]," for frame in frames]
     rust.append("];")

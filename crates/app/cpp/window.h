@@ -21,6 +21,13 @@ inline void setInputShape(QQuickWindow &window, rust::Slice<const std::int32_t> 
     }
     // Qt reads an empty mask as "no mask", which would take every click
     window.setMask(region.isEmpty() ? QRegion(-10, -10, 1, 1) : region);
+    // The new shape reaches the compositor with the next frame, even if it looks the same
+    window.update();
+}
+
+inline void requestFrame(QQuickWindow &window)
+{
+    window.update();
 }
 
 } // namespace peekoro

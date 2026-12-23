@@ -9,12 +9,12 @@ OUT=[0]*9+[.18,.45,.75,.98,1.1,1.04]+[1]*21+[1.04,.8,.45,.12]+[0]*6
 PAW=[".llll","lllll","llllc",".cccc"]
 CUR=["k.....","kk....","kwk...","kwwk..","kwwwk.","kwwwwk","kwwkkk","kk.kwk","....kk"]
 def ease(t): t=max(0,min(1,t)); return t*t*(3-2*t)
-def edge(q,f,bg=BG,scene=True):
+def edge(q,f,bg=BG,scene=True,e=None):   # e: how far out it is, 0 to 1
     im=Image.new("RGB",(EW,EH),bg)
     def p(x,y,c,lim=E):
         x,y=int(round(x)),int(round(y))
         if 0<=x<lim and 0<=y<EH: im.putpixel((x,y),c)
-    e=OUT[f]; idle=15<=f<36
+    e=OUT[f] if e is None else e; idle=15<=f<36
     nod=1 if idle and (f//5)%2 else 0
     if e>0:
         th=math.radians(24 if not 23<=f<32 else 18)

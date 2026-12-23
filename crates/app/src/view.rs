@@ -5,13 +5,16 @@ use std::time::{Duration, Instant};
 
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
-use peekoro_core::pet::{HINT_WIDTH, Pet, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
+use peekoro_core::pet::{Pet, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
 use peekoro_core::placement::{DEFAULT_ANCHOR, top_margin};
 
 /// Size of one sprite pixel, before rounding it to whole screen pixels.
 const SPRITE_SCALE: f64 = 3.0;
 /// After a stall, continue from where it was instead of leaping ahead.
 const LONGEST_TICK: Duration = Duration::from_millis(100);
+/// Frames to wait until the window has surely taken over the pointer. The first one may have
+/// been on its way already.
+const HANDOVER_FRAMES: u8 = 2;
 
 #[cxx_qt::bridge]
 pub mod ffi {
@@ -31,6 +34,10 @@ pub mod ffi {
         #[namespace = "peekoro"]
         #[cxx_name = "setInputShape"]
         fn set_input_shape(window: Pin<&mut QQuickWindow>, rects: &[i32], pixel: f64);
+
+        #[namespace = "peekoro"]
+        #[cxx_name = "requestFrame"]
+        fn request_frame(window: Pin<&mut QQuickWindow>);
     }
 
     #[auto_cxx_name]
@@ -39,9 +46,6 @@ pub mod ffi {
         #[qml_element]
         #[qproperty(bool, trigger_shown, READ, NOTIFY)]
         #[qproperty(bool, pet_shown, READ, NOTIFY)]
-        #[qproperty(bool, hint_shown, READ, NOTIFY)]
-        #[qproperty(i32, hint_frame, READ, NOTIFY)]
-        #[qproperty(i32, hint_width, READ, CONSTANT)]
         #[qproperty(bool, ticking, READ, NOTIFY)]
         #[qproperty(f64, pixel, READ, NOTIFY)]
         #[qproperty(i32, stage_width, READ, CONSTANT)]
@@ -57,7 +61,7 @@ pub mod ffi {
         type PetView = super::PetViewRust;
 
         #[qinvokable]
-        fn touch_edge(self: Pin<&mut Self>);
+        unsafe fn touch_edge(self: Pin<&mut Self>, window: *mut QQuickWindow);
 
         #[qinvokable]
         fn set_hovered(self: Pin<&mut Self>, hovered: bool);
@@ -68,9 +72,9 @@ pub mod ffi {
         #[qinvokable]
         fn tap(self: Pin<&mut Self>);
 
-        /// Fits the sprite pixels to the screen that the window is on.
+        /// The window has put a frame on the screen.
         #[qinvokable]
-        unsafe fn measure(self: Pin<&mut Self>, window: *mut QQuickWindow);
+        unsafe fn painted(self: Pin<&mut Self>, window: *mut QQuickWindow);
 
         /// Advances the pet and updates the window that shows it.
         #[qinvokable]
@@ -84,9 +88,6 @@ pub mod ffi {
 pub struct PetViewRust {
     trigger_shown: bool,
     pet_shown: bool,
-    hint_shown: bool,
-    hint_frame: i32,
-    hint_width: i32,
     ticking: bool,
     pixel: f64,
     stage_width: i32,
@@ -102,6 +103,8 @@ pub struct PetViewRust {
 
     pet: Pet,
     last_tick: Option<Instant>,
+    /// While above zero, the trigger still holds the pointer for the window.
+    handover: u8,
     /// What the window's input shape was last built from.
     shape: (Vec<i32>, f64),
 }
@@ -111,9 +114,6 @@ impl Default for PetViewRust {
         Self {
             trigger_shown: true,
             pet_shown: false,
-            hint_shown: true,
-            hint_frame: 0,
-            hint_width: HINT_WIDTH,
             ticking: false,
             pixel: SPRITE_SCALE,
             stage_width: STAGE_WIDTH,
@@ -128,14 +128,25 @@ impl Default for PetViewRust {
             mirrored: false,
             pet: Pet::default(),
             last_tick: None,
+            handover: 0,
             shape: (Vec::new(), 0.0),
         }
     }
 }
 
 impl ffi::PetView {
-    fn touch_edge(mut self: Pin<&mut Self>) {
+    /// # Safety
+    /// `window` must be null or a live window.
+    unsafe fn touch_edge(mut self: Pin<&mut Self>, window: *mut ffi::QQuickWindow) {
+        let was_visible = self.pet.is_visible();
         self.as_mut().rust_mut().pet.touch_edge();
+        if !was_visible && self.pet.is_visible() {
+            // KWin looks for what is under a resting pointer when a window goes away, not when
+            // an input region changes. So the trigger leaves only after the region is in place.
+            self.as_mut().rust_mut().handover = HANDOVER_FRAMES;
+            // SAFETY: guaranteed by the caller.
+            unsafe { self.as_mut().update_shape(window) };
+        }
         self.publish();
     }
 
@@ -156,12 +167,19 @@ impl ffi::PetView {
 
     /// # Safety
     /// `window` must be null or a live window.
-    unsafe fn measure(mut self: Pin<&mut Self>, window: *mut ffi::QQuickWindow) {
+    unsafe fn painted(mut self: Pin<&mut Self>, window: *mut ffi::QQuickWindow) {
         // SAFETY: guaranteed by the caller.
-        let Some(window) = (unsafe { window.as_ref() }) else {
+        let Some(window) = (unsafe { window.as_mut() }) else {
             return;
         };
         let ratio = ffi::device_pixel_ratio(window);
+        if self.handover > 0 {
+            self.as_mut().rust_mut().handover -= 1;
+            // SAFETY: Qt objects are only used in place, never moved.
+            ffi::request_frame(unsafe { Pin::new_unchecked(window) });
+            self.as_mut().publish();
+        }
+        // The exact scale is known only once the window is on a screen, and it can change later.
         // Whole screen pixels keep the art sharp at fractional scales.
         let pixel = (SPRITE_SCALE * ratio).round().max(1.0) / ratio;
         if self.pixel != pixel {
@@ -178,7 +196,14 @@ impl ffi::PetView {
         let elapsed = rust.last_tick.map_or(Duration::ZERO, |last| now - last);
         rust.last_tick = Some(now);
         rust.pet.tick(elapsed.min(LONGEST_TICK));
+        // SAFETY: guaranteed by the caller.
+        unsafe { self.as_mut().update_shape(window) };
+        self.publish();
+    }
 
+    /// # Safety
+    /// `window` must be null or a live window.
+    unsafe fn update_shape(mut self: Pin<&mut Self>, window: *mut ffi::QQuickWindow) {
         // SAFETY: guaranteed by the caller.
         if let Some(window) = unsafe { window.as_mut() } {
             // SAFETY: Qt objects are only used in place, never moved.
@@ -196,7 +221,6 @@ impl ffi::PetView {
                 self.as_mut().rust_mut().shape = shape;
             }
         }
-        self.publish();
     }
 
     fn top_margin(&self, screen_height: i32, window_height: i32) -> i32 {
@@ -216,6 +240,7 @@ impl ffi::PetView {
         let sprite = self.pet.sprite();
         let (width, height) = sprite.sheet.size();
         let name = match sprite.sheet {
+            Sheet::Hint => "hint",
             Sheet::Peek => "peek",
             Sheet::Walk => "walk",
             Sheet::Idle => "idle",
@@ -240,11 +265,9 @@ impl ffi::PetView {
         update!(
             trigger_shown,
             trigger_shown_changed,
-            self.pet.is_trigger_shown()
+            self.pet.is_trigger_shown() || self.handover > 0
         );
         update!(pet_shown, pet_shown_changed, self.pet.is_visible());
-        update!(hint_shown, hint_shown_changed, self.pet.is_hint_shown());
-        update!(hint_frame, hint_frame_changed, self.pet.hint_frame() as i32);
         update!(ticking, ticking_changed, ticking);
     }
 }

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use crate::presence::{Goal, Presence, Timing};
-use crate::shapes::{IDLE, PEEK, WALK};
+use crate::shapes::{HINT, IDLE, PEEK, WALK};
 use crate::trigger::Trigger;
 
 /// x, y, width, height
@@ -19,16 +19,16 @@ const OUT_X: i32 = 2;
 /// The peek sheet starts with the paws letting go of the edge, then the frame that looks like
 /// the resting hint, then the way out. Everything from `PEEK_LOOP` on repeats.
 const PEEK_HINT: usize = 2;
-const PEEK_LOOP: usize = 13;
-pub const HINT_WIDTH: i32 = 4;
-/// Frame 0 rests, the others are one tap of the paws.
-const HINT_FRAMES: usize = 15;
+const PEEK_LOOP: usize = 26;
+const HINT_WIDTH: i32 = 4;
 const FRAME_TIME: Duration = Duration::from_millis(100);
 /// Share of the way out spent ducking back before walking out.
 const DUCK: f32 = 0.2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sheet {
+    /// Paw tips on the edge. Frame 0 rests, the others are one tap.
+    Hint,
     Peek,
     Walk,
     Idle,
@@ -37,6 +37,7 @@ pub enum Sheet {
 impl Sheet {
     fn shapes(self) -> &'static [&'static [Rect]] {
         match self {
+            Sheet::Hint => &HINT,
             Sheet::Peek => &PEEK,
             Sheet::Walk => &WALK,
             Sheet::Idle => &IDLE,
@@ -49,6 +50,7 @@ impl Sheet {
 
     pub fn size(self) -> (i32, i32) {
         match self {
+            Sheet::Hint => (HINT_WIDTH, STAGE_HEIGHT),
             Sheet::Peek => (PEEK_WIDTH, STAGE_HEIGHT),
             Sheet::Walk | Sheet::Idle => (POSE_WIDTH, 46),
         }
@@ -111,7 +113,7 @@ impl Pet {
         self.tapping = self
             .tapping
             .map(|t| t + elapsed)
-            .filter(|t| !self.is_visible() && *t < FRAME_TIME * (HINT_FRAMES as u32 - 1));
+            .filter(|t| !self.is_visible() && *t < FRAME_TIME * (HINT.len() as u32 - 1));
         self.trigger.tick(elapsed);
         let before = self.presence.reveal();
         self.presence.tick(elapsed);
@@ -138,18 +140,6 @@ impl Pet {
         self.is_visible() || !self.trigger.is_idle() || self.tapping.is_some()
     }
 
-    /// Whether the paw tips rest on the edge. They overlap with the pet's first and last frame,
-    /// which looks the same, so that the change between the two windows cannot flicker.
-    pub fn is_hint_shown(&self) -> bool {
-        let sprite = self.sprite();
-        self.presence.reveal() < 1.0 && (sprite.sheet, sprite.frame) == (Sheet::Peek, PEEK_HINT)
-    }
-
-    pub fn hint_frame(&self) -> usize {
-        self.tapping
-            .map_or(0, |t| 1 + (t.as_millis() / FRAME_TIME.as_millis()) as usize)
-    }
-
     pub fn sprite(&self) -> Sprite {
         let reveal = self.presence.reveal();
         let looped =
@@ -166,6 +156,17 @@ impl Pet {
             peek((first + (amount * count) as usize).min(PEEK_LOOP - 1))
         };
 
+        if !self.is_visible() {
+            return Sprite {
+                sheet: Sheet::Hint,
+                frame: self
+                    .tapping
+                    .map_or(0, |t| 1 + (t.as_millis() / FRAME_TIME.as_millis()) as usize),
+                x: STAGE_WIDTH - HINT_WIDTH,
+                y: 0,
+                mirrored: false,
+            };
+        }
         if reveal < 1.0 {
             return between(PEEK_HINT, reveal);
         }
@@ -201,6 +202,9 @@ impl Pet {
 
     /// Where the pet takes the pointer; everything else belongs to the window below.
     pub fn shape(&self) -> Vec<Rect> {
+        if !self.is_visible() {
+            return Vec::new();
+        }
         let sprite = self.sprite();
         let (width, _) = sprite.sheet.size();
         let mut rects: Vec<Rect> = sprite.sheet.shapes()[sprite.frame]
@@ -211,8 +215,7 @@ impl Pet {
             })
             .filter(|&(_, _, w, _)| w > 0)
             .collect();
-        // Ready before the window appears: KWin only looks for a resting pointer at that moment.
-        if self.presence.goal() == Goal::Peeking || !self.is_visible() {
+        if self.presence.goal() == Goal::Peeking {
             // The pointer that woke it rests on the edge. Without this it would count as gone
             // wherever the outline does not reach, and the pet would come and go forever.
             rects.push((STAGE_WIDTH - 1, 0, 1, STAGE_HEIGHT));
@@ -287,7 +290,8 @@ mod tests {
                 (Walk, true),
                 (Idle, false),
                 (Walk, false),
-                (Peek, false)
+                (Peek, false),
+                (Hint, false)
             ]
         );
         assert!(!pet.needs_ticks() && !pet.is_visible() && pet.is_trigger_shown());
@@ -325,42 +329,44 @@ mod tests {
     }
 
     #[test]
-    fn the_edge_is_covered_before_it_appears_but_not_while_it_leaves() {
+    fn takes_the_edge_when_woken_and_gives_it_back_when_leaving() {
         let edge = (STAGE_WIDTH - 1, 0, 1, STAGE_HEIGHT);
         let mut pet = Pet::default();
+        assert!(pet.shape().is_empty());
+        pet.touch_edge();
+        while !pet.is_trigger_shown() {
+            pet.tick(FRAME);
+        }
+        pet.touch_edge();
         assert!(pet.shape().contains(&edge));
         pet = peeking();
         pet.set_hovered(false);
         run(&mut pet, 700);
         assert!(pet.is_visible() && !pet.shape().contains(&edge));
         run(&mut pet, 1000);
-        assert!(!pet.is_visible() && pet.shape().contains(&edge));
+        assert!(!pet.is_visible() && pet.shape().is_empty());
     }
 
     #[test]
-    fn the_hint_hands_over_without_a_gap() {
+    fn leaves_from_and_returns_to_the_resting_paws() {
         let mut pet = Pet::default();
-        assert!(pet.is_hint_shown());
+        assert_eq!((pet.sprite().sheet, pet.sprite().frame), (Sheet::Hint, 0));
         pet.touch_edge();
         while !pet.is_trigger_shown() {
             pet.tick(FRAME);
         }
         pet.touch_edge();
-        assert!(pet.is_visible() && pet.is_hint_shown());
-        pet.tick(FRAME);
-        assert!(pet.is_visible() && pet.is_hint_shown());
-        let mut changes = 0;
-        let mut last = true;
-        for i in 0..900 {
-            if i == 60 {
-                pet.click();
-            }
+        assert_eq!(
+            (pet.sprite().sheet, pet.sprite().frame),
+            (Sheet::Peek, PEEK_HINT)
+        );
+        let mut last = pet.sprite();
+        while pet.is_visible() {
+            last = pet.sprite();
             pet.tick(FRAME);
-            assert!(pet.is_hint_shown() || pet.is_visible());
-            changes += u32::from(pet.is_hint_shown() != last);
-            last = pet.is_hint_shown();
         }
-        assert_eq!((changes, last, pet.is_visible()), (2, true, false));
+        assert_eq!((last.sheet, last.frame), (Sheet::Peek, PEEK_HINT));
+        assert_eq!((pet.sprite().sheet, pet.sprite().frame), (Sheet::Hint, 0));
     }
 
     #[test]
@@ -369,14 +375,15 @@ mod tests {
         pet.tap();
         let mut seen = std::collections::BTreeSet::new();
         while pet.needs_ticks() {
-            seen.insert(pet.hint_frame());
+            assert_eq!(pet.sprite().sheet, Sheet::Hint);
+            seen.insert(pet.sprite().frame);
             pet.tick(FRAME);
         }
-        assert_eq!(seen, (1..HINT_FRAMES).collect());
-        assert_eq!(pet.hint_frame(), 0);
+        assert_eq!(seen, (1..HINT.len()).collect());
+        assert_eq!(pet.sprite().frame, 0);
         let mut pet = peeking();
         pet.tap();
-        assert_eq!(pet.hint_frame(), 0);
+        assert_eq!(pet.sprite().sheet, Sheet::Peek);
     }
 
     #[test]
