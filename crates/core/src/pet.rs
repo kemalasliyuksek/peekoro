@@ -162,9 +162,16 @@ impl Sheet {
             | Sheet::PeekHungry
             | Sheet::PeekFed => (PEEK_WIDTH, STAGE_HEIGHT),
             // What enters and leaves here is not cut off before the edge
-            Sheet::Act(Act::Work | Act::Ask | Act::Done | Act::Hungry | Act::Fed) => {
-                (STAGE_WIDTH - OUT_X, 46)
-            }
+            Sheet::Act(
+                Act::Work
+                | Act::Ask
+                | Act::Done
+                | Act::Hungry
+                | Act::Fed
+                | Act::Toss
+                | Act::Rise
+                | Act::Sink,
+            ) => (STAGE_WIDTH - OUT_X, 46),
             _ => (POSE_WIDTH, 46),
         }
     }
@@ -269,7 +276,7 @@ pub struct Pet {
     /// What goes with the weather outside.
     weather: Option<Act>,
     /// What there is to show about AI agents.
-    agents: Vec<Act>,
+    topics: Vec<Act>,
     /// What it does about the latest news, with the number of the story, and the last one it did.
     news: Option<(u64, Act)>,
     shown_news: u64,
@@ -308,7 +315,7 @@ impl Default for Pet {
             asleep: false,
             settings: Settings::default(),
             weather: None,
-            agents: Vec::new(),
+            topics: Vec::new(),
             news: None,
             shown_news: 0,
             promised: None,
@@ -340,9 +347,9 @@ impl Pet {
         self.promised = self.promised.filter(|_| self.promised == weather);
     }
 
-    /// Keeps it up to date about AI agents: everything there is to show about them.
-    pub fn follow(&mut self, agents: Vec<Act>) {
-        self.agents = agents;
+    /// Keeps it up to date about AI agents and exchange rates: everything there is to show.
+    pub fn follow(&mut self, topics: Vec<Act>) {
+        self.topics = topics;
     }
 
     /// The first thing it does outside. Every story is numbered from 1 and acted out once.
@@ -833,7 +840,7 @@ impl Pet {
         }
         let mut options = fidgets(self.mood).to_vec();
         if self.mood == Mood::Calm {
-            for &act in self.weather.iter().chain(&self.agents) {
+            for &act in self.weather.iter().chain(&self.topics) {
                 options.extend([act; 2]);
             }
         }

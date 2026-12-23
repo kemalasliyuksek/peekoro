@@ -46,6 +46,12 @@ pub enum Act {
     Hungry,
     /// A limit starts anew.
     Fed,
+    /// The exchange rates are calm.
+    Toss,
+    /// One rose a lot.
+    Rise,
+    /// One fell a lot.
+    Sink,
 }
 
 impl Act {
@@ -77,6 +83,9 @@ impl Act {
             Act::Done => "done",
             Act::Hungry => "hungry",
             Act::Fed => "fed",
+            Act::Toss => "toss",
+            Act::Rise => "rise",
+            Act::Sink => "sink",
         }
     }
 
@@ -107,6 +116,9 @@ impl Act {
             Act::Done => &["All done!", "That one is finished."],
             Act::Hungry => &["Not much limit left.", "Only a crumb left."],
             Act::Fed => &["Fresh limits! Dig in.", "The bowl is full again."],
+            Act::Toss => &["Heads or tails?", "Calm rates today."],
+            Act::Rise => &["A price went up a lot.", "Up goes the coin."],
+            Act::Sink => &["A price fell a lot.", "Down goes the coin."],
             // The heat has the word
             Act::Puff => &[],
             Act::Look | Act::Flick => &[],

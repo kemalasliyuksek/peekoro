@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::acts::Act;
+
 /// A currency by its code, or gold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Money(&'static str);
@@ -51,6 +53,9 @@ pub const GRAPH: usize = 7;
 const LEVELS: f64 = 5.0;
 /// A graph never magnifies more than this share of the value, so that a quiet week looks quiet.
 const QUIET: f64 = 0.01;
+
+/// Percent in a day from which a change is worth a word.
+const BIG: f64 = 2.0;
 
 impl Money {
     pub fn from_code(code: &str) -> Option<Self> {
@@ -156,6 +161,23 @@ impl Rates {
     }
 }
 
+/// What Peeko shows about them now and then.
+pub fn acts(rows: &[Row]) -> Vec<Act> {
+    let changes: Vec<f64> = rows.iter().filter_map(|row| row.change).collect();
+    let cases = [
+        (changes.iter().any(|&change| change >= BIG), Act::Rise),
+        (changes.iter().any(|&change| change <= -BIG), Act::Sink),
+    ];
+    let mut acts: Vec<_> = cases
+        .into_iter()
+        .filter_map(|(so, act)| so.then_some(act))
+        .collect();
+    if acts.is_empty() && !changes.is_empty() {
+        acts.push(Act::Toss);
+    }
+    acts
+}
+
 fn graph(prices: &[f64]) -> Vec<u8> {
     let highest = prices.iter().copied().fold(f64::MIN, f64::max);
     let lowest = prices.iter().copied().fold(f64::MAX, f64::min);
@@ -253,6 +275,25 @@ mod tests {
             rates.add("2026-12-23", USD, ounce);
         }
         assert!(rates.is_empty());
+    }
+
+    #[test]
+    fn a_big_change_makes_waves() {
+        let after = |changes: &[Option<f64>]| {
+            let row = |&change: &Option<f64>| Row {
+                name: "USD",
+                price: String::new(),
+                change,
+                graph: Vec::new(),
+            };
+            acts(&changes.iter().map(row).collect::<Vec<_>>())
+        };
+        assert_eq!(after(&[Some(1.99), Some(-1.99), None]), [Act::Toss]);
+        assert_eq!(after(&[Some(0.1), Some(2.0)]), [Act::Rise]);
+        assert_eq!(after(&[Some(-2.0), None]), [Act::Sink]);
+        assert_eq!(after(&[Some(-3.0), Some(4.0)]), [Act::Rise, Act::Sink]);
+        assert_eq!(after(&[None]), [], "nothing is known about the day before");
+        assert_eq!(after(&[]), []);
     }
 
     #[test]

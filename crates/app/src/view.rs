@@ -11,7 +11,7 @@ use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
 use peekoro_core::news::Reporter;
 use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
 use peekoro_core::placement::top_margin;
-use peekoro_core::rates::{Rates, written_change};
+use peekoro_core::rates::{self, Rates, written_change};
 use peekoro_core::settings::{Closing, Setting, Settings};
 use peekoro_core::speech::Speech;
 use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
@@ -795,7 +795,11 @@ impl ffi::PetView {
         let act = weather.and_then(|weather| weather.act(now));
         rust.pet.notice(act);
         let sessions = rust.sessions.as_deref().unwrap_or_default();
-        rust.pet.follow(acts(sessions, &rust.limits));
+        let mut topics = acts(sessions, &rust.limits);
+        if let Some(home) = settings.rates_in {
+            topics.extend(rates::acts(&rust.rates.rows(home, &settings.rates)));
+        }
+        rust.pet.follow(topics);
         let out = rust.pet.is_out();
         let heard = out && !rust.settings_open && rust.speech.tells_news();
         rust.reporter.update(&settings, out, heard, now);

@@ -5,6 +5,7 @@ from pathlib import Path
 from PIL import Image
 import agents
 import blocks
+import money
 import weather
 from edge_peek import E, EH, edge
 from poses import GY, H, MORPHS, SWEAT, W, cell, flush, walk
@@ -55,9 +56,12 @@ def about_the_weather(name, air=True):
     return [on_ground(frame, ((15 + dx, 38 + dx),)) for frame, dx in frames]
 
 
-def about_agents(name, alone=False):
+SCENES = {**agents.ACTS, **money.ACTS}
+
+
+def on_the_wide_stage(name, alone=False):
     agents.Scene.alone = alone
-    return [on_ground(frame, ground) for frame, ground in agents.ACTS[name](MORPHS[0], KEY, KEY)]
+    return [on_ground(frame, ground) for frame, ground in SCENES[name](MORPHS[0], KEY, KEY)]
 
 
 def walking(f, hot=False):
@@ -242,7 +246,7 @@ MOODS = {
         "dream": [standing(29, f) for f in range(36)],
         "wake": [standing(28, f) for f in range(28)],
         **{name: about_the_weather(name) for name in weather.ACTS},
-        **{name: about_agents(name) for name in agents.ACTS},
+        **{name: on_the_wide_stage(name) for name in SCENES},
         **{f"peek_{kind}": weather.clouded(looking(), kind) for kind in ("rain", "snow")},
         **{f"peek_{kind}": agents.heralded(looking(agents.HERALDS[kind], True), kind) for kind in agents.HERALDS},
     },
@@ -267,7 +271,7 @@ MOODS = {
 # Click shapes that are not those of the picture: what falls or swims past Peeko takes no clicks
 SHAPES = {
     **{("calm", name): about_the_weather(name, air=False) for name in weather.ACTS},
-    **{("calm", name): about_agents(name, alone=True) for name in agents.ACTS},
+    **{("calm", name): on_the_wide_stage(name, alone=True) for name in SCENES},
     **{("calm", f"peek_{kind}"): looking() for kind in ("rain", "snow", *agents.HERALDS)},
 }
 

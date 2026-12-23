@@ -8,6 +8,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `spin.py`: turning on the spot after its tail
 - `weather.py`: umbrella, snow, scarf and sunglasses, and the cloud at the edge
 - `agents.py`: the robot fish that stands for AI agents, and the bowl that stands for their limits
+- `money.py`: the coin that stands for exchange rates, tossed, on a wave or sinking
 - `export_sprites.py`: writes the images and click shapes the app uses
 - `render.sh`: renders everything into `gifs/`
 
@@ -67,6 +68,10 @@ A small robot fish stands for an AI agent, and a food bowl for its limit. The fi
 Peeko comes out once for every piece of news: an agent that waits, a limit that runs low or starts anew, a job that is done after 30 seconds or more (a setting). An agent also waits when its last reply ends with a question mark. The fish shows at the edge what it is about (`peek_ask`, `peek_hungry`, `peek_fed`, `peek_done`), and Peeko looks at it. There too it pushes the bowl with its head, in from the right and out from the left. When Peeko comes out after that, it acts the news out first and says it. Trouble with the computer still comes before that, the weather after it.
 
 Each kind of agent gets its own robot sea animal. The mascots of other companies, such as Clawd, are not ours to use, and neither are look-alikes.
+
+## Exchange rates
+
+A coin stands for the exchange rates the user has chosen. On a calm day Peeko tosses it (`toss`). When one of them moved at least 2% since the day before, a wave from the edge carries the coin up (`rise`) or the coin sinks through the water (`sink`). Peeko watches both with the same curiosity: a rise is good news for one user and bad news for another. The coin has no currency sign, and it and the water take no clicks.
 
 ## Acts
 
