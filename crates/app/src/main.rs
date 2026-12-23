@@ -1,3 +1,4 @@
+mod forecasts;
 mod readings;
 mod storage;
 mod view;

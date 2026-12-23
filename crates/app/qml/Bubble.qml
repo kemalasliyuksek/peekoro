@@ -21,6 +21,11 @@ Item {
     width: 96 * p
     height: Math.ceil(tall / p) * p
 
+    /// The user writes the name of a place. The keys arrive at `input`, which lives in a window that
+    /// can have the focus.
+    property bool typing: false
+    required property TextInput input
+
     property real tall: content.height + 24
     /// What is on show. Follows the pet through a short fade, never at once.
     property bool settingsShown: false
@@ -131,13 +136,46 @@ Item {
         }
     }
 
+    component PixelPicture: Item {
+        id: drawing
+
+        /// One string per row. # is a pixel, other letters have a colour of their own.
+        required property var picture
+        property real cell: bubble.p
+        property color tint: bubble.soft
+        readonly property var colours: ({
+                "#": tint,
+                "y": "#f2b84b",
+                "b": "#6f9fe8",
+                "w": bubble.dark ? "#ffffff" : "#8fb4d8"
+            })
+
+        width: picture[0].length * cell
+        height: picture.length * cell
+
+        Repeater {
+            model: drawing.picture.length * drawing.picture[0].length
+            Rectangle {
+                required property int index
+                readonly property int column: index % drawing.picture[0].length
+                readonly property int row: Math.floor(index / drawing.picture[0].length)
+                readonly property string letter: drawing.picture[row]?.[column] ?? "."
+
+                visible: letter !== "."
+                x: column * drawing.cell
+                y: row * drawing.cell
+                width: drawing.cell
+                height: drawing.cell
+                color: drawing.colours[letter] ?? "transparent"
+            }
+        }
+    }
+
     component PixelButton: MouseArea {
         id: button
 
         required property string name
-        /// One string per row, # is a pixel.
         required property var picture
-        /// Size of one of those pixels.
         property real cell: bubble.p
         property real pictureX: 0
         property real pictureY: 0
@@ -152,20 +190,12 @@ Item {
         Accessible.name: name
         Accessible.onPressAction: pushed()
 
-        Repeater {
-            model: button.picture.length * button.picture[0].length
-            Rectangle {
-                required property int index
-                readonly property int column: index % button.picture[0].length
-                readonly property int row: Math.floor(index / button.picture[0].length)
-
-                visible: button.picture[row]?.[column] === "#"
-                x: button.pictureX * bubble.p + column * button.cell
-                y: button.pictureY * bubble.p + row * button.cell
-                width: button.cell
-                height: button.cell
-                color: button.containsMouse ? bubble.bar : bubble.soft
-            }
+        PixelPicture {
+            x: button.pictureX * bubble.p
+            y: button.pictureY * bubble.p
+            picture: button.picture
+            cell: button.cell
+            tint: button.containsMouse ? bubble.bar : bubble.soft
         }
     }
 
@@ -262,6 +292,179 @@ Item {
         }
     }
 
+    component Link: Tab {
+        required property string target
+
+        font.pixelSize: 11
+        font.weight: Font.Normal
+        font.underline: true
+        onPushed: Qt.openUrlExternally(target)
+        Accessible.role: Accessible.Link
+    }
+
+    component Outside: Row {
+        spacing: 8
+        height: 17
+        visible: bubble.pet.sky !== ""
+
+        Label {
+            width: 50
+            text: "Outside"
+            color: bubble.soft
+            font.weight: Font.DemiBold
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        PixelPicture {
+            cell: Math.round(bubble.p * Screen.devicePixelRatio / 2) / Screen.devicePixelRatio
+            anchors.verticalCenter: parent.verticalCenter
+            picture: ({
+                    "clear": ["...y...", ".y...y.", "..yyy..", "y.yyy.y", "..yyy..", ".y...y.", "...y..."],
+                    "night": ["..yyy..", ".yy....", "yy.....", "yy.....", "yy....y", ".yyyyy.", "..yyy.."],
+                    "cloudy": [".......", "..##...", ".####..", ".#####.", "#######", "#######", "......."],
+                    "fog": [".......", "#####..", ".......", ".######", ".......", "#####..", "......."],
+                    "rain": ["..###..", ".#####.", "#######", ".......", "b..b..b", ".......", ".b..b.."],
+                    "snow": ["..###..", ".#####.", "#######", ".......", "w..w..w", ".......", ".w..w.."],
+                    "storm": ["..###..", ".#####.", "#######", "...yy..", "..yy...", "...yy..", "...y..."]
+                })[bubble.pet.sky] ?? ["......."]
+            Accessible.role: Accessible.Graphic
+            Accessible.name: bubble.pet.sky
+        }
+        Label {
+            width: 104
+            text: bubble.pet.outside + "°C" + (bubble.pet.feelsLike === bubble.pet.outside ? "" : ", feels " + bubble.pet.feelsLike + "°")
+            font.weight: Font.DemiBold
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Link {
+            // Its terms ask for a link next to the data
+            text: "Open-Meteo"
+            target: "https://open-meteo.com/"
+            anchors.verticalCenter: parent.verticalCenter
+        }
+    }
+
+    component PlaceField: Row {
+        height: 17
+
+        Label {
+            width: 50
+            text: "City"
+            color: bubble.soft
+            font.weight: Font.DemiBold
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Rectangle {
+            width: 204
+            height: 21
+            anchors.verticalCenter: parent.verticalCenter
+            color: bubble.empty
+
+            Label {
+                id: written
+
+                x: 6
+                width: parent.width - 12
+                clip: true
+                // The end of a long name is where the writing goes on
+                elide: bubble.typing ? Text.ElideLeft : Text.ElideRight
+                anchors.verticalCenter: parent.verticalCenter
+                text: bubble.typing ? bubble.input.displayText : bubble.pet.placeName || "Click to choose"
+                color: bubble.typing || bubble.pet.placeName ? bubble.ink : bubble.soft
+                font.weight: Font.DemiBold
+            }
+            TextMetrics {
+                id: before
+
+                font: written.font
+                text: bubble.input.displayText.slice(0, bubble.input.cursorPosition)
+            }
+            Rectangle {
+                id: caret
+
+                visible: bubble.typing
+                x: Math.min(written.x + before.advanceWidth, parent.width - 5)
+                y: 4
+                width: 2
+                height: 13
+                color: bubble.bar
+
+                SequentialAnimation on opacity {
+                    running: caret.visible
+                    loops: Animation.Infinite
+                    PropertyAction {
+                        value: 1
+                    }
+                    PauseAnimation {
+                        duration: 530
+                    }
+                    PropertyAction {
+                        value: 0
+                    }
+                    PauseAnimation {
+                        duration: 530
+                    }
+                }
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: bubble.pet.talking
+                cursorShape: Qt.IBeamCursor
+                onClicked: {
+                    if (!bubble.typing)
+                        bubble.input.clear();
+                    bubble.typing = true;
+                }
+
+                Accessible.role: Accessible.EditableText
+                Accessible.name: "City"
+            }
+        }
+    }
+
+    function stopTyping() {
+        typing = false;
+        searching.stop();
+        pet.searchPlace("", "");
+    }
+
+    function search() {
+        searching.stop();
+        pet.searchPlace(input.text, Qt.locale().name.slice(0, 2));
+    }
+
+    Connections {
+        target: bubble.input
+        function onTextEdited() {
+            searching.restart();
+        }
+        function onAccepted() {
+            if (bubble.pet.places.length > 0 && !searching.running)
+                bubble.choose(0);
+            else
+                bubble.search();
+        }
+    }
+    Connections {
+        target: bubble.pet
+        function onTalkingChanged() {
+            if (!bubble.pet.talking)
+                bubble.stopTyping();
+        }
+    }
+    Timer {
+        id: searching
+
+        // Not for every letter
+        interval: 600
+        onTriggered: bubble.search()
+    }
+
+    function choose(index) {
+        typing = false;
+        searching.stop();
+        pet.choosePlace(index);
+    }
+
     // Stepped corners: the outline first, then the same shape one pixel smaller
     Repeater {
         model: [0, 1]
@@ -353,50 +556,129 @@ Item {
                 name: "Battery"
                 value: bubble.pet.battery
             }
+            Outside {}
         }
         Column {
             id: options
 
             /// How many settings the first page has.
             readonly property int split: 4
-            property bool second: false
+            property int page: 0
             property bool sure: false
 
             visible: bubble.settingsShown
             onVisibleChanged: {
-                second = false;
+                page = 0;
                 sure = false;
             }
-            onSecondChanged: sure = false
+            onPageChanged: {
+                sure = false;
+                bubble.stopTyping();
+            }
             spacing: parent.spacing
 
             Repeater {
                 model: bubble.pet.settingNames
                 Option {
-                    visible: (index >= options.split) === options.second
+                    visible: options.page === (index < options.split ? 0 : 1)
                 }
             }
             Item {
-                // Both pages are equally tall, so the tabs stay under the pointer
-                visible: options.second
+                // All pages are equally tall, so the tabs stay under the pointer
+                visible: options.page === 1
                 width: 1
                 height: 17
+            }
+            PlaceField {
+                visible: options.page === 2
+            }
+            Item {
+                visible: options.page === 2
+                width: parent.width
+                height: 3 * 17 + 2 * options.spacing
+
+                Column {
+                    spacing: options.spacing
+                    visible: bubble.typing
+
+                    Label {
+                        visible: text !== ""
+                        height: 17
+                        text: bubble.pet.searchNote
+                        color: bubble.soft
+                    }
+                    Repeater {
+                        model: bubble.pet.places
+                        Tab {
+                            required property int index
+                            required property string modelData
+
+                            width: 254
+                            elide: Text.ElideRight
+                            text: modelData
+                            onPushed: bubble.choose(index)
+                        }
+                    }
+                }
+                Column {
+                    spacing: options.spacing
+                    visible: !bubble.typing
+
+                    Tab {
+                        text: bubble.pet.placeName ? "Forget it" : ""
+                        onPushed: bubble.pet.forgetPlace()
+                    }
+                    Item {
+                        width: 1
+                        height: 17
+                    }
+                    Row {
+                        spacing: 4
+                        Label {
+                            height: 17
+                            verticalAlignment: Text.AlignVCenter
+                            text: "Data by"
+                            color: bubble.soft
+                            font.pixelSize: 11
+                        }
+                        Link {
+                            text: "Open-Meteo"
+                            target: "https://open-meteo.com/"
+                        }
+                        Label {
+                            height: 17
+                            verticalAlignment: Text.AlignVCenter
+                            text: "and"
+                            color: bubble.soft
+                            font.pixelSize: 11
+                        }
+                        Link {
+                            text: "GeoNames"
+                            target: "https://www.geonames.org/"
+                        }
+                    }
+                }
             }
             Row {
                 topPadding: 3
                 spacing: 16
                 Tab {
                     text: "Habits"
-                    current: !options.second
-                    onPushed: options.second = false
+                    current: options.page === 0
+                    onPushed: options.page = 0
                 }
                 Tab {
                     text: "Heat"
-                    current: options.second
-                    onPushed: options.second = true
+                    current: options.page === 1
+                    onPushed: options.page = 1
                 }
                 Tab {
-                    text: options.sure ? "Sure? Reset all" : "Reset"
+                    text: "Weather"
+                    current: options.page === 2
+                    onPushed: options.page = 2
+                }
+                Tab {
+                    text: options.sure ? "Sure?" : "Reset"
                     onPushed: {
                         if (options.sure)
                             bubble.pet.resetSettings();

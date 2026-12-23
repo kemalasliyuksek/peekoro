@@ -94,13 +94,21 @@ int main(int argc, char **argv)
     });
     move(50, middle, height); click(50); key(50);
     if (app.arguments().size() > 1) {
-        // Custom run: wait:ms  move:right,y (distance from the right edge)  click  key  full  max  say:text  shot:file
+        // Custom run: wait:ms  move:right,y (distance from the right edge)  click  key  type:text  enter  full  max  say:text  shot:file
         for (const QString &step : app.arguments().mid(1)) {
             const QString verb = step.section(':', 0, 0), rest = step.section(':', 1);
             if (verb == "wait") then(rest.toInt(), [] {});
             else if (verb == "move") move(5, screen.width() - 0.5 - rest.section(',', 0, 0).toDouble(), rest.section(',', 1).toDouble());
             else if (verb == "click") click(5);
             else if (verb == "key") key(5);
+            else if (verb == "type") {  // lower case letters
+                for (const QChar letter : rest) {
+                    static const QString order = "qwertyuiop\n\n\n\nasdfghjkl\n\n\n\n\nzxcvbnm";  // key codes follow the rows
+                    const int code = KEY_Q + order.indexOf(letter);
+                    then(40, [&, code] { input.keyboard_key(code, 1); input.keyboard_key(code, 0); });
+                }
+            }
+            else if (verb == "enter") then(5, [&] { input.keyboard_key(KEY_ENTER, 1); input.keyboard_key(KEY_ENTER, 0); });
             else if (verb == "full") then(5, [&] { under.showFullScreen(); });
             else if (verb == "max") then(5, [&] { under.showMaximized(); });
             else if (verb == "say") then(5, [rest] { say("----", rest); });

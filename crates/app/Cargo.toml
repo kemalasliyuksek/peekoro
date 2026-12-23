@@ -11,6 +11,7 @@ cxx-qt = "0.10"
 cxx-qt-lib = { version = "0.10", features = ["qt_gui", "qt_qml"] }
 peekoro-core = { path = "../core" }
 peekoro-system = { path = "../system" }
+peekoro-weather = { path = "../weather" }
 
 [build-dependencies]
 cxx-qt-build = "0.10"

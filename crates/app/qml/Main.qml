@@ -104,7 +104,7 @@ QtObject {
     // Wayland tells nothing about clicks elsewhere, except that they take the focus away. This
     // invisible window holds it from the first click on Peeko until the bubble closes. The stage
     // itself cannot: KWin would focus it when the pointer only comes near, and would not give the
-    // focus back to the window that had it.
+    // focus back to the window that had it. So this window also takes what the user writes.
     readonly property EdgeWindow focus: EdgeWindow {
         property bool held: false
 
@@ -112,13 +112,22 @@ QtObject {
         height: 1
         topMargin: root.topMargin
         takesFocus: true
-        visible: root.ready && root.touched && root.pet.talking && root.pet.closesOutside
+        visible: root.ready && root.pet.talking && (bubble.typing || root.touched && root.pet.closesOutside)
         onVisibleChanged: held = false
         onActiveChanged: {
             if (active)
                 held = true;
             else if (held && visible)
-                Qt.callLater(root.pet.close);
+                Qt.callLater(root.pet.closesOutside ? root.pet.close : bubble.stopTyping);
+        }
+
+        TextInput {
+            id: written
+
+            focus: true
+            readOnly: !bubble.typing
+            maximumLength: 60
+            Keys.onEscapePressed: bubble.stopTyping()
         }
     }
 
@@ -148,6 +157,7 @@ QtObject {
             id: bubble
 
             pet: root.pet
+            input: written
             faceY: 38 * root.pet.pixel
             x: parent.width - (root.pet.stageWidth + 99) * root.pet.pixel
             opacity: root.pet.talking ? 1 : 0

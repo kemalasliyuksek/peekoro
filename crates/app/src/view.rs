@@ -3,7 +3,7 @@
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::pin::Pin;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QRectF, QString, QStringList};
@@ -12,7 +12,10 @@ use peekoro_core::placement::top_margin;
 use peekoro_core::settings::{Closing, Setting, Settings};
 use peekoro_core::speech::Speech;
 use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
+use peekoro_core::weather::{Place, Sky, Weather};
+use peekoro_weather::Found;
 
+use crate::forecasts::{Forecasts, Report};
 use crate::readings::{Reading, Readings};
 use crate::storage;
 
@@ -101,6 +104,16 @@ pub mod ffi {
         #[qproperty(bool, settings_open, READ, NOTIFY)]
         #[qproperty(QStringList, setting_names, READ, CONSTANT)]
         #[qproperty(QStringList, setting_values, READ, NOTIFY)]
+        /// Empty when there is no weather to show.
+        #[qproperty(QString, sky, READ, NOTIFY)]
+        #[qproperty(i32, outside, READ, NOTIFY)]
+        #[qproperty(i32, feels_like, READ, NOTIFY)]
+        /// Empty until the user has chosen a place.
+        #[qproperty(QString, place_name, READ, NOTIFY)]
+        /// Places to choose from.
+        #[qproperty(QStringList, places, READ, NOTIFY)]
+        /// What there is to say about the search, if anything.
+        #[qproperty(QString, search_note, READ, NOTIFY)]
         /// Height on the screen edge, 0 = top, 1 = bottom.
         #[qproperty(f64, anchor, READ, NOTIFY)]
         #[qproperty(bool, closes_outside, READ, NOTIFY)]
@@ -129,6 +142,16 @@ pub mod ffi {
 
         #[qinvokable]
         fn reset_settings(self: Pin<&mut Self>);
+
+        /// Fills `places`. `language` is a two-letter code.
+        #[qinvokable]
+        fn search_place(self: Pin<&mut Self>, name: &QString, language: &QString);
+
+        #[qinvokable]
+        fn choose_place(self: Pin<&mut Self>, index: i32);
+
+        #[qinvokable]
+        fn forget_place(self: Pin<&mut Self>);
 
         #[qinvokable]
         fn tap(self: Pin<&mut Self>);
@@ -185,11 +208,23 @@ pub struct PetViewRust {
     settings_open: bool,
     setting_names: QStringList,
     setting_values: QStringList,
+    sky: QString,
+    outside: i32,
+    feels_like: i32,
+    place_name: QString,
+    places: QStringList,
+    search_note: QString,
     anchor: f64,
     closes_outside: bool,
     bubble: QRectF,
 
     settings: Settings,
+    place: Option<Place>,
+    weather: Option<Weather>,
+    forecasts: Option<Forecasts>,
+    /// What was searched for last. Answers to anything else come too late.
+    wanted: String,
+    found: Vec<Found>,
     /// The last change could not be written down.
     not_saved: bool,
 
@@ -211,13 +246,34 @@ fn shown(settings: &Settings) -> QStringList {
     values.iter().collect()
 }
 
+fn name_of(place: Option<&Place>) -> QString {
+    place.map_or_else(QString::default, |place| QString::from(&place.name))
+}
+
+fn sky_name(weather: &Weather) -> &'static str {
+    match weather.sky {
+        Sky::Clear if weather.day => "clear",
+        Sky::Clear => "night",
+        Sky::Cloudy => "cloudy",
+        Sky::Fog => "fog",
+        Sky::Rain => "rain",
+        Sky::Snow => "snow",
+        Sky::Storm => "storm",
+    }
+}
+
+fn now() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| since.as_secs())
+}
+
 fn sheet_name(mood: Mood, sheet: Sheet) -> QString {
     QString::from(&format!("{}-{}", mood.name(), sheet.name()))
 }
 
 impl Default for PetViewRust {
     fn default() -> Self {
-        let settings = storage::load();
+        let (settings, place) = storage::load();
         // The standard library's own source of a different number on every start
         let mut pet = Pet::new(RandomState::new().hash_one(0));
         pet.configure(settings);
@@ -260,10 +316,21 @@ impl Default for PetViewRust {
                 .iter()
                 .collect(),
             setting_values: shown(&settings),
+            sky: QString::default(),
+            outside: 0,
+            feels_like: 0,
+            place_name: name_of(place.as_ref()),
+            places: QStringList::default(),
+            search_note: QString::default(),
             anchor: settings.anchor(),
             closes_outside: settings.closing == Closing::Outside,
             bubble: QRectF::default(),
             settings,
+            place,
+            weather: None,
+            forecasts: None,
+            wanted: String::new(),
+            found: Vec::new(),
             not_saved: false,
             pet,
             speech: Speech::default(),
@@ -336,8 +403,83 @@ impl ffi::PetView {
         }
     }
 
-    fn reset_settings(self: Pin<&mut Self>) {
-        self.apply(Settings::default());
+    fn reset_settings(mut self: Pin<&mut Self>) {
+        self.as_mut().apply(Settings::default());
+        self.set_place(None);
+    }
+
+    fn search_place(mut self: Pin<&mut Self>, name: &QString, language: &QString) {
+        let name = name.to_string().trim().to_owned();
+        let note = if name.is_empty() { "" } else { "Searching..." };
+        if let Some(forecasts) = self.forecasts.as_ref().filter(|_| !name.is_empty()) {
+            forecasts.search(name.clone(), language.to_string());
+        }
+        self.as_mut().rust_mut().wanted = name;
+        self.show_found(Vec::new(), note);
+    }
+
+    fn show_found(mut self: Pin<&mut Self>, found: Vec<Found>, note: &str) {
+        let names = found.iter().map(|Found { place, region, .. }| {
+            let separator = if region.is_empty() { "" } else { ", " };
+            QString::from(&format!("{}{separator}{region}", place.name))
+        });
+        let names: Vec<QString> = names.collect();
+        let mut rust = self.as_mut().rust_mut();
+        rust.found = found;
+        rust.places = names.iter().collect();
+        rust.search_note = QString::from(note);
+        self.as_mut().places_changed();
+        self.search_note_changed();
+    }
+
+    fn choose_place(self: Pin<&mut Self>, index: i32) {
+        let found = usize::try_from(index).ok().and_then(|i| self.found.get(i));
+        if let Some(place) = found.map(|found| found.place.clone()) {
+            self.set_place(Some(place));
+        }
+    }
+
+    fn forget_place(self: Pin<&mut Self>) {
+        self.set_place(None);
+    }
+
+    fn set_place(mut self: Pin<&mut Self>, place: Option<Place>) {
+        self.as_mut().rust_mut().wanted.clear();
+        self.as_mut().show_found(Vec::new(), "");
+        if self.place == place {
+            return;
+        }
+        if let Some(forecasts) = &self.forecasts {
+            forecasts.set_place(place.clone());
+        }
+        let mut rust = self.as_mut().rust_mut();
+        rust.place = place;
+        rust.weather = None;
+        self.as_mut().write_down();
+        self.publish();
+    }
+
+    fn learn(mut self: Pin<&mut Self>, report: Report) {
+        match report {
+            Report::Weather(place, weather) => {
+                if self.place.as_ref() == Some(&place) {
+                    self.as_mut().rust_mut().weather = Some(weather);
+                    self.publish();
+                }
+            }
+            Report::Found(name, found) if name == self.wanted => {
+                let note = match &found {
+                    Ok(found) if found.is_empty() => "I don't know that place.",
+                    Ok(_) => "",
+                    Err(error) => {
+                        eprintln!("peekoro: no places: {error}");
+                        "I can't look it up right now."
+                    }
+                };
+                self.show_found(found.unwrap_or_default(), note);
+            }
+            Report::Found(..) => {}
+        }
     }
 
     fn apply(mut self: Pin<&mut Self>, settings: Settings) {
@@ -347,12 +489,16 @@ impl ffi::PetView {
         let mut rust = self.as_mut().rust_mut();
         rust.settings = settings;
         rust.pet.configure(settings);
-        rust.not_saved = false;
-        if let Err(error) = storage::save(&settings) {
-            eprintln!("peekoro: settings not saved: {error}");
-            rust.not_saved = true;
-        }
+        self.as_mut().write_down();
         self.publish();
+    }
+
+    fn write_down(mut self: Pin<&mut Self>) {
+        let saved = storage::save(&self.settings, self.place.as_ref());
+        if let Err(error) = &saved {
+            eprintln!("peekoro: settings not saved: {error}");
+        }
+        self.as_mut().rust_mut().not_saved = saved.is_err();
     }
 
     fn tap(mut self: Pin<&mut Self>) {
@@ -442,6 +588,13 @@ impl ffi::PetView {
             });
             self.as_mut().rust_mut().readings = Some(readings);
         }
+        if self.forecasts.is_none() {
+            let thread = self.qt_thread();
+            let forecasts = Forecasts::start(self.place.clone(), move |report| {
+                let _ = thread.queue(move |view| view.learn(report));
+            });
+            self.as_mut().rust_mut().forecasts = Some(forecasts);
+        }
         let out = self.pet.is_out();
         if out && !self.talking {
             let mut rust = self.as_mut().rust_mut();
@@ -523,6 +676,17 @@ impl ffi::PetView {
             closes_outside_changed,
             settings.closing == Closing::Outside
         );
+
+        update!(place_name, place_name_changed, name_of(self.place.as_ref()));
+        let weather = self.weather.as_ref().filter(|w| w.is_fresh(now()));
+        let (sky, temps) = weather.map_or(("", None), |weather| {
+            (sky_name(weather), Some((weather.temp, weather.feels)))
+        });
+        update!(sky, sky_changed, QString::from(sky));
+        if let Some((temp, feels)) = temps {
+            update!(outside, outside_changed, temp.round() as i32);
+            update!(feels_like, feels_like_changed, feels.round() as i32);
+        }
 
         let vitals = self.vitals;
         let whole = |value: Option<f32>| value.map_or(-1, |v| v.round() as i32);
