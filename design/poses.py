@@ -28,9 +28,9 @@ WAVE=[
 WOOD,WOOD_D=(178,122,78),(126,82,54)
 THINK="none"   # "paw": plain mitten on the chin, "none": head tilt and gills only
 ST=["idle","waving","thinking","typing","coffee break","peeking","sleeping","done!","error","GPU hot","limit low","wardrobe","needs approval","music","petted","walking","desk work","cooling off","heating up","giggle","surprise","dizzy","look around","gill flick","hot puff","asleep","yawn","doze off","wake up","dream","get ready","sitting"]
-Z=6; BREATH=36   # how far the head sinks when asleep, frames per breath
-NOD=[0,0,0,0,1,1,2,2,3,0,0,0,0,1,1,2,3,4,4,2,1,1,2,3,4,5,5,6,6,6]      # dozes off: nods, catches itself, gives in
-RISE=[6]*9+[5,4,3,2,1,0]+[0]*13
+Z=8; BREATH=36   # how far the head sinks when asleep, frames per breath
+NOD=[0,0,0,0,1,1,2,2,3,0,0,0,0,1,1,2,3,4,4,2,1,1,2,3,4,5,6,7,8,8]      # dozes off: nods, catches itself, gives in
+RISE=[8]*9+[7,5,4,2,1,0]+[0]*13
 GAPE=[0,0,0,0,1,2,3,4,4,4,4,4,4,3,2,1]+[0]*6
 # Heating up plays once, from idle to hot: notice it, turn red, let off steam like a kettle, wilt
 WARM=[0,.08,.16,.28,.4,.52,.64,.78,.9,1,1,1,1,1,1,1,1,1]
@@ -179,7 +179,7 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
     if st==26:
         g_=GAPE[f]; hb=-1 if g_>2 else 0; blink=f in(2,3,16,17,20); half=f in(1,4,15,18); mouth="gape" if g_ else "flat" if f<18 else "smile"; perk=.13*g_-(.15 if f<4 or 15<f<19 else 0)
     if st==27:
-        sink=NOD[f]; hb=0; half=sink<2 and f not in(9,10); blink=sink>1; mouth="flat"; perk=-.13*sink-.05
+        sink=NOD[f]; hb=0; half=sink<2 and f not in(9,10); blink=sink>1; mouth="flat"; perk=-.1*sink-.05
     if st==28:
         sink=RISE[f]; hb=0; blink=f<6 or f in(17,18,23); half=6<=f<17; mouth="flat" if f<23 else "smile"; perk=-.8+.8*(1-sink/Z)-(.15 if f<20 else 0); lean=(1,-1,1,-1)[f-19] if 19<=f<23 else 0
     if st==30: hb=1; perk=.12+.1*f   # the arms start to lift
@@ -189,10 +189,12 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
         down,hb,jump,look,mouth,perk,lean,eyes=(g[k] for k in("down","hb","jump","look","mouth","perk","lean","eyes")); x0+=g["dx"]; blink=eyes=="shut"; half=eyes=="half"
     if st>18: ph=0 if st not in(21,25,29) else ph if st==21 else f/BREATH*2*math.pi
     top=GY-21-jump+down; hy=top+hb+sink; by=top+12; hx=x0-lean; cx=hx+11; bx=x0
+    lie=max(0,min(1,(sink-2)/(Z-2)))   # how much of it lies down: tail on the floor, gills loose, paws under the chin
     # tail: tapering, with a fin edge
     wag=math.sin(ph*(4 if st in(1,7) else 1))
-    for i in range(12):
+    for i in range(12) if lie==0 else (n/2 for n in range(23)):
         tx=bx+5-i*tail; ty=by+4-(i/11)**1.6*(5 if st not in(6,8) else -1)+wag*(i/11)*1.3; t=4-(i>6)-(i>9)
+        tx-=.4*i*lie; t-=lie>.6; ty+=(GY-t-(i>10)-ty)*lie
         r(tx,ty,1,t,q["c"] if i<10 else q["g"]); p(tx,ty-1,q["g2"]); p(tx,ty+t,q["g"] if i>4 else q["d"])
     # gills: three plumes per side, the mood dial
     for sd in(-1,1):
@@ -201,15 +203,16 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
             if st==2 and THINK=='none': perk_=perk; perk=perk_+(.3 if (sd>0)==(f<12) else -.25)
             if st==17: a0=a0+sd*lean*.22   # gills whip after the head
             a=a0+perk*(1.15-.2*j)+.07*math.sin(ph*2+j*1.1)
+            a+=((.55,.2,-.05)[j]+.05*math.sin(ph)-a)*lie; oy+=((1,4,7)[j]-oy)*lie; ln-=lie>.6 and j==2
             sx=hx+(1 if sd<0 else 20); sy=hy+oy
             if st==2 and THINK=='none': perk=perk_
             nx,ny=sd*math.sin(a),math.cos(a); pts=[]
             for i in range(ln):
-                pts.append((sx+sd*i*math.cos(a),sy-i*math.sin(a)-(i/ln)**2*(1.5 if perk>-.5 else -2.5)))
+                pts.append((sx+sd*i*math.cos(a),sy-i*math.sin(a)-(i/ln)**2*((1.5 if perk>-.5 else -2.5)*(1-lie)-2*lie)))
             for i in (3,5,7):
                 if i<ln:
                     gx,gy=pts[i]
-                    for u in(1,2): p(gx-nx*u+sd*.5*u*math.cos(a),gy-ny*u,q["g2"])
+                    for u in(1,2) if lie<.5 else(): p(gx-nx*u+sd*.5*u*math.cos(a),gy-ny*u,q["g2"])
                     p(gx+nx*2,gy+ny*2,q["g2"])
             for gx,gy in pts: p(gx,gy,q["g"]); p(gx+nx,gy+ny,q["g"])
             gx,gy=pts[-1]
@@ -252,9 +255,10 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
                 if st in(9,17,18) and m is HEAD and y<6: t=(.8-.13*y)*(.85+.15*math.sin(ph*2) if st==9 else .85*(1 if puff else (HEAT if st==17 else WARM)[f])); c=tuple(int(a*(1-t)+b*t) for a,b in zip(c,(232,70,66)))
                 p(X+x,Y+y,c)
     blit(BODY,bx,by,SPB); blit(HEAD,hx,hy,SPH)
-    flop=sink>2   # head on the floor, paws tucked under the chin
+    flop=sink>2   # lies on its belly, paws tucked under the chin
     if flop:
-        for x in(cx-8,cx+4): r(x,GY-3,4,2,q["c"]); r(x,GY-3,4,1,q["l"]); r(x,GY-1,4,1,q["d"])
+        r(cx-10,GY-3,20,3,q["d"]) if lie>.6 else r(cx-8,GY-2,16,2,q["d"])
+        for x in(cx-7,cx+1): r(x+1,GY-3,4,1,q["l"]); r(x,GY-2,6,1,q["l"]); r(x,GY-1,6,1,q["c"])
     if st not in(3,7,10) and not flop: arm(sL,hL)
     if not flop and st not in(1,2,3,4,5,7,10,12) or (st==2 and THINK=='none'): arm(sR,hR)
     if down:   # sits: what is below the floor is not there, the feet point at us

@@ -50,7 +50,7 @@ Nothing changes at once. Peeko starts something new only from a pose that fits i
 
 ## Sleep
 
-After four minutes without a click or news Peeko starts to yawn, and after five it dozes off. `sleep` loops, with a `dream` in between now and then. A click, news about the computer or a change of mood wakes it. It never falls asleep while there is news.
+After four minutes without a click or news Peeko starts to yawn, and after five (or as set) it dozes off. It lies on its belly: chin on the paws, tail along the floor, the gills loose but apart from each other. `sleep` loops, with a `dream` in between now and then. A click, news about the computer or a change of mood wakes it. It never falls asleep while there is news.
 
 ## Acts
 
