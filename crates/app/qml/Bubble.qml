@@ -710,7 +710,7 @@ Item {
                 height: 3 * 17 + 2 * options.spacing
                 topPadding: 3
                 wrapMode: Text.WordWrap
-                text: "Shows its open sessions and how much of your plan is used. I ask Claude Code itself, on this computer."
+                text: "Shows its open sessions and how much of your plan is used. I also look whether a last reply is a question. I keep and send none of it."
                 color: bubble.soft
                 font.pixelSize: 11
             }

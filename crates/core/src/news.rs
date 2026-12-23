@@ -10,8 +10,9 @@ use crate::settings::Settings;
 /// A state has to last this many seconds. Some questions answer themselves, and an agent often
 /// goes on right after it seems done.
 const SETTLED: u64 = 4;
-/// Shorter jobs are not worth a word.
-const LONG_JOB: u64 = 2 * 60;
+/// After less work than this, whoever asks something in plain words is most likely still being
+/// read.
+const TALK: u64 = 20;
 /// How long the user can read it before the next piece of news has its turn.
 const TELL_FOR: u64 = 30;
 /// After this long, nobody wants to hear about it any more.
@@ -101,6 +102,7 @@ fn title(limit: &str) -> String {
 impl Reporter {
     pub fn meet(&mut self, sessions: &[Session], now: u64) {
         let mut before = mem::take(&mut self.jobs);
+        let mut same = Vec::new();
         self.jobs = sessions
             .iter()
             .map(|session| {
@@ -123,21 +125,16 @@ impl Reporter {
                     }
                     job.since = now;
                     job.reported = false;
+                } else {
+                    same.push(session.id.clone());
                 }
                 job.session = session.clone();
                 job
             })
             .collect();
-        let state = |id: &str| {
-            let job = self.jobs.iter().find(|job| job.session.id == id);
-            job.map(|job| job.session.state)
-        };
-        self.stories.retain(|story| match story.topic {
-            Topic::Waits => state(&story.about) == Some(State::Waiting),
-            // Whoever gave it new work knows
-            Topic::Done => state(&story.about) == Some(State::Idle),
-            Topic::Limit => true,
-        });
+        // Whoever answered it or gave it new work knows
+        self.stories
+            .retain(|story| story.topic == Topic::Limit || same.contains(&story.about));
     }
 
     pub fn measure(&mut self, limits: &[Limit], now: u64) {
@@ -168,6 +165,7 @@ impl Reporter {
 
     /// `heard` is whether the user can read the news right now, `out` whether Peeko is there.
     pub fn update(&mut self, settings: &Settings, out: bool, heard: bool, now: u64) {
+        let done_after = settings.tells_done.after().map(|least| least.as_secs());
         let mut fresh = Vec::new();
         for job in &mut self.jobs {
             if job.reported || now.saturating_sub(job.since) < SETTLED {
@@ -175,14 +173,19 @@ impl Reporter {
             }
             job.reported = true;
             let name = short(&job.session.folder);
+            let waits = match job.session.state {
+                State::Waiting => true,
+                // Without a word about waiting it is at least done
+                _ => job.session.waits() && job.worked >= TALK && settings.tells_waiting,
+            };
             match job.session.state {
-                State::Waiting => fresh.push((
+                _ if waits => fresh.push((
                     Topic::Waits,
                     job.session.id.clone(),
                     Act::Ask,
                     format!("{name} waits for your answer."),
                 )),
-                State::Idle if job.worked >= LONG_JOB => fresh.push((
+                State::Idle if done_after.is_some_and(|least| job.worked >= least) => fresh.push((
                     Topic::Done,
                     job.session.id.clone(),
                     Act::Done,
@@ -198,7 +201,7 @@ impl Reporter {
             let wanted = match story.topic {
                 Topic::Waits => settings.tells_waiting,
                 Topic::Limit => settings.tells_limits,
-                Topic::Done => settings.tells_done,
+                Topic::Done => done_after.is_some(),
             };
             // Someone who waits stays worth a word
             let over = story.is_over(now) || story.told.is_some() && !out;
@@ -242,6 +245,8 @@ impl Reporter {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use super::*;
     use crate::settings::Setting;
     use State::*;
@@ -253,6 +258,7 @@ mod tests {
             id: id.into(),
             folder: id.into(),
             state,
+            asks: false,
         }
     }
 
@@ -266,13 +272,25 @@ mod tests {
 
     /// One session that goes through states, each for some seconds. What it was called out for.
     fn life(states: &[(State, u64)]) -> Vec<Act> {
+        live(states, false, &Settings::default())
+    }
+
+    /// `asks` is whether its replies end with a question.
+    fn live(states: &[(State, u64)], asks: bool, settings: &Settings) -> Vec<Act> {
         let mut reporter = Reporter::default();
         let (mut now, mut calls) = (NOW, Vec::new());
         for &(state, seconds) in states {
-            reporter.meet(&[session("a", state)], now);
+            let asks = asks && state == Idle;
+            reporter.meet(
+                &[Session {
+                    asks,
+                    ..session("a", state)
+                }],
+                now,
+            );
             for _ in 0..seconds {
                 now += 1;
-                reporter.update(&Settings::default(), false, false, now);
+                reporter.update(settings, false, false, now);
                 calls.extend(reporter.call());
             }
         }
@@ -295,20 +313,61 @@ mod tests {
     #[test]
     fn only_long_jobs_are_worth_a_word() {
         assert_eq!(life(&[(Idle, 500)]), []);
-        assert_eq!(life(&[(Working, 119), (Idle, 10)]), []);
-        assert_eq!(life(&[(Working, 120), (Idle, 10)]), [Act::Done]);
+        assert_eq!(life(&[(Working, 29), (Idle, 10)]), []);
+        assert_eq!(life(&[(Working, 30), (Idle, 10)]), [Act::Done]);
         assert_eq!(life(&[(Working, 500)]), []);
-        let small = [(Working, 70), (Idle, 10), (Working, 70), (Idle, 10)];
+        let small = [(Working, 20), (Idle, 10), (Working, 20), (Idle, 10)];
         assert_eq!(life(&small), [], "two small jobs");
-        let gap = [(Working, 70), (Idle, 2), (Working, 70), (Idle, 10)];
+        let gap = [(Working, 20), (Idle, 2), (Working, 20), (Idle, 10)];
         assert_eq!(life(&gap), [Act::Done], "one job with a gap");
+        let picky = Settings::parse("tells_done = \"long\"");
+        let job = |seconds| live(&[(Working, seconds), (Idle, 10)], false, &picky);
+        assert_eq!((job(299), job(300)), (vec![], vec![Act::Done]));
+    }
+
+    #[test]
+    fn a_question_in_plain_words_waits_too() {
+        let settings = Settings::default();
+        let job = |seconds| live(&[(Working, seconds), (Idle, 900)], true, &settings);
+        assert_eq!(job(19), [], "still being read");
+        assert_eq!(job(20), [Act::Ask]);
+        assert_eq!(job(500), [Act::Ask], "and is not done as well");
+        assert_eq!(live(&[(Idle, 500)], true, &settings), [], "an old one");
+        let answered = [(Waiting, 10), (Working, 25), (Idle, 10), (Working, 9)];
+        assert_eq!(live(&answered, true, &settings), [Act::Ask, Act::Ask]);
+
+        let mut quiet = settings;
+        quiet.step(Setting::TellsWaiting, true);
+        let long = [(Working, 60), (Idle, 10)];
+        assert_eq!(live(&long, true, &quiet), [Act::Done]);
+    }
+
+    #[test]
+    fn a_question_is_told_until_it_is_answered() {
+        let settings = Settings::default();
+        let asking = Session {
+            asks: true,
+            ..session("a", Idle)
+        };
+        let mut reporter = Reporter::default();
+        reporter.meet(&[session("a", Working)], NOW);
+        reporter.meet(&[session("a", Idle)], NOW + 60);
+        // The reply is written down a moment later
+        reporter.meet(slice::from_ref(&asking), NOW + 62);
+        for later in [70, 200, 5000] {
+            reporter.meet(slice::from_ref(&asking), NOW + later);
+            reporter.update(&settings, true, true, NOW + later);
+            assert_eq!(line(&reporter, NOW + later), "a waits for your answer.");
+        }
+        reporter.meet(&[session("a", Working)], NOW + 5001);
+        assert_eq!(line(&reporter, NOW + 5001), "");
     }
 
     #[test]
     fn waiting_is_no_work() {
-        let slow = [(Working, 60), (Waiting, 900), (Working, 30), (Idle, 10)];
+        let slow = [(Working, 15), (Waiting, 900), (Working, 10), (Idle, 10)];
         assert_eq!(life(&slow), [Act::Ask]);
-        let long = [(Working, 60), (Waiting, 900), (Working, 60), (Idle, 10)];
+        let long = [(Working, 15), (Waiting, 900), (Working, 15), (Idle, 10)];
         assert_eq!(life(&long), [Act::Ask, Act::Done]);
     }
 
@@ -411,7 +470,7 @@ mod tests {
             (Setting::TellsDone, Act::Done),
         ] {
             let mut settings = Settings::default();
-            settings.step(setting, true);
+            settings.step(setting, false);
             let mut reporter = Reporter::default();
             reporter.meet(&[session("a", Working), session("b", Working)], NOW);
             reporter.measure(&[limit(50)], NOW);

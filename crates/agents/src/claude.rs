@@ -1,5 +1,7 @@
 //! Claude Code. It is only ever asked through its own program: its sign-in is none of our business.
 
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use std::{env, fs};
@@ -11,6 +13,8 @@ use crate::{Error, command, time};
 
 /// Normally a fraction of a second, or two to three with a question to the server.
 const PATIENCE: Duration = Duration::from_secs(30);
+/// More than enough for the last reply and what is noted down after it.
+const END: u64 = 256 * 1024;
 const PROGRAM: &str = if cfg!(windows) {
     "claude.exe"
 } else {
@@ -40,9 +44,12 @@ fn ask(args: &[&str]) -> Result<String, Error> {
 /// Changes whenever a session begins, ends or does something else. Cheap enough to look at all
 /// the time. What the files say is not meant for others, so it only tells when to ask.
 pub fn trace() -> Option<(usize, SystemTime)> {
+    trace_in(&folder()?.join("sessions"))
+}
+
+fn folder() -> Option<PathBuf> {
     let own = env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
-    let folder = own.or_else(|| Some(home()?.join(".claude")))?;
-    trace_in(&folder.join("sessions"))
+    own.or_else(|| Some(home()?.join(".claude")))
 }
 
 fn trace_in(folder: &Path) -> Option<(usize, SystemTime)> {
@@ -55,7 +62,78 @@ fn trace_in(folder: &Path) -> Option<(usize, SystemTime)> {
 
 /// Every open session, wherever it runs on this computer.
 pub fn sessions() -> Result<Vec<Session>, Error> {
-    read_sessions(&ask(&["agents", "--json"])?)
+    let mut sessions = read_sessions(&ask(&["agents", "--json"])?)?;
+    let talks = folder().map(|folder| folder.join("projects"));
+    for session in sessions.iter_mut().filter(|s| s.state == State::Idle) {
+        session.asks = talks
+            .as_deref()
+            .and_then(|talks| end_of_talk(talks, &session.id))
+            .is_some_and(|end| ends_with_question(&end));
+    }
+    Ok(sessions)
+}
+
+/// Whoever asks in plain words counts as idle, so the last reply has to tell. This is Claude
+/// Code's own file and may change: then nobody seems to ask, and nothing else breaks.
+fn end_of_talk(talks: &Path, id: &str) -> Option<String> {
+    // It becomes part of a path
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    let name = format!("{id}.jsonl");
+    let folders = fs::read_dir(talks).ok()?.flatten();
+    let file = folders
+        .map(|f| f.path().join(&name))
+        .find(|f| f.is_file())?;
+    read_end(&file).ok()
+}
+
+/// A talk can have many megabytes.
+fn read_end(file: &Path) -> io::Result<String> {
+    let mut file = File::open(file)?;
+    let length = file.metadata()?.len();
+    file.seek(SeekFrom::Start(length.saturating_sub(END)))?;
+    let mut end = Vec::new();
+    file.take(END).read_to_end(&mut end)?;
+    Ok(String::from_utf8_lossy(&end).into_owned())
+}
+
+fn ends_with_question(talk: &str) -> bool {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Entry {
+        r#type: String,
+        #[serde(default)]
+        is_sidechain: bool,
+        message: Option<Message>,
+    }
+    #[derive(Deserialize)]
+    struct Message {
+        content: serde_json::Value,
+    }
+
+    // Much else is written down in between, and the first line may be cut
+    let last = talk
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Entry>(line).ok())
+        .find(|entry| !entry.is_sidechain && matches!(&*entry.r#type, "assistant" | "user"));
+    let Some(Entry {
+        r#type,
+        message: Some(message),
+        ..
+    }) = last
+    else {
+        return false;
+    };
+    let parts = message.content.as_array();
+    let text = parts.and_then(|parts| parts.last()?.get("text")?.as_str());
+    r#type == "assistant"
+        && text.is_some_and(|text| {
+            let text =
+                text.trim_end_matches(|c: char| c.is_whitespace() || "*_`\"')”’»".contains(c));
+            text.ends_with(['?', '？', '؟'])
+        })
 }
 
 /// What the plan allows and how much of it is used. Costs nothing of it.
@@ -105,6 +183,7 @@ fn session(raw: RawSession) -> Session {
         id: raw.session_id.or(raw.id).or(pid).unwrap_or_default(),
         folder: if folder.is_empty() { "/" } else { folder }.into(),
         state,
+        asks: false,
     }
 }
 
@@ -200,6 +279,56 @@ mod tests {
         );
         assert!(read_sessions("[]").unwrap().is_empty());
         assert!(read_sessions("error: unknown option").is_err());
+    }
+
+    #[test]
+    fn knows_a_question_from_other_replies() {
+        let said = |who: &str, side: bool, part: &str| {
+            format!(
+                r#"{{"type":"{who}","isSidechain":{side},"message":{{"role":"{who}","content":[{part}]}}}}"#
+            )
+        };
+        let text = |text: &str| format!(r#"{{"type":"text","text":"{text}"}}"#);
+        let asked = said("assistant", false, &text("Done.\\n\\nShall I go on?"));
+        let notes = "{\"type\":\"system\"}\n{\"type\":\"last-prompt\",\"x\":\"?\"}\n";
+        assert!(ends_with_question(&asked));
+        assert!(ends_with_question(&format!("cut\"}}\n{asked}\n{notes}")));
+        for end in ["**Devam edeyim mi?** ", "(Really?)", "続けますか？"] {
+            assert!(
+                ends_with_question(&said("assistant", false, &text(end))),
+                "{end}"
+            );
+        }
+
+        let tool = r#"{"type":"tool_use","name":"Bash","input":{"text":"?"}}"#;
+        let answered = r#"{"type":"user","message":{"role":"user","content":"Why?"}}"#;
+        let helper = said("assistant", true, &text("Fine."));
+        assert!(ends_with_question(&format!("{asked}\n{helper}")));
+        for last in [
+            said("assistant", false, &text("Why? Because.")),
+            said("assistant", false, tool),
+            said("user", false, &text("Why?")),
+            answered.into(),
+        ] {
+            assert!(!ends_with_question(&format!("{asked}\n{last}")), "{last}");
+        }
+        assert!(!ends_with_question("") && !ends_with_question("not json?"));
+    }
+
+    #[test]
+    fn reads_only_the_end_of_the_right_talk() {
+        let talks = env::temp_dir().join(format!("peekoro-talks-{}", std::process::id()));
+        let folder = talks.join("-home-me");
+        fs::create_dir_all(&folder).unwrap();
+        let long = "ü".repeat(END as usize);
+        fs::write(folder.join("a-1.jsonl"), format!("{long}end")).unwrap();
+        fs::write(talks.join("b.jsonl"), "outside").unwrap();
+        let end = end_of_talk(&talks, "a-1").unwrap();
+        assert!(end.ends_with("üend") && end.chars().count() < long.len());
+        for id in ["", "b", "../b", "a-1.jsonl"] {
+            assert_eq!(end_of_talk(&talks, id), None, "{id}");
+        }
+        fs::remove_dir_all(&talks).unwrap();
     }
 
     #[test]

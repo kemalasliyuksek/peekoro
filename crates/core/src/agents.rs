@@ -20,6 +20,14 @@ pub struct Session {
     /// The folder it works in.
     pub folder: String,
     pub state: State,
+    /// Its last reply is a question. It has stopped working, but it waits all the same.
+    pub asks: bool,
+}
+
+impl Session {
+    pub fn waits(&self) -> bool {
+        self.state == State::Waiting || self.state == State::Idle && self.asks
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,8 +64,9 @@ pub fn acts(sessions: &[Session], limits: &[Limit]) -> Vec<Act> {
 
 /// The sessions worth a row, and a line about the others.
 pub fn overview<'a>(sessions: &'a [Session], limits: &[Limit]) -> (Vec<&'a Session>, String) {
-    let mut busy: Vec<_> = sessions.iter().filter(|s| s.state != State::Idle).collect();
-    busy.sort_by_key(|session| session.state);
+    let busy = sessions.iter().filter(|s| s.state != State::Idle || s.asks);
+    let mut busy: Vec<_> = busy.collect();
+    busy.sort_by_key(|session| !session.waits());
     let idle = sessions.len() - busy.len();
     let room = ROWS - shown_limits(limits).len();
     let more = busy.len().saturating_sub(room);
@@ -83,6 +92,7 @@ mod tests {
             id: i.to_string(),
             folder: format!("project-{i}"),
             state,
+            asks: false,
         };
         states.iter().enumerate().map(session).collect()
     }
@@ -133,5 +143,25 @@ mod tests {
         assert_eq!(overview(&[], &[]).1, "No session is open.");
         let resting = sessions(&[State::Idle; 12]);
         assert_eq!(overview(&resting, &[]).1, "12 sessions, all resting.");
+    }
+
+    #[test]
+    fn a_question_counts_as_waiting_only_at_rest() {
+        let session = |id: &str, state, asks| Session {
+            id: id.into(),
+            folder: id.into(),
+            state,
+            asks,
+        };
+        let sessions = [
+            session("a", State::Working, false),
+            session("b", State::Idle, true),
+            session("c", State::Idle, false),
+            session("d", State::Working, true),
+        ];
+        let (busy, rest) = overview(&sessions, &[]);
+        let seen: Vec<_> = busy.iter().map(|s| (&*s.id, s.waits())).collect();
+        assert_eq!(seen, [("b", true), ("a", false), ("d", false)]);
+        assert_eq!(rest, "and 1 resting");
     }
 }

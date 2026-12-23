@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QRectF, QString, QStringList};
-use peekoro_core::agents::{Limit, Session, State, acts, overview, shown_limits};
+use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
 use peekoro_core::news::Reporter;
 use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
 use peekoro_core::placement::top_margin;
@@ -816,9 +816,9 @@ impl ffi::PetView {
         let sessions = self.sessions.as_deref().unwrap_or_default();
         let (busy, rest) = overview(sessions, &self.limits);
         let folders = list(busy.iter().map(|session| session.folder.clone()));
-        let states = busy.iter().map(|session| match session.state {
-            State::Waiting => "waiting",
-            State::Working | State::Idle => "working",
+        let states = busy.iter().map(|session| match session.waits() {
+            true => "waiting",
+            false => "working",
         });
         let states = list(states.map(str::to_owned));
         let note = if self.claude_missing {

@@ -51,6 +51,8 @@ impl Last {
 struct Watch {
     trace: Option<(usize, SystemTime)>,
     asked_sessions: Last,
+    /// The last reply is sometimes written down just after the work has ended.
+    ask_again: bool,
     asked_limits: Last,
     busy: bool,
     /// Work has ended, so the limits have changed once more since they were asked for.
@@ -64,8 +66,9 @@ impl Watch {
     fn glance(&mut self, looking: bool, report: &impl Fn(Report)) {
         let trace = claude::trace();
         let changed = trace != self.trace || self.asked_sessions.0.is_none();
-        if changed || self.busy && self.asked_sessions.is_over(SESSIONS_EVERY) {
+        if changed || self.ask_again || self.busy && self.asked_sessions.is_over(SESSIONS_EVERY) {
             self.trace = trace;
+            self.ask_again = changed;
             self.asked_sessions.now();
             match claude::sessions() {
                 Ok(sessions) => {

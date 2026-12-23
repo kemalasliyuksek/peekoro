@@ -38,6 +38,26 @@ impl Sleep {
     }
 }
 
+/// How long a job has to take before its end is worth a word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Done {
+    Never,
+    Short,
+    Medium,
+    Long,
+}
+
+impl Done {
+    pub fn after(self) -> Option<Duration> {
+        match self {
+            Done::Never => None,
+            Done::Short => Some(Duration::from_secs(30)),
+            Done::Medium => Some(Duration::from_secs(2 * 60)),
+            Done::Long => Some(Duration::from_secs(5 * 60)),
+        }
+    }
+}
+
 /// Percent from the top of the screen.
 const POSITION: Range = Range(5, 95, 5);
 /// Degrees Celsius.
@@ -80,6 +100,12 @@ const SLEEP: &Choices<Sleep> = &[
     (Sleep::Soon, "soon", "5 min"),
     (Sleep::Late, "late", "15 min"),
     (Sleep::Never, "never", "never"),
+];
+const DONE: &Choices<Done> = &[
+    (Done::Never, "never", "no"),
+    (Done::Short, "short", "after 30 s"),
+    (Done::Medium, "medium", "after 2 min"),
+    (Done::Long, "long", "after 5 min"),
 ];
 const SWITCH: &Choices<bool> = &[(false, "false", "no"), (true, "true", "yes")];
 
@@ -184,8 +210,8 @@ pub struct Settings {
     pub tells_waiting: bool,
     /// a limit that runs low or starts anew,
     pub tells_limits: bool,
-    /// and the end of a long job.
-    pub tells_done: bool,
+    /// and the end of a job.
+    pub tells_done: Done,
 }
 
 impl Default for Settings {
@@ -204,7 +230,7 @@ impl Default for Settings {
             watches_claude: false,
             tells_waiting: true,
             tells_limits: true,
-            tells_done: true,
+            tells_done: Done::Short,
         }
     }
 }
@@ -241,7 +267,7 @@ impl Settings {
             Setting::WatchesClaude => SWITCH[find(SWITCH, self.watches_claude)].2.into(),
             Setting::TellsWaiting => SWITCH[find(SWITCH, self.tells_waiting)].2.into(),
             Setting::TellsLimits => SWITCH[find(SWITCH, self.tells_limits)].2.into(),
-            Setting::TellsDone => SWITCH[find(SWITCH, self.tells_done)].2.into(),
+            Setting::TellsDone => DONE[find(DONE, self.tells_done)].2.into(),
         }
     }
 
@@ -259,7 +285,7 @@ impl Settings {
             Setting::WatchesClaude => self.watches_claude = turn(SWITCH, self.watches_claude, up),
             Setting::TellsWaiting => self.tells_waiting = turn(SWITCH, self.tells_waiting, up),
             Setting::TellsLimits => self.tells_limits = turn(SWITCH, self.tells_limits, up),
-            Setting::TellsDone => self.tells_done = turn(SWITCH, self.tells_done, up),
+            Setting::TellsDone => self.tells_done = turn(DONE, self.tells_done, up),
         }
     }
 
@@ -295,7 +321,7 @@ impl Settings {
             Setting::WatchesClaude => put(&mut self.watches_claude, read(SWITCH, value)),
             Setting::TellsWaiting => put(&mut self.tells_waiting, read(SWITCH, value)),
             Setting::TellsLimits => put(&mut self.tells_limits, read(SWITCH, value)),
-            Setting::TellsDone => put(&mut self.tells_done, read(SWITCH, value)),
+            Setting::TellsDone => put(&mut self.tells_done, read(DONE, value)),
         }
     }
 
@@ -315,7 +341,7 @@ impl Settings {
                     Setting::WatchesClaude => self.watches_claude.to_string(),
                     Setting::TellsWaiting => self.tells_waiting.to_string(),
                     Setting::TellsLimits => self.tells_limits.to_string(),
-                    Setting::TellsDone => self.tells_done.to_string(),
+                    Setting::TellsDone => format!("\"{}\"", DONE[find(DONE, self.tells_done)].1),
                 };
                 format!("{} = {value}\n", setting.key())
             })
