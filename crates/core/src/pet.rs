@@ -22,8 +22,11 @@ const PEEK_HINT: usize = 2;
 const PEEK_LOOP: usize = 26;
 const HINT_WIDTH: i32 = 4;
 const FRAME_TIME: Duration = Duration::from_millis(100);
-/// Share of the way out spent ducking back before walking out.
+/// Share of the way out spent ducking back before walking out. On the way in, the paws take
+/// hold of the edge again in this time.
 const DUCK: f32 = 0.2;
+/// Share of that time in which nothing shows between walking off and taking hold.
+const GONE: f32 = 0.4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sheet {
@@ -183,12 +186,16 @@ impl Pet {
             };
         }
         let way = reveal - 1.0;
-        if way < DUCK {
+        let leaving = self.presence.goal() == Goal::Hidden;
+        if leaving && way < DUCK * (1.0 - GONE) {
+            let grip = 1.0 - way / (DUCK * (1.0 - GONE));
+            return peek(((grip * (PEEK_HINT + 1) as f32) as usize).min(PEEK_HINT));
+        }
+        if !leaving && way < DUCK {
             return between(0, 1.0 - way / DUCK);
         }
         let distance = STAGE_WIDTH - OUT_X;
-        let walked = ((way - DUCK) / (1.0 - DUCK) * distance as f32) as i32;
-        let leaving = self.presence.goal() == Goal::Hidden;
+        let walked = ((way - DUCK).max(0.0) / (1.0 - DUCK) * distance as f32) as i32;
         // One frame per pixel of travel keeps the feet from sliding, whichever way it faces.
         let steps = if leaving { distance - walked } else { walked };
         Sprite {
@@ -267,6 +274,7 @@ mod tests {
 
     #[test]
     fn a_whole_visit_stays_on_stage_and_ends_asleep() {
+        use Sheet::*;
         let mut pet = peeking();
         pet.click();
         let mut seen = Vec::new();
@@ -278,11 +286,13 @@ mod tests {
             valid(&pet);
             let sprite = pet.sprite();
             let kind = (sprite.sheet, sprite.mirrored);
+            if seen.contains(&(Idle, false)) && sprite.sheet == Peek {
+                assert!(sprite.frame <= PEEK_HINT, "peeked again on the way in");
+            }
             if seen.last() != Some(&kind) {
                 seen.push(kind);
             }
         }
-        use Sheet::*;
         assert_eq!(
             seen,
             [

@@ -35,7 +35,7 @@ impl Default for Timing {
         Self {
             leave_after_peek: Duration::from_millis(500),
             leave_after_out: Duration::from_millis(2500),
-            peek: Duration::from_millis(800),
+            peek: Duration::from_millis(450),
             walk: Duration::from_millis(2200),
         }
     }
@@ -138,9 +138,9 @@ impl Presence {
         } else {
             (self.reveal - step).max(stop)
         };
-        // Leaving from outside passes the peeking point without resting on it.
+        // Walking off the screen already hides it, so it does not peek once more.
         if walking && self.reveal == 1.0 && target < 1.0 {
-            self.reveal = 1.0 - f32::EPSILON;
+            self.reveal = 0.0;
         }
     }
 }
@@ -237,7 +237,8 @@ mod tests {
                     pet.wake();
                 }
                 pet.tick(FRAME);
-                assert!((pet.reveal() - last).abs() < 0.013);
+                let walked_off = last > 1.0 && pet.reveal() == 0.0;
+                assert!(walked_off || (pet.reveal() - last).abs() < 0.023);
                 last = pet.reveal();
             }
         }
