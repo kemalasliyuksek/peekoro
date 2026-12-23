@@ -73,8 +73,31 @@ def spin(q, turn, f=0, bg=BG, gr=GR, bend=1):
                     p(gx, gy, q["g"])
                     p(gx, gy + 1, q["g"])
 
+    def arms(near):
+        """Short and in one piece, stretched out to where the head looks, one after the other."""
+        for n, side in enumerate((-1, 1)):
+            x, z = around(55 * side, 5)
+            out = (f // 3 + n) % 2
+            dx, dz = head(0, (8 + 3 * out) * bend)
+            if (z + dz / 2 > 0) != near:
+                continue
+            x0, y0 = CX - 1 + x, by + 2
+            x1, y1 = x0 + dx, y0 + 3 - 2 * out * bend + dz * 0.1
+            steps = max(1, math.ceil(max(abs(x1 - x0), abs(y1 - y0))))
+            points = [(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps) for i in range(steps + 1)]
+            for ax, ay in points:
+                r(ax, ay + 1, 2, 2, q["d"])
+            for ax, ay in points:
+                r(ax, ay, 2, 2, q["c"])
+            if bend > 0.5:  # a blunt paw at the end, set off from what is behind it
+                r(x1 - 1, y1, 4, 2, q["d"])
+                r(x1, y1 - 1, 2, 4, q["d"])
+                r(x1 - 0.5, y1 - 1, 3, 3, q["c"])
+                r(x1 - 0.5, y1 - 1, 3, 1, q["l"])
+
     draw_tail(False)
     gills(False)
+    arms(False)
     for n, side in enumerate((-1, 1)):  # feet shuffle
         x, z = around(60 * side, 6)
         r(CX - 2 + x, GY - 2 - ((f // 2 + n) % 2), 3, 2, q["d"])
@@ -115,6 +138,7 @@ def spin(q, turn, f=0, bg=BG, gr=GR, bend=1):
         r(hx + 10 + bx, top + 1, 2, 9, q["g2"])
     gills(True)
     draw_tail(True)
+    arms(True)
     return im
 
 
