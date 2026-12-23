@@ -1,6 +1,6 @@
 //! What Peeko says about the computer. The character is described in design/README.md.
 
-use crate::vitals::Vitals;
+use crate::vitals::{Heat, Vitals};
 
 const LOW_BATTERY: f32 = 15.0;
 const FULL_RAM: f32 = 90.0;
@@ -21,16 +21,16 @@ enum Subject {
 
 impl Subject {
     /// The most pressing thing comes first.
-    fn of(vitals: &Vitals, hot: bool) -> Self {
+    fn of(vitals: &Vitals, heat: Heat) -> Self {
         let above = |value: Option<f32>, limit: f32| value.is_some_and(|v| v >= limit);
         if vitals
             .battery
             .is_some_and(|b| b.draining && b.level <= LOW_BATTERY)
         {
             Subject::LowBattery
-        } else if hot && vitals.cpu_is_hot() {
+        } else if heat.cpu {
             Subject::HotCpu
-        } else if hot && vitals.gpu_is_hot() {
+        } else if heat.gpu {
             Subject::HotGpu
         } else if above(vitals.ram, FULL_RAM) {
             Subject::FullRam
@@ -107,9 +107,9 @@ impl Speech {
         self.current.map_or(LOOKING, |(_, line)| line)
     }
 
-    /// `hot` is lasting heat, the same that shows on Peeko's face, so that both agree.
-    pub fn update(&mut self, vitals: &Vitals, hot: bool) {
-        let subject = Subject::of(vitals, hot);
+    /// `heat` is the same that shows on Peeko's face, so that both agree.
+    pub fn update(&mut self, vitals: &Vitals, heat: Heat) {
+        let subject = Subject::of(vitals, heat);
         match self.current {
             Some((current, _)) if current == subject => self.other = 0,
             // Heat has already lasted, and the face changes with it, so the words cannot wait
@@ -143,6 +143,19 @@ mod tests {
         Subject::Calm,
     ];
 
+    const COOL: Heat = Heat {
+        cpu: false,
+        gpu: false,
+    };
+    const CPU: Heat = Heat {
+        cpu: true,
+        gpu: false,
+    };
+    const BOTH: Heat = Heat {
+        cpu: true,
+        gpu: true,
+    };
+
     fn busy() -> Vitals {
         Vitals {
             cpu: Some(95.0),
@@ -165,27 +178,16 @@ mod tests {
                 draining: true,
             }),
         };
-        assert_eq!(Subject::of(&vitals, true), Subject::LowBattery);
+        assert_eq!(Subject::of(&vitals, BOTH), Subject::LowBattery);
         vitals.battery = Some(Battery {
             level: 9.0,
             draining: false,
         });
-        assert_eq!(Subject::of(&vitals, true), Subject::HotCpu);
-        vitals.cpu_temp = None;
-        assert_eq!(Subject::of(&vitals, true), Subject::HotGpu);
-        vitals.gpu = Some(Gpu::Asleep);
-        assert_eq!(Subject::of(&vitals, true), Subject::FullRam);
-        assert_eq!(Subject::of(&Vitals::default(), true), Subject::Calm);
-    }
-
-    #[test]
-    fn a_spike_is_not_worth_a_word() {
-        let spike = Vitals {
-            cpu_temp: Some(97.0),
-            ..Vitals::default()
-        };
-        assert_eq!(Subject::of(&spike, false), Subject::Calm);
-        assert_eq!(Subject::of(&spike, true), Subject::HotCpu);
+        assert_eq!(Subject::of(&vitals, BOTH), Subject::HotCpu);
+        let gpu = Heat { cpu: false, ..BOTH };
+        assert_eq!(Subject::of(&vitals, gpu), Subject::HotGpu);
+        assert_eq!(Subject::of(&vitals, COOL), Subject::FullRam);
+        assert_eq!(Subject::of(&Vitals::default(), COOL), Subject::Calm);
     }
 
     #[test]
@@ -195,11 +197,11 @@ mod tests {
             ..Vitals::default()
         };
         let mut speech = Speech::default();
-        speech.update(&hot, false);
+        speech.update(&hot, COOL);
         assert!(Subject::Calm.lines().contains(&speech.line()));
-        speech.update(&hot, true);
+        speech.update(&hot, CPU);
         assert!(Subject::HotCpu.lines().contains(&speech.line()));
-        speech.update(&Vitals::default(), false);
+        speech.update(&Vitals::default(), COOL);
         assert!(Subject::Calm.lines().contains(&speech.line()));
     }
 
@@ -207,16 +209,16 @@ mod tests {
     fn keeps_to_its_subject_through_a_flicker() {
         let mut speech = Speech::default();
         assert_eq!(speech.line(), LOOKING);
-        speech.update(&Vitals::default(), false);
+        speech.update(&Vitals::default(), COOL);
         let calm = speech.line();
         for _ in 0..5 {
-            speech.update(&busy(), false);
-            speech.update(&busy(), false);
-            speech.update(&Vitals::default(), false);
+            speech.update(&busy(), COOL);
+            speech.update(&busy(), COOL);
+            speech.update(&Vitals::default(), COOL);
             assert_eq!(speech.line(), calm);
         }
         for _ in 0..STEADY {
-            speech.update(&busy(), false);
+            speech.update(&busy(), COOL);
         }
         assert!(Subject::BusyCpu.lines().contains(&speech.line()));
     }
@@ -224,11 +226,11 @@ mod tests {
     #[test]
     fn says_something_else_on_the_next_visit() {
         let mut speech = Speech::default();
-        speech.update(&Vitals::default(), false);
+        speech.update(&Vitals::default(), COOL);
         let first = speech.line();
         speech.begin();
         assert_eq!(speech.line(), LOOKING);
-        speech.update(&Vitals::default(), false);
+        speech.update(&Vitals::default(), COOL);
         assert_ne!(speech.line(), first);
     }
 

@@ -8,7 +8,7 @@ use cxx_qt_lib::{QRectF, QString};
 use peekoro_core::pet::{Pet, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
 use peekoro_core::placement::{DEFAULT_ANCHOR, top_margin};
 use peekoro_core::speech::Speech;
-use peekoro_core::vitals::{Gpu, HeatWatch, Vitals};
+use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
 
 use crate::readings::{INTERVAL, Readings};
 
@@ -152,7 +152,7 @@ pub struct PetViewRust {
     pet: Pet,
     speech: Speech,
     heat: HeatWatch,
-    hot: bool,
+    hot: Heat,
     vitals: Vitals,
     readings: Option<Readings>,
     last_tick: Option<Instant>,
@@ -194,7 +194,7 @@ impl Default for PetViewRust {
             pet: Pet::default(),
             speech: Speech::default(),
             heat: HeatWatch::default(),
-            hot: false,
+            hot: Heat::default(),
             vitals: Vitals::default(),
             readings: None,
             last_tick: None,
@@ -327,7 +327,7 @@ impl ffi::PetView {
             rust.speech.begin();
             rust.vitals = Vitals::default();
             rust.heat = HeatWatch::default();
-            rust.hot = false;
+            rust.hot = Heat::default();
             rust.pet.set_hot(false);
         }
     }
@@ -338,7 +338,7 @@ impl ffi::PetView {
         }
         let mut rust = self.as_mut().rust_mut();
         let hot = rust.heat.update(&vitals, INTERVAL);
-        rust.pet.set_hot(hot);
+        rust.pet.set_hot(hot.any());
         rust.speech.update(&vitals, hot);
         rust.hot = hot;
         rust.vitals = vitals;
@@ -392,10 +392,6 @@ impl ffi::PetView {
 
         let vitals = self.vitals;
         let whole = |value: Option<f32>| value.map_or(-1, |v| v.round() as i32);
-        let gpu_temp = match vitals.gpu {
-            Some(Gpu::Awake { temp, .. }) => temp,
-            _ => None,
-        };
         let asleep = vitals.gpu == Some(Gpu::Asleep);
         update!(talking, talking_changed, self.pet.is_out());
         if self.talking {
@@ -403,10 +399,10 @@ impl ffi::PetView {
             update!(line, line_changed, QString::from(self.speech.line()));
             update!(cpu, cpu_changed, whole(vitals.cpu));
             update!(cpu_temp, cpu_temp_changed, whole(vitals.cpu_temp));
-            update!(cpu_hot, cpu_hot_changed, self.hot && vitals.cpu_is_hot());
+            update!(cpu_hot, cpu_hot_changed, self.hot.cpu);
             update!(gpu, gpu_changed, whole(vitals.gpu_load()));
-            update!(gpu_temp, gpu_temp_changed, whole(gpu_temp));
-            update!(gpu_hot, gpu_hot_changed, self.hot && vitals.gpu_is_hot());
+            update!(gpu_temp, gpu_temp_changed, whole(vitals.gpu_temp()));
+            update!(gpu_hot, gpu_hot_changed, self.hot.gpu);
             update!(gpu_asleep, gpu_asleep_changed, asleep);
             update!(ram, ram_changed, whole(vitals.ram));
             update!(
