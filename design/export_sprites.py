@@ -3,8 +3,10 @@ import math
 import subprocess
 from pathlib import Path
 from PIL import Image
+import blocks
 from edge_peek import E, EH, edge
 from poses import GY, H, MORPHS, SWEAT, W, cell, flush, walk
+from spin import TURNS, spin
 
 KEY = (1, 2, 3)
 BAND = 4  # rows per click rectangle: close to the outline, few rectangles
@@ -22,16 +24,27 @@ def cut_out(frame, box):
     return frame
 
 
-def on_ground(frame):
+def on_ground(frame, shadows=((15, 38),)):
     frame = cut_out(frame, (0, 0, W, H))
     for y in range(GY, H):  # drop the ground, keep a soft shadow so the pet does not float
         for x in range(W):
-            frame.putpixel((x, y), (0, 0, 0, 70) if y == GY and 15 <= x < 38 else (0, 0, 0, 0))
+            frame.putpixel((x, y), (0, 0, 0, 70) if y == GY and any(a <= x < b for a, b in shadows) else (0, 0, 0, 0))
     return frame
 
 
 def standing(pose, f, **how):
     return on_ground(cell(MORPHS[0], pose, f, KEY, KEY, **how))
+
+
+def playing(frames):
+    """Whatever stands on the floor has a shadow."""
+    out = []
+    for frame in frames:
+        pose, toys, _, _ = frame
+        low = [round(x - 3) for x, y, *_ in toys if y >= GY - 4]
+        shadows = [(15 + pose["dx"], 38 + pose["dx"]), *((x, x + 6) for x in low)]
+        out.append(on_ground(blocks.draw(MORPHS[0], frame, KEY, KEY), shadows))
+    return out
 
 
 def walking(f, hot=False):
@@ -167,13 +180,10 @@ def with_arms(frames):
 
 
 def chasing_tail():
-    """A few unhurried steps after its tail one way, then the other, then a puzzled look."""
-    steps = [walking(f) for f in range(12)]
-    around = turning()[::-1] + [flipped(f) for f in turning()]
-    return (
-        turning() + steps[:10] + around + [flipped(f) for f in steps[:10]]
-        + arriving() + [standing(22, f) for f in range(10, 24)]
-    )  # fmt: skip
+    """Notices its tail, goes round after it twice, then looks puzzled."""
+    noticing = [standing(22, f) for f in range(9)]
+    round_and_round = [on_ground(spin(MORPHS[0], turn, f, KEY, KEY)) for f, turn in enumerate(TURNS)]
+    return noticing + round_and_round + [standing(22, f) for f in range(10, 24)]
 
 
 # Everything else in a mood is an act: it plays once while Peeko stands outside.
@@ -201,6 +211,9 @@ MOODS = {
         "look": [standing(22, f) for f in range(24)],
         "flick": [standing(23, f) for f in range(12)],
         "chase": chasing_tail(),
+        "sit": playing(blocks.sitting()),
+        "blocks_fall": playing(blocks.play()),
+        "blocks_stand": playing(blocks.play("stand")),
         "yawn": [standing(26, f) for f in range(22)],
         "doze": [standing(27, f) for f in range(30)],
         "sleep": [standing(25, f) for f in range(36)],  # loops; "dream" fits in between
@@ -246,7 +259,7 @@ def export():
             const = f"{mood}_{name}".upper()
             title = f"Sheet::{name.title().replace('_', '')}"
             if name not in SHEET_NAMES:
-                title = f"Sheet::Act(Act::{name.title()})"
+                title = f"Sheet::Act(Act::{name.title().replace('_', '')})"
             names.append((f"Mood::{mood.title()}", title, const))
             rust.append(f"const {const}: [&[Rect]; {len(frames)}] = [")
             rust += ["&[" + ", ".join(map(str, shape(frame))) + "]," for frame in frames]

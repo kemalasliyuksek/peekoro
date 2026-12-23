@@ -4,6 +4,9 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 
 - `poses.py`: 16 poses, 8 colour morphs, and the side-view desk scene kept for later use
 - `edge_peek.py`: the opening move, when the mouse reaches the screen edge
+- `blocks.py`: sitting down and playing with blocks
+- `spin.py`: turning on the spot after its tail
+- `export_sprites.py`: writes the images and click shapes the app uses
 - `render.sh`: renders everything into `gifs/`
 
 ## Character
@@ -43,7 +46,7 @@ The tests check that every mood has every sheet.
 
 ## Transitions
 
-Nothing changes at once. Peeko starts something new only from a pose that fits it, so everything that plays once starts and ends close to the first frame of the loop around it (`idle`, `sleep`, the looking part of `peek`). When something else is waiting, Peeko first finishes what it is doing or takes it back, whichever is shorter, at eight times the speed. That takes less than half a second. A test plays thousands of random transitions and fails when one is cut.
+Nothing changes at once. Peeko starts something new only from a pose that fits it, so everything that plays once starts and ends close to the first frame of the loop around it (`idle`, `sleep`, the looking part of `peek`). When something else is waiting, Peeko first finishes what it is doing or takes it back, whichever is shorter, at eight times the speed or more. That takes about half a second at most. A test plays thousands of random transitions and fails when one is cut.
 
 ## Sleep
 
@@ -57,7 +60,8 @@ To add one:
 
 1. Draw it and add it to its mood in `MOODS` in `export_sprites.py`, under a name that is not one of the sheets above, then run it.
 2. Add it to `Act` in `crates/core/src/acts.rs` with a few words of at most 24 characters, or none.
-3. Add it to `reactions` or `fidgets`. Listed more than once means more often.
+3. Add it to `reactions`, `fidgets` or `games`. Listed more than once means more often. Games are what Peeko sits down for every minute or two.
+4. A longer act can say something new on the way: give `later` the frame and the words.
 
 ## Design rules
 

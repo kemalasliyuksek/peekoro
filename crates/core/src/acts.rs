@@ -19,6 +19,11 @@ pub enum Act {
     Look,
     Flick,
     Chase,
+    Sit,
+    /// Builds a tower of blocks that falls over.
+    BlocksFall,
+    /// The tower stands.
+    BlocksStand,
     Yawn,
     /// Falling asleep. Sleep follows.
     Doze,
@@ -41,6 +46,9 @@ impl Act {
             Act::Look => "look",
             Act::Flick => "flick",
             Act::Chase => "chase",
+            Act::Sit => "sit",
+            Act::BlocksFall => "blocks_fall",
+            Act::BlocksStand => "blocks_stand",
             Act::Yawn => "yawn",
             Act::Doze => "doze",
             Act::Dream => "dream",
@@ -58,6 +66,10 @@ impl Act {
             Act::Surprise => &["Eek! Oh, it's you.", "You startled me."],
             Act::Dizzy => &["Everything is spinning.", "Too... many... clicks."],
             Act::Chase => &["Come back here, tail!", "Almost got it."],
+            Act::Sit => &["Just sitting for a bit.", "Comfy down here."],
+            Act::BlocksFall | Act::BlocksStand => {
+                &["Let me build something.", "Blocks! My favourite."]
+            }
             Act::Yawn => &["Aaah... excuse me.", "Is it late already?"],
             Act::Doze => &["Just resting my eyes."],
             Act::Dream => &["Mmm... little fish...", "Zzz... blub... zzz..."],
@@ -65,6 +77,21 @@ impl Act {
             // The heat has the word
             Act::Puff => &[],
             Act::Look | Act::Flick => &[],
+        }
+    }
+}
+
+impl Act {
+    /// What it says further on, and from which frame.
+    pub fn later(self) -> &'static [(usize, &'static str)] {
+        match self {
+            Act::BlocksFall => &[
+                (68, "Steady... steady..."),
+                (80, "Eek!"),
+                (101, "I meant to do that."),
+            ],
+            Act::BlocksStand => &[(68, "Steady... steady..."), (86, "It stands! Look, look!")],
+            _ => &[],
         }
     }
 }
@@ -81,6 +108,26 @@ pub fn reactions(mood: Mood) -> &'static [Act] {
 pub fn fidgets(mood: Mood) -> &'static [Act] {
     match mood {
         Mood::Calm => &[Act::Look, Act::Look, Act::Flick, Act::Flick, Act::Chase],
+        Mood::Hot => &[],
+    }
+}
+
+/// What it sits down for now and then. The tower falls more often than it stands.
+pub fn games(mood: Mood) -> &'static [Act] {
+    match mood {
+        Mood::Calm => &[
+            Act::Sit,
+            Act::Sit,
+            Act::Sit,
+            Act::Sit,
+            Act::Sit,
+            Act::BlocksFall,
+            Act::BlocksFall,
+            Act::BlocksFall,
+            Act::BlocksFall,
+            Act::BlocksFall,
+            Act::BlocksStand,
+        ],
         Mood::Hot => &[],
     }
 }

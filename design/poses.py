@@ -27,7 +27,7 @@ WAVE=[
 ]
 WOOD,WOOD_D=(178,122,78),(126,82,54)
 THINK="none"   # "paw": plain mitten on the chin, "none": head tilt and gills only
-ST=["idle","waving","thinking","typing","coffee break","peeking","sleeping","done!","error","GPU hot","limit low","wardrobe","needs approval","music","petted","walking","desk work","cooling off","heating up","giggle","surprise","dizzy","look around","gill flick","hot puff","asleep","yawn","doze off","wake up","dream","get ready"]
+ST=["idle","waving","thinking","typing","coffee break","peeking","sleeping","done!","error","GPU hot","limit low","wardrobe","needs approval","music","petted","walking","desk work","cooling off","heating up","giggle","surprise","dizzy","look around","gill flick","hot puff","asleep","yawn","doze off","wake up","dream","get ready","sitting"]
 Z=6; BREATH=36   # how far the head sinks when asleep, frames per breath
 NOD=[0,0,0,0,1,1,2,2,3,0,0,0,0,1,1,2,3,4,4,2,1,1,2,3,4,5,5,6,6,6]      # dozes off: nods, catches itself, gives in
 RISE=[6]*9+[5,4,3,2,1,0]+[0]*13
@@ -126,7 +126,8 @@ def walk(q,f,bg,gr,typ=False,hot=False):
             x=38+i//2; r(x,GY-6-i,2,1,(150,154,166)); p(x-1,GY-6-i,(150,214,236) if 0<i<11 else (150,154,166))
         limb(bx+6,by+2,29,GY-9+ta,q["c"],q["l"],q["d"])
     return im
-def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1):   # turn: how far the face looks to the right, 0 to 2; tail: its length
+def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
+    # sit: how it sits (pose 31), a dict: down, dx, hb, jump, look, mouth, perk, lean, eyes, left, right (paws), feet   # turn: how far the face looks to the right, 0 to 2; tail: its length
     if st==15: return walk(q,f,bg,gr)
     if st==16: return walk(q,f,bg,gr,True)   # desk typing, kept for later
     puff=st==24; im=Image.new("RGB",(W,H),bg); clip=[W]
@@ -182,8 +183,12 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1):   # turn: how far the face looks to 
     if st==28:
         sink=RISE[f]; hb=0; blink=f<6 or f in(17,18,23); half=6<=f<17; mouth="flat" if f<23 else "smile"; perk=-.8+.8*(1-sink/Z)-(.15 if f<20 else 0); lean=(1,-1,1,-1)[f-19] if 19<=f<23 else 0
     if st==30: hb=1; perk=.12+.1*f   # the arms start to lift
+    down=0; eyes="open"
+    if st==31:
+        g=dict(down=3,dx=0,hb=0,jump=0,look=(0,0),mouth="smile",perk=0,lean=0,eyes="open",left=None,right=None,feet=(0,0)); g.update(sit)
+        down,hb,jump,look,mouth,perk,lean,eyes=(g[k] for k in("down","hb","jump","look","mouth","perk","lean","eyes")); x0+=g["dx"]; blink=eyes=="shut"; half=eyes=="half"
     if st>18: ph=0 if st not in(21,25,29) else ph if st==21 else f/BREATH*2*math.pi
-    top=GY-21-jump; hy=top+hb+sink; by=top+12; hx=x0-lean; cx=hx+11; bx=x0
+    top=GY-21-jump+down; hy=top+hb+sink; by=top+12; hx=x0-lean; cx=hx+11; bx=x0
     # tail: tapering, with a fin edge
     wag=math.sin(ph*(4 if st in(1,7) else 1))
     for i in range(12):
@@ -223,6 +228,10 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1):   # turn: how far the face looks to 
     if st==15: hL=(hL[0]+(1 if (f//3)%2 else -1),hL[1]); hR=(hR[0]+(1 if (f//3)%2 else -1),hR[1])
     if st in(0,1,2,6,8,9,11,12,13,14,15,17,18,19,20,21,22,23,26,27,28,30): sL,sR,hL,hR=[(x,y+hb) for x,y in(sL,sR,hL,hR)]   # arms breathe with the head
     if st==1: hR=(bx+(25 if (f//3)%2 else 22),by-(0 if (f//3)%2 else 2))
+    if st==31:
+        sL,sR,hL,hR=[(x,y+hb) for x,y in(sL,sR,hL,hR)]
+        if g["left"]: hL=(bx+g["left"][0],by+g["left"][1])
+        if g["right"]: hR=(bx+g["right"][0],by+g["right"][1])
     if st==30: hL=(bx+1-f,by+4-f); hR=(bx+18+f,by+4-2*f)
     if st==4: hR=(cx+2,hy+9) if 8<=f<=16 else (cx+6,by+3)
     if st==7: hL=(bx-2,by-1); hR=(bx+21,by-1)
@@ -230,7 +239,7 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1):   # turn: how far the face looks to 
     # feet + body + head
     for n_,fx in enumerate((4,15)):
         up=1 if st==15 and (f//3)%2==n_ else 0
-        r(bx+fx+up,GY-2-jump-up,3,2,q["d"])
+        if not down: r(bx+fx+up,GY-2-jump-up,3,2,q["d"])
     if st==15:   # ground slides by
         for g_ in range(0,W+12,12): r(g_-(f%12),GY+2,3,1,(74,74,80))
     def blit(m,X,Y,sp):
@@ -248,19 +257,26 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1):   # turn: how far the face looks to 
         for x in(cx-8,cx+4): r(x,GY-3,4,2,q["c"]); r(x,GY-3,4,1,q["l"]); r(x,GY-1,4,1,q["d"])
     if st not in(3,7,10) and not flop: arm(sL,hL)
     if not flop and st not in(1,2,3,4,5,7,10,12) or (st==2 and THINK=='none'): arm(sR,hR)
+    if down:   # sits: what is below the floor is not there, the feet point at us
+        r(0,GY,W,H-GY,gr)
+        for x,u in zip((cx-9+lean,cx+3+lean),g["feet"]):
+            y=GY-4-u-jump; k=min(down,3)
+            r(x+1,y+4-k,4,1,q["l"]); r(x,y+5-k,6,k-1,q["c"]); r(x+1,y+4,4,1,q["d"])
+            if k==3: r(x+2,y+2,2,1,q["cheek"])
     # face
     ey=hy+4
     for e in(cx-8+(0,3,5)[turn],cx+5+(0,1,1)[turn]):
-        if st in(7,14) or (st==19 and f<12): p(e-1+0,ey+2,q["eye"]);p(e,ey+1,q["eye"]);p(e+1,ey+0,q["eye"]);p(e+2,ey+1,q["eye"]);p(e+3,ey+2,q["eye"])
-        elif (st==17 and 3<=f<=11) or (st==18 and 6<=f<=10):   # squeezed shut
+        if st in(7,14) or (st==19 and f<12) or eyes=="happy": p(e-1+0,ey+2,q["eye"]);p(e,ey+1,q["eye"]);p(e+1,ey+0,q["eye"]);p(e+2,ey+1,q["eye"]);p(e+3,ey+2,q["eye"])
+        elif (st==17 and 3<=f<=11) or (st==18 and 6<=f<=10) or eyes=="squeezed":   # squeezed shut
             s=1 if e<cx else -1; o=e if e<cx else e+2
             p(o,ey,q["eye"]); p(o+s,ey+1,q["eye"]); p(o+2*s,ey+1,q["eye"]); p(o,ey+2,q["eye"])
-        elif st==20 and f<9: r(e-(1 if e<cx else 0),ey-1,4,4,q["eye"]); r(e-(1 if e<cx else 0),ey-1,2,2,WH)   # wide eyes
+        elif (st==20 and f<9) or eyes=="wide": r(e-(1 if e<cx else 0),ey-1,4,4,q["eye"]); r(e-(1 if e<cx else 0),ey-1,2,2,WH)   # wide eyes
         elif st==21 and f<25:   # spinning eyes
             for a,b in(((0,0),(1,1),(2,2),(2,0),(0,2)),((1,0),(1,1),(1,2),(0,1),(2,1)))[f//2%2]: p(e+a,ey+b,q["eye"])
         elif st==26 and GAPE[f]>1:   # squeezed by the yawn
             for a in range(3): p(e+a,ey+2-(a==1),q["eye"])
         elif st==28 and 6<=f<10 and e>cx: r(e,ey+2,3,1,q["eye"])   # one eye first
+        elif eyes=="one" and e<cx: r(e,ey+2,3,1,q["eye"])
         elif blink: r(e,ey+2,3,1,q["eye"])
         else:
             r(e+look[0],ey+look[1],3,3,q["eye"]); p(e+look[0],ey+look[1],WH)

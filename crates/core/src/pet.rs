@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::acts::{Act, Dice, SLEEPY, fidgets, reactions};
+use crate::acts::{Act, Dice, SLEEPY, fidgets, games, reactions};
 use crate::presence::{Goal, Presence, Timing};
 pub use crate::shapes::SHEETS;
 use crate::shapes::frames;
@@ -28,6 +28,8 @@ const FRAME_TIME: Duration = Duration::from_millis(100);
 const TURN_TIME: Duration = Duration::from_millis(50);
 /// How much faster it finishes what it is doing when something else is waiting.
 const HURRY: u32 = 8;
+/// Long acts hurry more, so that nobody waits longer than this.
+const PATIENCE: Duration = Duration::from_millis(500);
 /// Share of the way out spent ducking back before walking out. On the way in, the paws take
 /// hold of the edge again in this time.
 const DUCK: f32 = 0.2;
@@ -36,6 +38,8 @@ const GONE: f32 = 0.4;
 
 /// Rest between two things it does by itself.
 const FIDGET_EVERY: (Duration, Duration) = (Duration::from_secs(12), Duration::from_secs(30));
+/// And between two times it sits down.
+const GAME_EVERY: (Duration, Duration) = (Duration::from_secs(60), Duration::from_secs(120));
 /// Without a click or news for this long, it starts to yawn, and then falls asleep.
 const SLEEPY_AFTER: Duration = Duration::from_secs(240);
 const ASLEEP_AFTER: Duration = Duration::from_secs(300);
@@ -227,6 +231,8 @@ pub struct Pet {
     /// Came out to show a mood, so it also shows when that is over.
     owes_relief: bool,
     last_act: Option<Act>,
+    last_game: Option<Act>,
+    next_game: Duration,
     /// What it says about the act, and for how much longer.
     aside: Option<(&'static str, Duration)>,
     /// Time until it does something by itself.
@@ -255,6 +261,8 @@ impl Default for Pet {
             turned: false,
             owes_relief: false,
             last_act: None,
+            last_game: None,
+            next_game: GAME_EVERY.0,
             aside: None,
             next_fidget: FIDGET_EVERY.0,
             undisturbed: Duration::ZERO,
@@ -374,6 +382,10 @@ impl Pet {
             .pick(act.lines(), None)
             .map(|line| (line, SAY_FOR.max(playing.length())));
         self.asleep &= act == Act::Dream;
+        if act == Act::Wake {
+            // Nobody plays right after getting up
+            self.next_game = self.dice.between(GAME_EVERY.0, GAME_EVERY.1);
+        }
         self.rest();
     }
 
@@ -480,6 +492,7 @@ impl Pet {
             return false;
         }
         self.next_fidget = self.next_fidget.saturating_sub(elapsed);
+        self.next_game = self.next_game.saturating_sub(elapsed);
         let turning = leaving && place == Place::Outside && !self.turned;
         let idea = if place != Place::Outside || leaving {
             None
@@ -593,12 +606,39 @@ impl Pet {
                 (leaving || changing || self.wanted.is_some(), back)
             }
         };
-        let step = if hurried { elapsed * HURRY } else { elapsed };
-        playing.time = if hurried && back {
-            playing.time.saturating_sub(step)
+        let before = playing.frame();
+        let last = length - playing.sheet.frame_time();
+        playing.time = if !hurried {
+            playing.time + elapsed
         } else {
-            playing.time + step
+            let speed = (length.as_millis() / 2).div_ceil(PATIENCE.as_millis()) as u32;
+            let step = elapsed * speed.max(HURRY);
+            if back {
+                // Neither end is skipped
+                if before == 0 {
+                    Duration::ZERO
+                } else {
+                    playing
+                        .time
+                        .saturating_sub(step)
+                        .max(Duration::from_nanos(1))
+                }
+            } else if playing.time < last {
+                (playing.time + step).min(last)
+            } else {
+                length
+            }
         };
+        if !hurried && let Sheet::Act(act) = playing.sheet {
+            let now = playing.frame();
+            let line = act
+                .later()
+                .iter()
+                .find(|(at, _)| before < *at && *at <= now);
+            if let Some(&(_, line)) = line {
+                self.aside = Some((line, SAY_FOR.max(length.saturating_sub(playing.time))));
+            }
+        }
         self.playing = Some(playing);
         let undone = hurried && back && playing.time.is_zero();
         if !undone && playing.time < length {
@@ -631,14 +671,19 @@ impl Pet {
         if self.mood == Mood::Calm && self.undisturbed >= ASLEEP_AFTER {
             return Some(Act::Doze);
         }
+        let sleepy = self.mood == Mood::Calm && self.undisturbed >= SLEEPY_AFTER;
+        if self.next_game.is_zero()
+            && !sleepy
+            && let Some(game) = self.dice.pick(games(self.mood), self.last_game)
+        {
+            self.last_game = Some(game);
+            self.next_game = self.dice.between(GAME_EVERY.0, GAME_EVERY.1);
+            return Some(game);
+        }
         if !due {
             return None;
         }
-        let options = if self.mood == Mood::Calm && self.undisturbed >= SLEEPY_AFTER {
-            SLEEPY
-        } else {
-            fidgets(self.mood)
-        };
+        let options = if sleepy { SLEEPY } else { fidgets(self.mood) };
         self.dice.pick(options, self.last_act)
     }
 
@@ -874,7 +919,7 @@ mod tests {
 
     /// Lets it finish what it is doing, which must not take long.
     fn soon(pet: &mut Pet, sheet: Sheet) {
-        for _ in 0..500 / 16 {
+        for _ in 0..700 / 16 {
             if pet.sprite().sheet == sheet {
                 return;
             }
@@ -886,7 +931,7 @@ mod tests {
 
     fn soon_acts(pet: &mut Pet) -> Act {
         let before = pet.sprite();
-        for _ in 0..500 / 16 {
+        for _ in 0..700 / 16 {
             pet.tick(FRAME);
             let now = pet.sprite();
             if let Sheet::Act(act) = now.sheet
@@ -923,10 +968,14 @@ mod tests {
             if let Sheet::Act(act) = sheet {
                 // One bubble line, so that the bubble does not jump
                 assert!(act.lines().iter().all(|line| line.len() <= 24), "{act:?}");
+                for (at, line) in act.later() {
+                    assert!(line.len() <= 24 && *at < frames(mood, sheet).len());
+                }
             }
         }
         for mood in SHEETS.map(|(mood, _)| mood) {
-            for &act in reactions(mood).iter().chain(fidgets(mood)) {
+            let acts = reactions(mood).iter().chain(fidgets(mood));
+            for &act in acts.chain(games(mood)) {
                 let count = frames(mood, Sheet::Act(act)).len();
                 assert!(count > 1, "{mood:?} {act:?}");
             }
@@ -1173,7 +1222,12 @@ mod tests {
         }
         assert!((18..50).contains(&acts.len()), "{}", acts.len());
         assert!(fidgets(Mood::Calm).iter().all(|act| acts.contains(act)));
-        assert!(busy < ticks / 4);
+        assert!(busy < ticks / 2);
+        let sat = acts
+            .iter()
+            .filter(|a| games(Mood::Calm).contains(a))
+            .count();
+        assert!((4..=10).contains(&sat), "{sat}");
     }
 
     #[test]
@@ -1196,6 +1250,52 @@ mod tests {
         assert!(!pet.is_out());
         soon(&mut pet, Sheet::Walk);
         assert_eq!(pet.playing, None);
+    }
+
+    #[test]
+    fn the_tower_falls_more_often_than_it_stands() {
+        let (mut sat, mut fell, mut stood) = (0, 0, 0);
+        let mut dice = Dice::new(5);
+        let mut last = None;
+        for _ in 0..1000 {
+            last = dice.pick(games(Mood::Calm), last);
+            match last {
+                Some(Act::Sit) => sat += 1,
+                Some(Act::BlocksFall) => fell += 1,
+                Some(Act::BlocksStand) => stood += 1,
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!((350..550).contains(&sat), "{sat}");
+        assert!(fell > 2 * stood && stood > 50, "{fell} {stood}");
+    }
+
+    #[test]
+    fn talks_its_way_through_the_blocks_and_tidies_up_when_interrupted() {
+        let mut pet = out();
+        pet.act(Act::BlocksFall);
+        let mut said = Vec::new();
+        while acting(&pet) == Some(Act::BlocksFall) {
+            if said.last() != Some(&pet.aside()) {
+                said.push(pet.aside());
+            }
+            pet.tick(FRAME);
+        }
+        assert_eq!(said.len(), 4);
+        assert_eq!(said[3], Some("I meant to do that."));
+
+        for at in [2000, 6000, 9000, 12_000] {
+            let mut pet = out();
+            pet.act(Act::BlocksFall);
+            run(&mut pet, at);
+            pet.click();
+            let mut waited = Duration::ZERO;
+            while acting(&pet) == Some(Act::BlocksFall) {
+                pet.tick(FRAME);
+                waited += FRAME;
+            }
+            assert!(waited <= PATIENCE + FRAME * 4, "{waited:?} at {at}");
+        }
     }
 
     fn asleep() -> Pet {
