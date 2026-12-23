@@ -1,5 +1,10 @@
 //! What AI agents are doing on this computer, and how much of their plan is used up.
 
+use crate::acts::Act;
+
+/// Percent of a limit from which it is nearly used up.
+pub const LOW: u8 = 90;
+
 /// The most important first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum State {
@@ -32,6 +37,21 @@ const MOST_LIMITS: usize = 3;
 
 pub fn shown_limits(limits: &[Limit]) -> &[Limit] {
     &limits[..limits.len().min(MOST_LIMITS)]
+}
+
+/// What Peeko shows about them now and then.
+pub fn acts(sessions: &[Session], limits: &[Limit]) -> Vec<Act> {
+    let any = |state| sessions.iter().any(|session| session.state == state);
+    let low = limits.iter().any(|limit| limit.percent >= LOW);
+    let cases = [
+        (any(State::Waiting), Act::Ask),
+        (low, Act::Hungry),
+        (any(State::Working), Act::Work),
+    ];
+    cases
+        .into_iter()
+        .filter_map(|(so, act)| so.then_some(act))
+        .collect()
 }
 
 /// The sessions worth a row, and a line about the others.
@@ -94,6 +114,18 @@ mod tests {
             let (busy, _) = overview(&sessions, &limits);
             assert_eq!(busy.len() + shown_limits(&limits).len(), ROWS);
         }
+    }
+
+    #[test]
+    fn shows_only_what_is_the_case() {
+        use State::*;
+        let mut limits = limits(2);
+        assert_eq!(acts(&sessions(&[Idle, Idle]), &limits), []);
+        assert_eq!(acts(&sessions(&[Idle, Working]), &limits), [Act::Work]);
+        limits[1].percent = LOW;
+        let all = [Act::Ask, Act::Hungry, Act::Work];
+        assert_eq!(acts(&sessions(&[Working, Waiting]), &limits), all);
+        assert_eq!(acts(&[], &limits), [Act::Hungry]);
     }
 
     #[test]

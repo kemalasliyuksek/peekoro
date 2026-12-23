@@ -36,6 +36,16 @@ pub enum Act {
     Snow,
     Cold,
     Sun,
+    /// An AI agent is working.
+    Work,
+    /// One waits for the user.
+    Ask,
+    /// One has finished.
+    Done,
+    /// A limit is nearly used up.
+    Hungry,
+    /// A limit starts anew.
+    Fed,
 }
 
 impl Act {
@@ -62,6 +72,11 @@ impl Act {
             Act::Snow => "snow",
             Act::Cold => "cold",
             Act::Sun => "sun",
+            Act::Work => "work",
+            Act::Ask => "ask",
+            Act::Done => "done",
+            Act::Hungry => "hungry",
+            Act::Fed => "fed",
         }
     }
 
@@ -87,6 +102,11 @@ impl Act {
             Act::Snow => &["Snow! Snow! Snow!", "Achoo! Excuse me."],
             Act::Cold => &["Brrr. Scarf weather.", "Chilly out there."],
             Act::Sun => &["Too bright for me.", "How do I look?"],
+            Act::Work => &["An agent is at work.", "Busy little fish."],
+            Act::Ask => &["Someone waits for you.", "Knock knock. For you."],
+            Act::Done => &["All done!", "That one is finished."],
+            Act::Hungry => &["Not much limit left.", "Only a crumb left."],
+            Act::Fed => &["Fresh limits! Dig in.", "The bowl is full again."],
             // The heat has the word
             Act::Puff => &[],
             Act::Look | Act::Flick => &[],

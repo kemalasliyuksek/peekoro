@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QRectF, QString, QStringList};
-use peekoro_core::agents::{Limit, Session, State, overview, shown_limits};
+use peekoro_core::agents::{Limit, Session, State, acts, overview, shown_limits};
 use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
 use peekoro_core::placement::top_margin;
 use peekoro_core::settings::{Closing, Setting, Settings};
@@ -732,6 +732,8 @@ impl ffi::PetView {
         let weather = rust.weather.as_ref();
         let act = weather.and_then(|weather| weather.act(now));
         rust.pet.notice(act);
+        let sessions = rust.sessions.as_deref().unwrap_or_default();
+        rust.pet.follow(acts(sessions, &rust.limits));
         rust.speech
             .set_outlook(weather.and_then(|weather| weather.news(now)));
         if let Some((weather, act)) = weather.zip(act)

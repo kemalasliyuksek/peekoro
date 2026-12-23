@@ -149,6 +149,10 @@ impl Sheet {
             | Sheet::PeekLeave
             | Sheet::PeekRain
             | Sheet::PeekSnow => (PEEK_WIDTH, STAGE_HEIGHT),
+            // What enters and leaves here is not cut off before the edge
+            Sheet::Act(Act::Work | Act::Ask | Act::Done | Act::Hungry | Act::Fed) => {
+                (STAGE_WIDTH - OUT_X, 46)
+            }
             _ => (POSE_WIDTH, 46),
         }
     }
@@ -252,6 +256,8 @@ pub struct Pet {
     settings: Settings,
     /// What goes with the weather outside.
     weather: Option<Act>,
+    /// What there is to show about AI agents.
+    agents: Vec<Act>,
     /// The same as news: the first thing it does outside. The bubble tells the rest.
     promised: Option<Act>,
     /// Announces it while peeking.
@@ -287,6 +293,7 @@ impl Default for Pet {
             asleep: false,
             settings: Settings::default(),
             weather: None,
+            agents: Vec::new(),
             promised: None,
             herald: None,
             attentive: false,
@@ -314,6 +321,11 @@ impl Pet {
     pub fn notice(&mut self, weather: Option<Act>) {
         self.weather = weather;
         self.promised = self.promised.filter(|_| self.promised == weather);
+    }
+
+    /// Keeps it up to date about AI agents: everything there is to show about them.
+    pub fn follow(&mut self, agents: Vec<Act>) {
+        self.agents = agents;
     }
 
     /// Something is coming that goes with this act.
@@ -774,8 +786,10 @@ impl Pet {
             return self.dice.pick(SLEEPY, self.last_act);
         }
         let mut options = fidgets(self.mood).to_vec();
-        if let Some(act) = self.weather.filter(|_| self.mood == Mood::Calm) {
-            options.extend([act; 2]);
+        if self.mood == Mood::Calm {
+            for &act in self.weather.iter().chain(&self.agents) {
+                options.extend([act; 2]);
+            }
         }
         self.dice.pick(&options, self.last_act)
     }
@@ -1499,6 +1513,27 @@ mod tests {
         pet.notice(None);
         run(&mut pet, 10_000);
         assert!(!rains(&mut pet));
+    }
+
+    #[test]
+    fn shows_what_agents_do_now_and_then_but_not_in_the_heat() {
+        let mut pet = out();
+        pet.configure(Settings::parse("sleep = never"));
+        let shown = |pet: &mut Pet| {
+            let mut acts = Vec::new();
+            for _ in 0..20_000 {
+                pet.tick(Duration::from_millis(50));
+                acts.extend(acting(pet).filter(|act| matches!(act, Act::Work | Act::Hungry)));
+            }
+            acts
+        };
+        assert!(shown(&mut pet).is_empty());
+        pet.follow(vec![Act::Work, Act::Hungry]);
+        let acts = shown(&mut pet);
+        assert!(acts.contains(&Act::Work) && acts.contains(&Act::Hungry));
+        pet.feel(Mood::Hot, SECOND);
+        run(&mut pet, 20_000);
+        assert!(shown(&mut pet).is_empty());
     }
 
     fn asleep() -> Pet {

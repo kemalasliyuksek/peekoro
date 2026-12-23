@@ -3,6 +3,7 @@ import math
 import subprocess
 from pathlib import Path
 from PIL import Image
+import agents
 import blocks
 import weather
 from edge_peek import E, EH, edge
@@ -26,9 +27,9 @@ def cut_out(frame, box):
 
 
 def on_ground(frame, shadows=((15, 38),)):
-    frame = cut_out(frame, (0, 0, W, H))
+    frame = cut_out(frame, (0, 0, frame.width, H))
     for y in range(GY, H):  # drop the ground, keep a soft shadow so the pet does not float
-        for x in range(W):
+        for x in range(frame.width):
             frame.putpixel((x, y), (0, 0, 0, 70) if y == GY and any(a <= x < b for a, b in shadows) else (0, 0, 0, 0))
     return frame
 
@@ -52,6 +53,11 @@ def about_the_weather(name, air=True):
     weather.Scene.air = air
     frames = weather.ACTS[name](MORPHS[0], KEY, KEY)
     return [on_ground(frame, ((15 + dx, 38 + dx),)) for frame, dx in frames]
+
+
+def about_agents(name, alone=False):
+    agents.Scene.alone = alone
+    return [on_ground(frame, ground) for frame, ground in agents.ACTS[name](MORPHS[0], KEY, KEY)]
 
 
 def walking(f, hot=False):
@@ -233,6 +239,7 @@ MOODS = {
         "dream": [standing(29, f) for f in range(36)],
         "wake": [standing(28, f) for f in range(28)],
         **{name: about_the_weather(name) for name in weather.ACTS},
+        **{name: about_agents(name) for name in agents.ACTS},
         **{f"peek_{kind}": weather.clouded(looking(), kind) for kind in ("rain", "snow")},
     },
     "hot": {
@@ -253,9 +260,10 @@ MOODS = {
 }
 
 
-# Click shapes that are not those of the picture: what falls past Peeko takes no clicks
+# Click shapes that are not those of the picture: what falls or swims past Peeko takes no clicks
 SHAPES = {
     **{("calm", name): about_the_weather(name, air=False) for name in weather.ACTS},
+    **{("calm", name): about_agents(name, alone=True) for name in agents.ACTS},
     **{("calm", f"peek_{kind}"): looking() for kind in ("rain", "snow")},
 }
 

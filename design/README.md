@@ -7,6 +7,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `blocks.py`: sitting down and playing with blocks
 - `spin.py`: turning on the spot after its tail
 - `weather.py`: umbrella, snow, scarf and sunglasses, and the cloud at the edge
+- `agents.py`: the robot fish that stands for AI agents, and the bowl that stands for their limits
 - `export_sprites.py`: writes the images and click shapes the app uses
 - `render.sh`: renders everything into `gifs/`
 
@@ -58,6 +59,12 @@ After four minutes without a click or news Peeko starts to yawn, and after five 
 Peeko knows the weather only after the user has chosen a city. Rain, snow, cold and strong sun each have an act, which comes up now and then while that weather lasts. What falls past Peeko takes no clicks (`SHAPES` in `export_sprites.py`).
 
 When rain or snow is likely within two hours, Peeko looks out from the edge once with a small cloud above it (`peek_rain`, `peek_snow`), at most every three hours and only if the setting allows it. When it comes out after that, it says what is coming and shows the act first. News about the computer still comes before the weather.
+
+## Agents
+
+A small robot fish stands for an AI agent, and a food bowl for its limit. The fish swims around Peeko while an agent works (`work`), knocks at the glass when one waits for an answer (`ask`), and lands on Peeko's head when one has finished (`done`). It pushes the bowl in from the right and out again from the left, always with its head. Peeko eats until one pellet is left when a limit is nearly used up (`hungry`), and fills the bowl when a limit starts anew (`fed`). The fish and the bowl take no clicks.
+
+Each kind of agent gets its own robot sea animal. The mascots of other companies, such as Clawd, are not ours to use, and neither are look-alikes.
 
 ## Acts
 
