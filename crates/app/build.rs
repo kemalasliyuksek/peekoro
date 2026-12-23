@@ -15,6 +15,11 @@ fn main() {
     .qt_module("Network")
     .files(["src/view.rs"])
     .include_dir("cpp")
-    .qrc_resources(["assets/peek.png", "assets/walk.png", "assets/idle.png"])
+    .qrc_resources([
+        "assets/peek.png",
+        "assets/hint.png",
+        "assets/walk.png",
+        "assets/idle.png",
+    ])
     .build();
 }

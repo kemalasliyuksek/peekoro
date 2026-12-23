@@ -29,6 +29,31 @@ def standing(pose, f):
     return frame
 
 
+TIP = [".oooo", "olllc", "olllc", "olllc", ".oooo"]
+
+
+def paws(frame, upper, lower):
+    """Paws holding on to the edge from behind it, given how many pixels of each show."""
+    q = MORPHS[0]
+    colors = {"o": q["d"], "l": q["l"], "c": q["c"]}
+    for top, width in ((37, upper), (44, lower)):
+        for y, row in enumerate(TIP):
+            for x, key in enumerate(row[:width]):
+                if key != ".":
+                    frame.putpixel((frame.width - width + x, top + y), (*colors[key], 255))
+    return frame
+
+
+def peek(f, width=0):
+    return paws(cut_out(edge(MORPHS[0], f, KEY, scene=False), (0, 0, E, EH)), width, width)
+
+
+def tapping(f):
+    """Frame 0 is the resting hint, the rest is one short tap of the paws."""
+    upper, lower = f in (1, 2, 3, 7, 8, 9), f in (5, 6, 7, 11, 12, 13)
+    return paws(Image.new("RGBA", (4, EH)), 3 + upper, 3 + lower)
+
+
 def shape(frame):
     rects = []
     for top in range(0, frame.height, BAND):
@@ -40,8 +65,13 @@ def shape(frame):
 
 
 SHEETS = {
-    # 0-10 come out of the edge, 11-28 loop while looking
-    "peek": [cut_out(edge(MORPHS[0], f, KEY, scene=False), (0, 0, E, EH)) for f in [*range(5, 16), *range(16, 34)]],
+    # 0-1 let go of the edge, 2-12 come out starting from the hint, 13-30 loop while looking
+    "peek": [
+        *(peek(5, width) for width in (1, 2)),
+        *(peek(f, width) for f, width in zip(range(5, 10), (3, 3, 4, 5, 5))),
+        *(peek(f) for f in range(10, 34)),
+    ],
+    "hint": [tapping(f) for f in range(15)],
     "walk": [standing(15, f) for f in range(12)],
     "idle": [standing(0, f) for f in range(24)],
 }
@@ -53,10 +83,12 @@ for name, frames in SHEETS.items():
     for i, frame in enumerate(frames):
         sheet.paste(frame, (i * w, 0))
     sheet.save(ASSETS / f"{name}.png", optimize=True)
+    print(name, len(frames), (w, h))
+    if name == "hint":  # never takes the pointer
+        continue
     rust.append(f"pub const {name.upper()}: [&[Rect]; {len(frames)}] = [")
     rust += ["&[" + ", ".join(map(str, shape(frame))) + "]," for frame in frames]
     rust.append("];")
-    print(name, len(frames), (w, h))
 out = CRATES / "core" / "src" / "shapes.rs"
 out.write_text("\n".join(rust) + "\n")
 subprocess.run(["rustfmt", "--edition", "2024", out], check=True)

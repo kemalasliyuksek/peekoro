@@ -15,6 +15,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - Poses must not look human: no waist, no long torso, no spread arms at the edge.
 - At the screen edge, draw only what fits inside the screen. The body always runs past the edge, and only the tail shows above the head.
 - Keep the mouth level on a tilted head: at 5 px wide, a tilt breaks its shape.
+- While hidden, only two paw tips stay on the edge. They rest almost all the time and tap once every few minutes. The peek starts from these same pixels.
 - Morphs change the palette only.
 
 ## Known weak spots

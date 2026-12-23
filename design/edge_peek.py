@@ -97,7 +97,8 @@ def edge(q,f,bg=BG,scene=True):
             p(x,y+2,q["g2"]); p(x+1,y+2,q["g2"])
         else:
             for u,v in((-2,0),(-1,1),(0,1),(1,1),(2,0)): p(x+u,y+v,q["m"])
-    for k,y in enumerate((38,45)):   # paws curl in from behind the edge, first in and last out
+    # the app draws its own paws until the body follows them, see export_sprites.py
+    for k,y in enumerate((38,45) if scene or e>.3 else ()):   # paws curl in from behind the edge, first in and last out
         w=round(5*min(ease((f-5-k)/2.5),ease((42-k-f)/2.5)))
         for j,row in enumerate(PAW):
             for i in range(w):

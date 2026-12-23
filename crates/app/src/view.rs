@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
-use peekoro_core::pet::{Pet, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
+use peekoro_core::pet::{HINT_WIDTH, Pet, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
 use peekoro_core::placement::{DEFAULT_ANCHOR, top_margin};
 
 /// Size of one sprite pixel, before rounding it to whole screen pixels.
@@ -39,6 +39,9 @@ pub mod ffi {
         #[qml_element]
         #[qproperty(bool, trigger_shown, READ, NOTIFY)]
         #[qproperty(bool, pet_shown, READ, NOTIFY)]
+        #[qproperty(bool, hint_shown, READ, NOTIFY)]
+        #[qproperty(i32, hint_frame, READ, NOTIFY)]
+        #[qproperty(i32, hint_width, READ, CONSTANT)]
         #[qproperty(bool, ticking, READ, NOTIFY)]
         #[qproperty(f64, pixel, READ, NOTIFY)]
         #[qproperty(i32, stage_width, READ, CONSTANT)]
@@ -62,6 +65,13 @@ pub mod ffi {
         #[qinvokable]
         fn click(self: Pin<&mut Self>);
 
+        #[qinvokable]
+        fn tap(self: Pin<&mut Self>);
+
+        /// Fits the sprite pixels to the screen that the window is on.
+        #[qinvokable]
+        unsafe fn measure(self: Pin<&mut Self>, window: *mut QQuickWindow);
+
         /// Advances the pet and updates the window that shows it.
         #[qinvokable]
         unsafe fn tick(self: Pin<&mut Self>, window: *mut QQuickWindow);
@@ -74,6 +84,9 @@ pub mod ffi {
 pub struct PetViewRust {
     trigger_shown: bool,
     pet_shown: bool,
+    hint_shown: bool,
+    hint_frame: i32,
+    hint_width: i32,
     ticking: bool,
     pixel: f64,
     stage_width: i32,
@@ -98,6 +111,9 @@ impl Default for PetViewRust {
         Self {
             trigger_shown: true,
             pet_shown: false,
+            hint_shown: true,
+            hint_frame: 0,
+            hint_width: HINT_WIDTH,
             ticking: false,
             pixel: SPRITE_SCALE,
             stage_width: STAGE_WIDTH,
@@ -133,6 +149,27 @@ impl ffi::PetView {
         self.publish();
     }
 
+    fn tap(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().pet.tap();
+        self.publish();
+    }
+
+    /// # Safety
+    /// `window` must be null or a live window.
+    unsafe fn measure(mut self: Pin<&mut Self>, window: *mut ffi::QQuickWindow) {
+        // SAFETY: guaranteed by the caller.
+        let Some(window) = (unsafe { window.as_ref() }) else {
+            return;
+        };
+        let ratio = ffi::device_pixel_ratio(window);
+        // Whole screen pixels keep the art sharp at fractional scales.
+        let pixel = (SPRITE_SCALE * ratio).round().max(1.0) / ratio;
+        if self.pixel != pixel {
+            self.as_mut().rust_mut().pixel = pixel;
+            self.pixel_changed();
+        }
+    }
+
     /// # Safety
     /// `window` must be null or a live window.
     unsafe fn tick(mut self: Pin<&mut Self>, window: *mut ffi::QQuickWindow) {
@@ -146,13 +183,7 @@ impl ffi::PetView {
         if let Some(window) = unsafe { window.as_mut() } {
             // SAFETY: Qt objects are only used in place, never moved.
             let window = unsafe { Pin::new_unchecked(window) };
-            let ratio = ffi::device_pixel_ratio(&window);
-            // Whole screen pixels keep the art sharp at fractional scales.
-            let pixel = (SPRITE_SCALE * ratio).round().max(1.0) / ratio;
-            if self.pixel != pixel {
-                self.as_mut().rust_mut().pixel = pixel;
-                self.as_mut().pixel_changed();
-            }
+            let pixel = self.pixel;
             let rects: Vec<i32> = self
                 .pet
                 .shape()
@@ -212,6 +243,8 @@ impl ffi::PetView {
             self.pet.is_trigger_shown()
         );
         update!(pet_shown, pet_shown_changed, self.pet.is_visible());
+        update!(hint_shown, hint_shown_changed, self.pet.is_hint_shown());
+        update!(hint_frame, hint_frame_changed, self.pet.hint_frame() as i32);
         update!(ticking, ticking_changed, ticking);
     }
 }

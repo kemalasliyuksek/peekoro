@@ -15,6 +15,42 @@ QtObject {
         onTriggered: root.pet.tick(root.stage)
     }
 
+    readonly property Timer tapping: Timer {
+        interval: 120000
+        repeat: true
+        running: root.pet.hintShown
+        onTriggered: {
+            interval = 90000 + Math.random() * 180000;
+            root.pet.tap();
+        }
+    }
+
+    // The paw tips that show where the pet lives. Clicks go through them.
+    readonly property EdgeWindow hint: EdgeWindow {
+        flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput
+        width: Math.ceil(root.pet.hintWidth * root.pet.pixel)
+        height: root.stageHeight
+        topMargin: root.topMargin
+        visible: root.pet.hintShown
+        // The exact scale is known only once the window is on a screen, and it can change later
+        onFrameSwapped: root.pet.measure(root.hint)
+
+        Item {
+            anchors.right: parent.right
+            width: root.pet.hintWidth * root.pet.pixel
+            height: parent.height
+            clip: true
+
+            Image {
+                source: "../assets/hint.png"
+                smooth: false
+                x: -root.pet.hintFrame * parent.width
+                width: implicitWidth * root.pet.pixel
+                height: implicitHeight * root.pet.pixel
+            }
+        }
+    }
+
     readonly property EdgeWindow trigger: EdgeWindow {
         width: 1
         height: root.stageHeight
