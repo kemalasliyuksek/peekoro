@@ -167,15 +167,13 @@ def with_arms(frames):
 
 
 def chasing_tail():
-    """Turns after its own tail: a few steps each way, faster and faster, then a puzzled look."""
-    frames, step, right = turning(), 0, True
-    for steps in (5, 4, 3, 3, 2, 2, 2, 2):
-        for _ in range(steps):
-            frame = walking(step % 12)
-            frames.append(frame if right else flipped(frame))
-            step += 2
-        right = not right
-    return frames + arriving() + [standing(22, f) for f in range(10, 24)]
+    """A few unhurried steps after its tail one way, then the other, then a puzzled look."""
+    steps = [walking(f) for f in range(12)]
+    around = turning()[::-1] + [flipped(f) for f in turning()]
+    return (
+        turning() + steps[:10] + around + [flipped(f) for f in steps[:10]]
+        + arriving() + [standing(22, f) for f in range(10, 24)]
+    )  # fmt: skip
 
 
 # Everything else in a mood is an act: it plays once while Peeko stands outside.
