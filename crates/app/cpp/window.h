@@ -1,0 +1,26 @@
+#pragma once
+#include <QtGui/QRegion>
+#include <QtQuick/QQuickWindow>
+
+#include "rust/cxx.h"
+
+namespace peekoro {
+
+inline double devicePixelRatio(const QQuickWindow &window)
+{
+    return window.devicePixelRatio();
+}
+
+// Takes the pointer only inside the rectangles, given as x, y, width, height in sprite pixels.
+inline void setInputShape(QQuickWindow &window, rust::Slice<const std::int32_t> rects, double pixel)
+{
+    QRegion region;
+    for (std::size_t i = 0; i + 3 < rects.size(); i += 4) {
+        const QRectF rect(rects[i] * pixel, rects[i + 1] * pixel, rects[i + 2] * pixel, rects[i + 3] * pixel);
+        region += rect.toAlignedRect();
+    }
+    // Qt reads an empty mask as "no mask", which would take every click
+    window.setMask(region.isEmpty() ? QRegion(-10, -10, 1, 1) : region);
+}
+
+} // namespace peekoro

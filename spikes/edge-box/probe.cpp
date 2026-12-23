@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QProcess>
 #include <QRasterWindow>
 #include <QScreen>
 #include <QTimer>
@@ -59,6 +60,21 @@ int main(int argc, char **argv)
         say("----", QString("screen %1x%2 dpr %3 input=%4").arg(screen.width()).arg(screen.height()).arg(app.primaryScreen()->devicePixelRatio()).arg(input.isActive()));
     });
     move(50, middle, height); click(50); key(50);
+    if (app.arguments().size() > 1) {
+        // Custom run: wait:ms  move:right,y (distance from the right edge)  click  key  full  max  say:text  shot:file
+        for (const QString &step : app.arguments().mid(1)) {
+            const QString verb = step.section(':', 0, 0), rest = step.section(':', 1);
+            if (verb == "wait") then(rest.toInt(), [] {});
+            else if (verb == "move") move(5, screen.width() - 0.5 - rest.section(',', 0, 0).toDouble(), rest.section(',', 1).toDouble());
+            else if (verb == "click") click(5);
+            else if (verb == "key") key(5);
+            else if (verb == "full") then(5, [&] { under.showFullScreen(); });
+            else if (verb == "max") then(5, [&] { under.showMaximized(); });
+            else if (verb == "say") then(5, [rest] { say("----", rest); });
+            else if (verb == "shot") then(5, [rest] { QProcess::startDetached("spectacle", {"-b", "-n", "-f", "-o", rest}); });
+        }
+        steps.emplace_back(1500, [&] { app.quit(); });
+    } else {
     title("1 passing by: no show");            move(10, edge, height); move(60, middle, height);
     title("2 click edge after 30ms: UNDER");   move(10, edge, height); click(30); move(20, middle, height);
     title("3 click edge after 100ms: UNDER");  move(10, edge, height); click(100); move(20, middle, height);
@@ -76,6 +92,7 @@ int main(int argc, char **argv)
     then(200, [&] { under.showFullScreen(); });
     move(600, edge, height); then(500, [&] { input.pointer_motion_absolute(wl_fixed_from_double(edge - 40), wl_fixed_from_double(height)); }); click(100);
     then(1200, [&] { app.quit(); });
+    }
 
     std::function<void()> next = [&] {
         if (steps.empty())

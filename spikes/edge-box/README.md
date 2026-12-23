@@ -15,10 +15,14 @@ returns 150 ms later. A second enter means the pointer is resting there.
 | `strip`: always there | Works, but swallows clicks on the last pixel, such as on scrollbars |
 | `yield`: empties its input region | KWin keeps the old pointer focus until the pointer moves, so clicks are still swallowed |
 | `unmap`: hides itself | Passes every check, at scales 1, 1.25 and 1.5 |
-| `kde`: `kde_screen_edge_manager_v1` | KWin crashed in the test session, and the protocol says regular clients must not use it |
+| `kde`: `kde_screen_edge_manager_v1` | Never fired for the fake pointer, and the protocol says regular clients must not use it |
 
 Checked: passing by, clicking and dragging on the edge, resting, clicking on and beside the shape,
 keyboard focus, entering fullscreen while shown, and resting on the edge during fullscreen.
 
 - The top layer stays below a fullscreen window without extra code.
+- KWin looks up what is under a resting pointer when a window appears, not when its input region
+  changes. Set the region before showing the window.
+- The hidden session needs `KWIN_COMPOSE=O2`. With `Q` (no effects) KWin itself crashes on
+  screenshots and on the `kde` protocol.
 - Not covered: a real mouse, several monitors, and other compositors.

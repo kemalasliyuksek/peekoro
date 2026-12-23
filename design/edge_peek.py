@@ -9,8 +9,8 @@ OUT=[0]*9+[.18,.45,.75,.98,1.1,1.04]+[1]*21+[1.04,.8,.45,.12]+[0]*6
 PAW=[".llll","lllll","llllc",".cccc"]
 CUR=["k.....","kk....","kwk...","kwwk..","kwwwk.","kwwwwk","kwwkkk","kk.kwk","....kk"]
 def ease(t): t=max(0,min(1,t)); return t*t*(3-2*t)
-def edge(q,f):
-    im=Image.new("RGB",(EW,EH),BG)
+def edge(q,f,bg=BG,scene=True):
+    im=Image.new("RGB",(EW,EH),bg)
     def p(x,y,c,lim=E):
         x,y=int(round(x)),int(round(y))
         if 0<=x<lim and 0<=y<EH: im.putpixel((x,y),c)
@@ -107,6 +107,7 @@ def edge(q,f):
             for j in(1,2): p(E-w-1,y+j,dk)
             for i in range(1,w): p(E-w+i,y-1,dk); p(E-w+i,y+4,dk)
             p(E-w,y,dk); p(E-w,y+3,dk)
+    if not scene: return im   # sprite only: no bezel, no cursor
     for y in range(EH):
         for x in range(E,EW): im.putpixel((x,y),(92,94,102) if x==E else (58,59,66) if x<E+6 else (18,18,20))
     t=ease(f/6) if f<30 else 1-ease((f-35)/6)
