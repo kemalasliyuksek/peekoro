@@ -693,6 +693,8 @@ Item {
                 model: bubble.pet.settingNames
                 Option {
                     visible: options.page === (index < options.split ? 0 : index < options.rain ? 1 : index < options.agents ? -1 : 3)
+                        // What to tell matters only while it watches
+                        && (index <= options.agents || bubble.pet.agentsShown)
                 }
             }
             Item {
@@ -702,7 +704,8 @@ Item {
                 height: 17
             }
             Label {
-                visible: options.page === 3
+                // The switches for the news take its place
+                visible: options.page === 3 && !bubble.pet.agentsShown
                 width: parent.width
                 height: 3 * 17 + 2 * options.spacing
                 topPadding: 3

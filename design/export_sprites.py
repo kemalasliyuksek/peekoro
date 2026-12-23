@@ -104,9 +104,12 @@ def peeking(hot=False):
     ]
 
 
-def looking():
-    """Two rounds of the calm loop."""
-    return [peek(16 + f % 18) for f in range(36)]
+def looking(mouth=None, watches=False):
+    """Two rounds of the calm loop. It turns to what is new while it blinks, and back again."""
+    return [
+        peek(16 + f % 18, gaze=(-1, -1) if watches and 4 <= f < 32 else (0, 0), mouth=mouth if 4 <= f < 32 else None)
+        for f in range(36)
+    ]
 
 
 def peek_enter():
@@ -208,7 +211,7 @@ def chasing_tail():
 SHEET_NAMES = (
     "hint", "peek", "walk", "idle", "sleep", "turn", "arrive",
     "enter", "leave", "peek_enter", "peek_leave", "hint_enter", "hint_leave",
-    "peek_rain", "peek_snow",
+    "peek_rain", "peek_snow", "peek_ask", "peek_done", "peek_hungry", "peek_fed",
 )  # fmt: skip
 
 # A mood is a full set of sheets, so that Peeko looks the same way wherever it is. "enter" and
@@ -241,6 +244,7 @@ MOODS = {
         **{name: about_the_weather(name) for name in weather.ACTS},
         **{name: about_agents(name) for name in agents.ACTS},
         **{f"peek_{kind}": weather.clouded(looking(), kind) for kind in ("rain", "snow")},
+        **{f"peek_{kind}": agents.heralded(looking(agents.HERALDS[kind], True), kind) for kind in agents.HERALDS},
     },
     "hot": {
         "hint": [sweating(f) for f in range(27)],
@@ -264,7 +268,7 @@ MOODS = {
 SHAPES = {
     **{("calm", name): about_the_weather(name, air=False) for name in weather.ACTS},
     **{("calm", name): about_agents(name, alone=True) for name in agents.ACTS},
-    **{("calm", f"peek_{kind}"): looking() for kind in ("rain", "snow")},
+    **{("calm", f"peek_{kind}"): looking() for kind in ("rain", "snow", *agents.HERALDS)},
 }
 
 

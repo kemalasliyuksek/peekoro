@@ -365,4 +365,66 @@ def fed(q, bg, gr):
     return frames
 
 
+class Sky:
+    """The free space around Peeko while it looks out from the edge."""
+
+    def __init__(self, frame):
+        self.im, self.shift, self.ground = frame.copy(), 0, []
+        self.free = [[frame.getpixel((x, y))[3] == 0 for x in range(frame.width)] for y in range(frame.height)]
+
+    def dot(self, x, y, c, behind=False):
+        x, y = round(x), round(y) + self.shift
+        if 0 <= x < self.im.width and 0 <= y < self.im.height and self.free[y][x]:
+            self.im.putpixel((x, y), (*c, 255))
+
+    box = weather.Scene.box
+
+
+# With the mouth Peeko makes about it
+HERALDS = {"ask": "o", "done": None, "hungry": "sad", "fed": None}
+AMBER = (196, 112, 20)
+
+
+def heralded(frames, kind):
+    """The fish swims in above Peeko while it looks out, shows what is new, and leaves again."""
+    out = []
+    for f, frame in enumerate(frames):
+        s = Sky(frame)
+        here = min(ease(f / 8), ease((35 - f) / 8))
+        view = "left" if f < 8 else "right" if f > 27 else None
+        lit = (f // 3) % 2
+        if kind in ("hungry", "fed"):  # carries the bowl through the water
+            y = 14 + round(math.sin(f / 4) * 0.8)
+            x = between(58, 18, ease(f / 8)) if f < 25 else between(18, 74, (f - 25) / 10)
+            s.shift = y + 4 - GY
+            bowl(s, x, 1 if kind == "hungry" else 9)
+            s.shift = 0
+            light = DONE if kind == "fed" else ASKING if lit else (170, 104, 52)
+            # It always pushes with its head, so it swims around to the other side first
+            over = ease((f - 15) / 7)
+            rise = round(5 * math.sin(math.pi * over))
+            fish(s, f, x + between(12, -12, over), y - rise, "left" if f < 21 else "right", light)
+        elif kind == "ask":
+            x, y = between(60, 25, here), 14
+            knock = {11: -2, 12: 1, 15: -2, 16: 1}.get(f, 0)
+            fish(s, f, x, y + knock, view or ("hit" if knock == 1 else "close"), ASKING if lit or knock == 1 else (170, 104, 52))
+            if 13 <= f < 28:
+                for dx, c in ((1, AMBER), (0, ASKING)):  # the shadow keeps it readable on a light desktop
+                    for j, row in enumerate(QUESTION):
+                        for i, k in enumerate(row):
+                            if k == "a":
+                                s.dot(x - 13 + i + dx, y - 3 + j, c)
+        else:
+            x, hop = between(60, 25, here), (0, 2, 3, 2, 0, 0)[(f - 9) % 6] if 9 <= f < 27 else 0
+            fish(s, f, x, 15 - hop, view or "joy", DONE)
+            age = (f - 9) % 6
+            if 9 <= f < 27:
+                for i in range(6):
+                    a = math.pi * (1.1 + 0.16 * i)
+                    size = 2 if age < 3 else 1
+                    s.box(x + (6 + age) * math.cos(a), 11 - hop + (3 + age) * math.sin(a), size, size, (DONE, ASKING)[i % 2])
+        out.append(s.im)
+    return out
+
+
 ACTS = {"work": work, "ask": ask, "done": done, "hungry": hungry, "fed": fed}

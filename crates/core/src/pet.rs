@@ -116,6 +116,10 @@ pub enum Sheet {
     /// Plays once while peeking, to announce what is coming.
     PeekRain,
     PeekSnow,
+    PeekAsk,
+    PeekDone,
+    PeekHungry,
+    PeekFed,
     Act(Act),
 }
 
@@ -137,6 +141,10 @@ impl Sheet {
             Sheet::HintLeave => "hint_leave",
             Sheet::PeekRain => "peek_rain",
             Sheet::PeekSnow => "peek_snow",
+            Sheet::PeekAsk => "peek_ask",
+            Sheet::PeekDone => "peek_done",
+            Sheet::PeekHungry => "peek_hungry",
+            Sheet::PeekFed => "peek_fed",
             Sheet::Act(act) => act.name(),
         }
     }
@@ -148,7 +156,11 @@ impl Sheet {
             | Sheet::PeekEnter
             | Sheet::PeekLeave
             | Sheet::PeekRain
-            | Sheet::PeekSnow => (PEEK_WIDTH, STAGE_HEIGHT),
+            | Sheet::PeekSnow
+            | Sheet::PeekAsk
+            | Sheet::PeekDone
+            | Sheet::PeekHungry
+            | Sheet::PeekFed => (PEEK_WIDTH, STAGE_HEIGHT),
             // What enters and leaves here is not cut off before the edge
             Sheet::Act(Act::Work | Act::Ask | Act::Done | Act::Hungry | Act::Fed) => {
                 (STAGE_WIDTH - OUT_X, 46)
@@ -258,6 +270,9 @@ pub struct Pet {
     weather: Option<Act>,
     /// What there is to show about AI agents.
     agents: Vec<Act>,
+    /// What it does about the latest news, with the number of the story, and the last one it did.
+    news: Option<(u64, Act)>,
+    shown_news: u64,
     /// The same as news: the first thing it does outside. The bubble tells the rest.
     promised: Option<Act>,
     /// Announces it while peeking.
@@ -294,6 +309,8 @@ impl Default for Pet {
             settings: Settings::default(),
             weather: None,
             agents: Vec::new(),
+            news: None,
+            shown_news: 0,
             promised: None,
             herald: None,
             attentive: false,
@@ -326,6 +343,26 @@ impl Pet {
     /// Keeps it up to date about AI agents: everything there is to show about them.
     pub fn follow(&mut self, agents: Vec<Act>) {
         self.agents = agents;
+    }
+
+    /// The first thing it does outside. Every story is numbered from 1 and acted out once.
+    pub fn set_news(&mut self, news: Option<(u64, Act)>) {
+        self.news = news.filter(|&(id, _)| id != self.shown_news);
+    }
+
+    /// There is news that goes with this act: comes out if it is hiding, wakes up if it sleeps.
+    pub fn call(&mut self, act: Act) {
+        self.rouse();
+        if self.presence.show() {
+            self.trigger.disarm();
+            self.herald = match act {
+                Act::Ask => Some(Sheet::PeekAsk),
+                Act::Done => Some(Sheet::PeekDone),
+                Act::Hungry => Some(Sheet::PeekHungry),
+                Act::Fed => Some(Sheet::PeekFed),
+                _ => None,
+            };
+        }
     }
 
     /// Something is coming that goes with this act.
@@ -458,7 +495,12 @@ impl Pet {
         let playing = Playing::new(self.shown, Sheet::Act(act));
         self.playing = Some(playing);
         self.last_act = Some(act);
-        let quiet = self.promised.take_if(|promised| *promised == act).is_some();
+        let news = self.news.take_if(|(_, about)| *about == act);
+        if let Some((id, _)) = news {
+            self.shown_news = id;
+        }
+        let promised = self.promised.take_if(|promised| *promised == act);
+        let quiet = news.is_some() || promised.is_some();
         let lines = if quiet { &[] } else { act.lines() };
         self.aside = self
             .dice
@@ -588,7 +630,10 @@ impl Pet {
         } else {
             self.wanted
         };
-        let herald = self.herald.filter(|_| place == Place::Peeking);
+        // Not every mood has the drawings
+        let herald = self
+            .herald
+            .filter(|&sheet| place == Place::Peeking && !frames(self.shown, sheet).is_empty());
         if !(leaving || changing || idea.is_some() || herald.is_some()) {
             self.resting = self.resting.saturating_add(elapsed);
             return false;
@@ -762,8 +807,9 @@ impl Pet {
         if self.asleep {
             return due.then_some(Act::Dream);
         }
-        if self.mood == Mood::Calm && self.promised.is_some() {
-            return self.promised;
+        let news = self.news.map(|(_, act)| act).or(self.promised);
+        if self.mood == Mood::Calm && news.is_some() {
+            return news;
         }
         let bedtime = self.settings.sleep.after();
         let bedtime = bedtime.filter(|_| self.mood == Mood::Calm);
@@ -1513,6 +1559,56 @@ mod tests {
         pet.notice(None);
         run(&mut pet, 10_000);
         assert!(!rains(&mut pet));
+    }
+
+    #[test]
+    fn comes_out_with_news_and_acts_it_out_once() {
+        let mut pet = Pet::default();
+        pet.set_news(Some((1, Act::Ask)));
+        pet.call(Act::Ask);
+        assert!(pet.is_visible() && !pet.is_trigger_shown());
+        soon(&mut pet, Sheet::PeekAsk);
+        run(&mut pet, 12_000);
+        assert!(!pet.is_visible() && !pet.needs_ticks(), "and leaves again");
+
+        let mut pet = out();
+        pet.configure(Settings::parse("sleep = never"));
+        for (id, act) in [(1, Act::Done), (2, Act::Done), (3, Act::Fed)] {
+            pet.set_news(Some((id, act)));
+            pet.call(act);
+            run(&mut pet, 2500);
+            soon(&mut pet, Sheet::Act(act));
+            assert_eq!(pet.aside(), None, "leaves the word to the news");
+            for _ in 0..1000 {
+                pet.set_news(Some((id, act)));
+                pet.tick(FRAME);
+            }
+            assert_ne!(acting(&pet), Some(act));
+        }
+    }
+
+    #[test]
+    fn news_wakes_it_up() {
+        let mut pet = asleep();
+        pet.set_news(Some((1, Act::Ask)));
+        pet.call(Act::Ask);
+        soon(&mut pet, Sheet::Act(Act::Wake));
+        run(&mut pet, 2500);
+        soon(&mut pet, Sheet::Act(Act::Ask));
+    }
+
+    #[test]
+    fn comes_out_with_news_even_when_hot() {
+        let mut pet = Pet::default();
+        pet.configure(Settings::parse("shows_heat = false"));
+        pet.feel(Mood::Hot, SECOND);
+        run(&mut pet, 4000);
+        assert!(!pet.is_visible());
+        pet.set_news(Some((1, Act::Ask)));
+        pet.call(Act::Ask);
+        run(&mut pet, 3000);
+        assert!(pet.is_visible());
+        assert_eq!(pet.sprite().sheet, Sheet::Peek);
     }
 
     #[test]

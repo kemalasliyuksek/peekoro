@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QRectF, QString, QStringList};
 use peekoro_core::agents::{Limit, Session, State, acts, overview, shown_limits};
+use peekoro_core::news::Reporter;
 use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
 use peekoro_core::placement::top_margin;
 use peekoro_core::settings::{Closing, Setting, Settings};
@@ -267,6 +268,7 @@ pub struct PetViewRust {
     sessions: Option<Vec<Session>>,
     limits: Vec<Limit>,
     claude_missing: bool,
+    reporter: Reporter,
     /// The last change could not be written down.
     not_saved: bool,
 
@@ -394,6 +396,7 @@ impl Default for PetViewRust {
             sessions: None,
             limits: Vec::new(),
             claude_missing: false,
+            reporter: Reporter::default(),
             not_saved: false,
             pet,
             speech: Speech::default(),
@@ -553,8 +556,14 @@ impl ffi::PetView {
         let mut rust = self.as_mut().rust_mut();
         rust.claude_missing = false;
         match report {
-            agents::Report::Sessions(sessions) => rust.sessions = Some(sessions),
-            agents::Report::Limits(limits) => rust.limits = limits,
+            agents::Report::Sessions(sessions) => {
+                rust.reporter.meet(&sessions, now());
+                rust.sessions = Some(sessions);
+            }
+            agents::Report::Limits(limits) => {
+                rust.reporter.measure(&limits, now());
+                rust.limits = limits;
+            }
             agents::Report::Missing => rust.claude_missing = true,
         }
         self.publish();
@@ -578,6 +587,7 @@ impl ffi::PetView {
         if turned {
             rust.sessions = None;
             rust.limits.clear();
+            rust.reporter = Reporter::default();
             rust.claude_missing = false;
             if let Some(agents) = &rust.agents {
                 agents.watch(watching);
@@ -734,12 +744,21 @@ impl ffi::PetView {
         rust.pet.notice(act);
         let sessions = rust.sessions.as_deref().unwrap_or_default();
         rust.pet.follow(acts(sessions, &rust.limits));
+        let out = rust.pet.is_out();
+        let heard = out && !rust.settings_open && rust.speech.tells_news();
+        rust.reporter.update(&settings, out, heard, now);
+        let story = rust.reporter.current(now);
+        rust.speech.set_news(story.map(|story| story.line()));
+        rust.pet.set_news(story.map(|story| story.act()));
         rust.speech
             .set_outlook(weather.and_then(|weather| weather.news(now)));
         if let Some((weather, act)) = weather.zip(act)
             && rust.herald.is_due(weather, now)
         {
             rust.pet.announce(act);
+        }
+        if let Some(act) = rust.reporter.call() {
+            rust.pet.call(act);
         }
         if !was_visible && rust.pet.is_visible() {
             // It came out by itself. The trigger leaves once the window is in place.

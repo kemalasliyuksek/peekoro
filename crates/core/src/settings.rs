@@ -110,10 +110,13 @@ pub enum Setting {
     GpuLimit,
     ShowsRain,
     WatchesClaude,
+    TellsWaiting,
+    TellsLimits,
+    TellsDone,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 9] = [
+    pub const ALL: [Setting; 12] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -123,6 +126,9 @@ impl Setting {
         Setting::GpuLimit,
         Setting::ShowsRain,
         Setting::WatchesClaude,
+        Setting::TellsWaiting,
+        Setting::TellsLimits,
+        Setting::TellsDone,
     ];
 
     fn key(self) -> &'static str {
@@ -136,6 +142,9 @@ impl Setting {
             Setting::GpuLimit => "gpu_limit",
             Setting::ShowsRain => "shows_rain",
             Setting::WatchesClaude => "watches_claude",
+            Setting::TellsWaiting => "tells_waiting",
+            Setting::TellsLimits => "tells_limits",
+            Setting::TellsDone => "tells_done",
         }
     }
 
@@ -150,6 +159,9 @@ impl Setting {
             Setting::GpuLimit => "GPU is hot at",
             Setting::ShowsRain => "Come out for rain",
             Setting::WatchesClaude => "Watch Claude Code",
+            Setting::TellsWaiting => "Tell who waits",
+            Setting::TellsLimits => "Tell about limits",
+            Setting::TellsDone => "Tell who is done",
         }
     }
 }
@@ -168,6 +180,12 @@ pub struct Settings {
     pub shows_rain: bool,
     /// Whether it asks Claude Code about its sessions and limits.
     pub watches_claude: bool,
+    /// What it comes out for by itself while it watches: an agent that waits for the user,
+    pub tells_waiting: bool,
+    /// a limit that runs low or starts anew,
+    pub tells_limits: bool,
+    /// and the end of a long job.
+    pub tells_done: bool,
 }
 
 impl Default for Settings {
@@ -184,6 +202,9 @@ impl Default for Settings {
             gpu_limit: 87,
             shows_rain: true,
             watches_claude: false,
+            tells_waiting: true,
+            tells_limits: true,
+            tells_done: true,
         }
     }
 }
@@ -218,6 +239,9 @@ impl Settings {
             Setting::GpuLimit => format!("{}°C", self.gpu_limit),
             Setting::ShowsRain => SWITCH[find(SWITCH, self.shows_rain)].2.into(),
             Setting::WatchesClaude => SWITCH[find(SWITCH, self.watches_claude)].2.into(),
+            Setting::TellsWaiting => SWITCH[find(SWITCH, self.tells_waiting)].2.into(),
+            Setting::TellsLimits => SWITCH[find(SWITCH, self.tells_limits)].2.into(),
+            Setting::TellsDone => SWITCH[find(SWITCH, self.tells_done)].2.into(),
         }
     }
 
@@ -233,6 +257,9 @@ impl Settings {
             Setting::GpuLimit => self.gpu_limit = LIMIT.step(self.gpu_limit, up),
             Setting::ShowsRain => self.shows_rain = turn(SWITCH, self.shows_rain, up),
             Setting::WatchesClaude => self.watches_claude = turn(SWITCH, self.watches_claude, up),
+            Setting::TellsWaiting => self.tells_waiting = turn(SWITCH, self.tells_waiting, up),
+            Setting::TellsLimits => self.tells_limits = turn(SWITCH, self.tells_limits, up),
+            Setting::TellsDone => self.tells_done = turn(SWITCH, self.tells_done, up),
         }
     }
 
@@ -266,6 +293,9 @@ impl Settings {
             Setting::GpuLimit => put(&mut self.gpu_limit, LIMIT.read(value)),
             Setting::ShowsRain => put(&mut self.shows_rain, read(SWITCH, value)),
             Setting::WatchesClaude => put(&mut self.watches_claude, read(SWITCH, value)),
+            Setting::TellsWaiting => put(&mut self.tells_waiting, read(SWITCH, value)),
+            Setting::TellsLimits => put(&mut self.tells_limits, read(SWITCH, value)),
+            Setting::TellsDone => put(&mut self.tells_done, read(SWITCH, value)),
         }
     }
 
@@ -283,6 +313,9 @@ impl Settings {
                     Setting::GpuLimit => self.gpu_limit.to_string(),
                     Setting::ShowsRain => self.shows_rain.to_string(),
                     Setting::WatchesClaude => self.watches_claude.to_string(),
+                    Setting::TellsWaiting => self.tells_waiting.to_string(),
+                    Setting::TellsLimits => self.tells_limits.to_string(),
+                    Setting::TellsDone => self.tells_done.to_string(),
                 };
                 format!("{} = {value}\n", setting.key())
             })

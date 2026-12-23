@@ -45,6 +45,14 @@ impl Subject {
         }
     }
 
+    /// Something is wrong, not just busy.
+    fn is_warning(self) -> bool {
+        matches!(
+            self,
+            Subject::LowBattery | Subject::HotCpu | Subject::HotGpu | Subject::FullRam
+        )
+    }
+
     fn is_heat(self) -> bool {
         matches!(self, Subject::HotCpu | Subject::HotGpu)
     }
@@ -99,6 +107,8 @@ pub struct Speech {
     turn: usize,
     /// What the weather is up to, worth a word when the computer is fine.
     outlook: Option<&'static str>,
+    /// What is new about AI agents.
+    news: Option<String>,
 }
 
 impl Speech {
@@ -118,13 +128,29 @@ impl Speech {
         self.outlook = outlook;
     }
 
-    /// `aside` is what goes with something Peeko is doing. News about the computer comes first.
-    pub fn line(&self, aside: Option<&'static str>) -> &'static str {
-        match (self.current, aside) {
-            (None, _) => LOOKING,
-            (Some(_), Some(aside)) if !self.has_news() => aside,
-            (Some((Subject::Calm, line)), _) => self.outlook.unwrap_or(line),
-            (Some((_, line)), _) => line,
+    pub fn set_news(&mut self, news: Option<&str>) {
+        if self.news.as_deref() != news {
+            self.news = news.map(str::to_owned);
+        }
+    }
+
+    /// Whether there is room for news besides the computer's own troubles.
+    pub fn tells_news(&self) -> bool {
+        self.current.is_some_and(|(s, _)| !s.is_warning())
+    }
+
+    /// `aside` is what goes with something Peeko is doing. What is wrong with the computer comes
+    /// first, then news about agents, then how busy the computer is, then the weather.
+    pub fn line(&self, aside: Option<&'static str>) -> &str {
+        let Some((subject, line)) = self.current else {
+            return LOOKING;
+        };
+        let news = self.news.as_deref().filter(|_| self.tells_news());
+        match (aside, news) {
+            (Some(aside), _) if !self.has_news() => aside,
+            (_, Some(news)) => news,
+            _ if subject == Subject::Calm => self.outlook.unwrap_or(line),
+            _ => line,
         }
     }
 
@@ -241,7 +267,7 @@ mod tests {
         let mut speech = Speech::default();
         assert_eq!(speech.line(None), LOOKING);
         speech.update(&Vitals::default(), COOL);
-        let calm = speech.line(None);
+        let calm = speech.line(None).to_owned();
         for _ in 0..5 {
             speech.update(&busy(), COOL);
             speech.update(&busy(), COOL);
@@ -280,10 +306,28 @@ mod tests {
     }
 
     #[test]
+    fn news_comes_after_warnings_and_before_everything_else() {
+        let mut speech = Speech::default();
+        speech.set_outlook(Some("Rain."));
+        speech.set_news(Some("Done."));
+        assert_eq!(speech.line(None), LOOKING);
+        speech.update(&Vitals::default(), COOL);
+        assert_eq!(speech.line(None), "Done.");
+        assert_eq!(speech.line(Some("Wheee!")), "Wheee!");
+        speech.begin();
+        speech.update(&busy(), COOL);
+        assert_eq!(speech.line(None), "Done.", "agents keep a computer busy");
+        speech.begin();
+        speech.update(&busy(), CPU);
+        assert!(!speech.tells_news());
+        assert!(Subject::HotCpu.lines().contains(&speech.line(None)));
+    }
+
+    #[test]
     fn says_something_else_on_the_next_visit() {
         let mut speech = Speech::default();
         speech.update(&Vitals::default(), COOL);
-        let first = speech.line(None);
+        let first = speech.line(None).to_owned();
         speech.begin();
         assert_eq!(speech.line(None), LOOKING);
         speech.update(&Vitals::default(), COOL);

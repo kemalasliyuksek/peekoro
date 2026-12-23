@@ -2,6 +2,7 @@
 
 pub mod acts;
 pub mod agents;
+pub mod news;
 pub mod pet;
 pub mod placement;
 pub mod presence;

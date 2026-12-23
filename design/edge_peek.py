@@ -9,7 +9,7 @@ OUT=[0]*9+[.18,.45,.75,.98,1.1,1.04]+[1]*21+[1.04,.8,.45,.12]+[0]*6
 PAW=[".llll","lllll","llllc",".cccc"]
 CUR=["k.....","kk....","kwk...","kwwk..","kwwwk.","kwwwwk","kwwkkk","kk.kwk","....kk"]
 def ease(t): t=max(0,min(1,t)); return t*t*(3-2*t)
-def edge(q,f,bg=BG,scene=True,e=None,hot=False,heat=None,shake=0,shut=False):
+def edge(q,f,bg=BG,scene=True,e=None,hot=False,heat=None,shake=0,shut=False,gaze=(0,0),mouth=None):
     # e: how far out it is, 0 to 1; hot: the face; heat: the colour, 0 to 1; shake: head to the side, eyes shut
     im=Image.new("RGB",(EW,EH),bg)
     def p(x,y,c,lim=E):
@@ -86,7 +86,7 @@ def edge(q,f,bg=BG,scene=True,e=None,hot=False,heat=None,shake=0,shut=False):
             col=[y for y in range(EH) if im.getpixel((x,y))!=was.getpixel((x,y))]
             if col and col[0]>0 and was.getpixel((x,col[0]-1)) in(tc,q["g2"],q["g"]) and x>cx-6: p(x,col[0]-1,sh)
         for u in(-6.5,6.5):   # eyes stay upright blocks, only their places tilt
-            x,y=rot(cx,cy,th,u,-.5); x,y=round(x),round(y)
+            x,y=rot(cx,cy,th,u,-.5); x,y=round(x)+gaze[0],round(y)+gaze[1]
             if shut:   # squeezed
                 s=1 if u<0 else -1
                 p(x-s,y-1,q["eye"]); p(x,y,q["eye"]); p(x+s,y,q["eye"]); p(x-s,y+1,q["eye"])
@@ -110,6 +110,8 @@ def edge(q,f,bg=BG,scene=True,e=None,hot=False,heat=None,shake=0,shut=False):
                 if k<6 and e>=1:
                     for i in range(2 if k<4 else 1):
                         for j in range(2): p(cx-8+a_+i+(k//2)%2,cy-8-k*1.6+j,(196,196,204))
+        elif mouth:   # about the news
+            for u,v in {"sad":((-2,1),(-1,0),(0,0),(1,0),(2,1)),"o":((0,0),(1,0),(0,1),(1,1))}[mouth]: p(x+u,y+v,q["m"])
         elif 16<=f<34:   # happy open mouth once it has seen us
             for a_,b_,w_ in((-2,0,5),(-2,1,5),(-1,2,3)):
                 for i in range(w_): p(x+a_+i,y+b_,q["m"])
