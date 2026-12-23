@@ -81,7 +81,9 @@ Item {
     component Label: Text {
         color: bubble.ink
         font.pixelSize: 13
-        font.features: ({ "tnum": 1 })
+        font.features: ({
+                "tnum": 1
+            })
     }
 
     component Reading: Row {
@@ -92,6 +94,8 @@ Item {
         property int temperature: -1
         property bool alarming: false
         property string instead: ""
+        /// Stands where the temperature would.
+        property string note: temperature >= 0 ? temperature + "°C" : ""
 
         visible: value >= 0 || instead !== ""
         spacing: 8
@@ -100,6 +104,7 @@ Item {
         Label {
             width: 50
             text: reading.name
+            elide: Text.ElideRight
             color: bubble.soft
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
@@ -129,7 +134,7 @@ Item {
         Label {
             width: 38
             horizontalAlignment: Text.AlignRight
-            text: reading.temperature >= 0 ? reading.temperature + "°C" : ""
+            text: reading.note
             color: reading.alarming ? bubble.alarm : bubble.soft
             font.weight: reading.alarming ? Font.DemiBold : Font.Normal
             anchors.verticalCenter: parent.verticalCenter
@@ -247,7 +252,8 @@ Item {
         picture: up ? ["#..", ".#.", "..#", ".#.", "#.."] : ["..#", ".#.", "#..", ".#.", "..#"]
         pictureX: 3
         pictureY: 1
-        onPushed: if (!repeating.used) option.step(up)
+        onPushed: if (!repeating.used)
+            option.step(up)
         onPressed: repeating.used = false
 
         Timer {
@@ -344,6 +350,40 @@ Item {
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
+    }
+
+    component Agent: Row {
+        id: agent
+
+        required property int index
+        readonly property bool waiting: bubble.pet.agentStates[index] === "waiting"
+
+        height: 17
+
+        Label {
+            width: 162
+            text: bubble.pet.agentFolders[agent.index] ?? ""
+            elide: Text.ElideRight
+            font.weight: Font.DemiBold
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Label {
+            width: 92
+            horizontalAlignment: Text.AlignRight
+            text: agent.waiting ? "waits for you" : "working"
+            color: agent.waiting ? bubble.alarm : bubble.soft
+            font.weight: agent.waiting ? Font.DemiBold : Font.Normal
+            anchors.verticalCenter: parent.verticalCenter
+        }
+    }
+
+    /// The time today or tomorrow, the day if it is further away.
+    function moment(seconds) {
+        if (seconds === "")
+            return "";
+        const at = new Date(seconds * 1000);
+        const soon = at - Date.now() < 20 * 3600 * 1000;
+        return at.toLocaleString(Qt.locale("en_GB"), soon ? "HH:mm" : "ddd");
     }
 
     component PlaceField: Row {
@@ -534,37 +574,97 @@ Item {
             font.weight: Font.Bold
             bottomPadding: 3
         }
-        Column {
-            visible: !bubble.settingsShown
-            spacing: parent.spacing
+        Item {
+            id: pages
 
-            Reading {
-                name: "CPU"
-                value: bubble.pet.cpu
-                temperature: bubble.pet.cpuTemp
-                alarming: bubble.pet.cpuHot
+            property bool agents: false
+            readonly property bool turned: agents && bubble.pet.agentsShown
+
+            visible: !bubble.settingsShown
+            width: parent.width
+            // Both are equally tall, so the tabs stay under the pointer
+            height: bubble.pet.agentsShown ? Math.max(computer.height, others.height) : computer.height
+
+            Page {
+                id: computer
+
+                current: !pages.turned
+
+                Reading {
+                    name: "CPU"
+                    value: bubble.pet.cpu
+                    temperature: bubble.pet.cpuTemp
+                    alarming: bubble.pet.cpuHot
+                }
+                Reading {
+                    name: "iGPU"
+                    value: bubble.pet.integrated
+                    temperature: bubble.pet.integratedTemp
+                }
+                Reading {
+                    name: bubble.pet.gpuLabel
+                    value: bubble.pet.gpu
+                    temperature: bubble.pet.gpuTemp
+                    alarming: bubble.pet.gpuHot
+                    instead: bubble.pet.gpuAsleep ? "asleep" : ""
+                }
+                Reading {
+                    name: "RAM"
+                    value: bubble.pet.ram
+                }
+                Reading {
+                    name: "Battery"
+                    value: bubble.pet.battery
+                }
+                Outside {}
             }
-            Reading {
-                name: "iGPU"
-                value: bubble.pet.integrated
-                temperature: bubble.pet.integratedTemp
+            Page {
+                id: others
+
+                current: pages.turned
+
+                Repeater {
+                    model: bubble.pet.agentFolders.length
+                    Agent {}
+                }
+                Label {
+                    visible: text !== ""
+                    height: 17
+                    verticalAlignment: Text.AlignVCenter
+                    text: bubble.pet.agentsNote
+                    color: bubble.soft
+                }
+                Repeater {
+                    model: bubble.pet.limitNames.length
+                    Reading {
+                        required property int index
+
+                        name: bubble.pet.limitNames[index] ?? ""
+                        value: Number(bubble.pet.limitValues[index] ?? -1)
+                        alarming: value >= 90
+                        note: bubble.moment(bubble.pet.limitResets[index] ?? "")
+                    }
+                }
             }
-            Reading {
-                name: bubble.pet.gpuLabel
-                value: bubble.pet.gpu
-                temperature: bubble.pet.gpuTemp
-                alarming: bubble.pet.gpuHot
-                instead: bubble.pet.gpuAsleep ? "asleep" : ""
+        }
+        Row {
+            visible: !bubble.settingsShown && bubble.pet.agentsShown
+            topPadding: 3
+            spacing: 16
+
+            Tab {
+                text: "Computer"
+                current: !pages.turned
+                onPushed: pages.agents = false
             }
-            Reading {
-                name: "RAM"
-                value: bubble.pet.ram
+            Tab {
+                text: "Agents"
+                current: pages.turned
+                onPushed: {
+                    pages.agents = true;
+                    bubble.pet.lookAtAgents();
+                }
             }
-            Reading {
-                name: "Battery"
-                value: bubble.pet.battery
-            }
-            Outside {}
         }
         Column {
             id: options
@@ -573,6 +673,8 @@ Item {
             readonly property int split: 4
             /// The one that stands on the page about the weather.
             readonly property int rain: 7
+            /// The first one on the page about AI agents.
+            readonly property int agents: 8
             property int page: 0
             property bool sure: false
 
@@ -590,7 +692,7 @@ Item {
             Repeater {
                 model: bubble.pet.settingNames
                 Option {
-                    visible: options.page === (index < options.split ? 0 : 1) && index !== options.rain
+                    visible: options.page === (index < options.split ? 0 : index < options.rain ? 1 : index < options.agents ? -1 : 3)
                 }
             }
             Item {
@@ -598,6 +700,16 @@ Item {
                 visible: options.page === 1
                 width: 1
                 height: 17
+            }
+            Label {
+                visible: options.page === 3
+                width: parent.width
+                height: 3 * 17 + 2 * options.spacing
+                topPadding: 3
+                wrapMode: Text.WordWrap
+                text: "Shows its open sessions and how much of your plan is used. I ask Claude Code itself, on this computer."
+                color: bubble.soft
+                font.pixelSize: 11
             }
             PlaceField {
                 visible: options.page === 2
@@ -673,7 +785,7 @@ Item {
             }
             Row {
                 topPadding: 3
-                spacing: 16
+                spacing: 13
                 Tab {
                     text: "Habits"
                     current: options.page === 0
@@ -690,6 +802,11 @@ Item {
                     onPushed: options.page = 2
                 }
                 Tab {
+                    text: "Agents"
+                    current: options.page === 3
+                    onPushed: options.page = 3
+                }
+                Tab {
                     text: options.sure ? "Sure?" : "Reset"
                     onPushed: {
                         if (options.sure)
@@ -697,6 +814,22 @@ Item {
                         options.sure = !options.sure;
                     }
                 }
+            }
+        }
+    }
+
+    component Page: Column {
+        id: page
+
+        required property bool current
+
+        spacing: content.spacing
+        enabled: current
+        opacity: current ? 1 : 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 120
             }
         }
     }
@@ -724,21 +857,7 @@ Item {
         name: "Settings"
         // Teeth need finer pixels than the rest, still whole ones on the screen
         cell: Math.round(bubble.p * Screen.devicePixelRatio / 2) / Screen.devicePixelRatio
-        picture: [
-            ".....###.....",
-            ".##..###..##.",
-            ".###########.",
-            "..###...###..",
-            "..##.....##..",
-            "###.......###",
-            "###.......###",
-            "###.......###",
-            "..##.....##..",
-            "..###...###..",
-            ".###########.",
-            ".##..###..##.",
-            ".....###....."
-        ]
+        picture: [".....###.....", ".##..###..##.", ".###########.", "..###...###..", "..##.....##..", "###.......###", "###.......###", "###.......###", "..##.....##..", "..###...###..", ".###########.", ".##..###..##.", ".....###....."]
         pictureX: 1
         // Level with the middle of the close button
         pictureY: Math.round(6.5 * (bubble.p - cell) * Screen.devicePixelRatio) / Screen.devicePixelRatio / bubble.p

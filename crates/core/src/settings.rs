@@ -109,10 +109,11 @@ pub enum Setting {
     CpuLimit,
     GpuLimit,
     ShowsRain,
+    WatchesClaude,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 8] = [
+    pub const ALL: [Setting; 9] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -121,6 +122,7 @@ impl Setting {
         Setting::CpuLimit,
         Setting::GpuLimit,
         Setting::ShowsRain,
+        Setting::WatchesClaude,
     ];
 
     fn key(self) -> &'static str {
@@ -133,6 +135,7 @@ impl Setting {
             Setting::CpuLimit => "cpu_limit",
             Setting::GpuLimit => "gpu_limit",
             Setting::ShowsRain => "shows_rain",
+            Setting::WatchesClaude => "watches_claude",
         }
     }
 
@@ -146,6 +149,7 @@ impl Setting {
             Setting::CpuLimit => "CPU is hot at",
             Setting::GpuLimit => "GPU is hot at",
             Setting::ShowsRain => "Come out for rain",
+            Setting::WatchesClaude => "Watch Claude Code",
         }
     }
 }
@@ -162,6 +166,8 @@ pub struct Settings {
     gpu_limit: u8,
     /// Whether it comes out by itself before rain or snow.
     pub shows_rain: bool,
+    /// Whether it asks Claude Code about its sessions and limits.
+    pub watches_claude: bool,
 }
 
 impl Default for Settings {
@@ -177,6 +183,7 @@ impl Default for Settings {
             cpu_limit: 93,
             gpu_limit: 87,
             shows_rain: true,
+            watches_claude: false,
         }
     }
 }
@@ -210,6 +217,7 @@ impl Settings {
             Setting::CpuLimit => format!("{}°C", self.cpu_limit),
             Setting::GpuLimit => format!("{}°C", self.gpu_limit),
             Setting::ShowsRain => SWITCH[find(SWITCH, self.shows_rain)].2.into(),
+            Setting::WatchesClaude => SWITCH[find(SWITCH, self.watches_claude)].2.into(),
         }
     }
 
@@ -224,6 +232,7 @@ impl Settings {
             Setting::CpuLimit => self.cpu_limit = LIMIT.step(self.cpu_limit, up),
             Setting::GpuLimit => self.gpu_limit = LIMIT.step(self.gpu_limit, up),
             Setting::ShowsRain => self.shows_rain = turn(SWITCH, self.shows_rain, up),
+            Setting::WatchesClaude => self.watches_claude = turn(SWITCH, self.watches_claude, up),
         }
     }
 
@@ -256,6 +265,7 @@ impl Settings {
             Setting::CpuLimit => put(&mut self.cpu_limit, LIMIT.read(value)),
             Setting::GpuLimit => put(&mut self.gpu_limit, LIMIT.read(value)),
             Setting::ShowsRain => put(&mut self.shows_rain, read(SWITCH, value)),
+            Setting::WatchesClaude => put(&mut self.watches_claude, read(SWITCH, value)),
         }
     }
 
@@ -272,6 +282,7 @@ impl Settings {
                     Setting::CpuLimit => self.cpu_limit.to_string(),
                     Setting::GpuLimit => self.gpu_limit.to_string(),
                     Setting::ShowsRain => self.shows_rain.to_string(),
+                    Setting::WatchesClaude => self.watches_claude.to_string(),
                 };
                 format!("{} = {value}\n", setting.key())
             })

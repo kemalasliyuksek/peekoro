@@ -579,9 +579,19 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "peekoro-agents",
  "peekoro-core",
  "peekoro-system",
  "peekoro-weather",
+]
+
+[[package]]
+name = "peekoro-agents"
+version = "0.1.0"
+dependencies = [
+ "peekoro-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

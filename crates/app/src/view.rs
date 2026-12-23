@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QRectF, QString, QStringList};
+use peekoro_core::agents::{Limit, Session, State, overview, shown_limits};
 use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
 use peekoro_core::placement::top_margin;
 use peekoro_core::settings::{Closing, Setting, Settings};
@@ -15,6 +16,7 @@ use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
 use peekoro_core::weather::{Herald, Place, Sky, Weather};
 use peekoro_weather::Found;
 
+use crate::agents::{self, Agents};
 use crate::forecasts::{Forecasts, Report};
 use crate::readings::{Reading, Readings};
 use crate::storage;
@@ -119,6 +121,18 @@ pub mod ffi {
         #[qproperty(QStringList, places, READ, NOTIFY)]
         /// What there is to say about the search, if anything.
         #[qproperty(QString, search_note, READ, NOTIFY)]
+        /// Whether there is a page about AI agents.
+        #[qproperty(bool, agents_shown, READ, NOTIFY)]
+        /// The busy ones: the folder of each, and whether it is waiting for the user.
+        #[qproperty(QStringList, agent_folders, READ, NOTIFY)]
+        #[qproperty(QStringList, agent_states, READ, NOTIFY)]
+        /// What there is to say about the others.
+        #[qproperty(QString, agents_note, READ, NOTIFY)]
+        #[qproperty(QStringList, limit_names, READ, NOTIFY)]
+        /// Percent of each.
+        #[qproperty(QStringList, limit_values, READ, NOTIFY)]
+        /// Seconds since 1970, or empty.
+        #[qproperty(QStringList, limit_resets, READ, NOTIFY)]
         /// Height on the screen edge, 0 = top, 1 = bottom.
         #[qproperty(f64, anchor, READ, NOTIFY)]
         #[qproperty(bool, closes_outside, READ, NOTIFY)]
@@ -159,6 +173,10 @@ pub mod ffi {
 
         #[qinvokable]
         fn forget_place(self: Pin<&mut Self>);
+
+        /// The page about AI agents has been opened.
+        #[qinvokable]
+        fn look_at_agents(&self);
 
         #[qinvokable]
         fn tap(self: Pin<&mut Self>);
@@ -224,6 +242,13 @@ pub struct PetViewRust {
     place_name: QString,
     places: QStringList,
     search_note: QString,
+    agents_shown: bool,
+    agent_folders: QStringList,
+    agent_states: QStringList,
+    agents_note: QString,
+    limit_names: QStringList,
+    limit_values: QStringList,
+    limit_resets: QStringList,
     anchor: f64,
     closes_outside: bool,
     bubble: QRectF,
@@ -237,6 +262,11 @@ pub struct PetViewRust {
     /// What was searched for last. Answers to anything else come too late.
     wanted: String,
     found: Vec<Found>,
+    agents: Option<Agents>,
+    /// Nothing until they have been asked for.
+    sessions: Option<Vec<Session>>,
+    limits: Vec<Limit>,
+    claude_missing: bool,
     /// The last change could not be written down.
     not_saved: bool,
 
@@ -256,6 +286,11 @@ pub struct PetViewRust {
 fn shown(settings: &Settings) -> QStringList {
     let values = Setting::ALL.map(|setting| QString::from(&settings.shown(setting)));
     values.iter().collect()
+}
+
+fn list(texts: impl Iterator<Item = String>) -> QStringList {
+    let texts: Vec<QString> = texts.map(|text| QString::from(&text)).collect();
+    texts.iter().collect()
 }
 
 fn name_of(place: Option<&Place>) -> QString {
@@ -337,6 +372,13 @@ impl Default for PetViewRust {
             place_name: name_of(place.as_ref()),
             places: QStringList::default(),
             search_note: QString::default(),
+            agents_shown: settings.watches_claude,
+            agent_folders: QStringList::default(),
+            agent_states: QStringList::default(),
+            agents_note: QString::default(),
+            limit_names: QStringList::default(),
+            limit_values: QStringList::default(),
+            limit_resets: QStringList::default(),
             anchor: settings.anchor(),
             closes_outside: settings.closing == Closing::Outside,
             bubble: QRectF::default(),
@@ -348,6 +390,10 @@ impl Default for PetViewRust {
             forecasts: None,
             wanted: String::new(),
             found: Vec::new(),
+            agents: None,
+            sessions: None,
+            limits: Vec::new(),
+            claude_missing: false,
             not_saved: false,
             pet,
             speech: Speech::default(),
@@ -499,13 +545,44 @@ impl ffi::PetView {
         }
     }
 
+    fn meet(mut self: Pin<&mut Self>, report: agents::Report) {
+        if !self.settings.watches_claude {
+            // Came too late
+            return;
+        }
+        let mut rust = self.as_mut().rust_mut();
+        rust.claude_missing = false;
+        match report {
+            agents::Report::Sessions(sessions) => rust.sessions = Some(sessions),
+            agents::Report::Limits(limits) => rust.limits = limits,
+            agents::Report::Missing => rust.claude_missing = true,
+        }
+        self.publish();
+    }
+
+    fn look_at_agents(&self) {
+        if let Some(agents) = &self.agents {
+            agents.look();
+        }
+    }
+
     fn apply(mut self: Pin<&mut Self>, settings: Settings) {
         if self.settings == settings {
             return;
         }
+        let watching = settings.watches_claude;
+        let turned = self.settings.watches_claude != watching;
         let mut rust = self.as_mut().rust_mut();
         rust.settings = settings;
         rust.pet.configure(settings);
+        if turned {
+            rust.sessions = None;
+            rust.limits.clear();
+            rust.claude_missing = false;
+            if let Some(agents) = &rust.agents {
+                agents.watch(watching);
+            }
+        }
         self.as_mut().write_down();
         self.publish();
     }
@@ -612,6 +689,13 @@ impl ffi::PetView {
             });
             self.as_mut().rust_mut().forecasts = Some(forecasts);
         }
+        if self.agents.is_none() {
+            let thread = self.qt_thread();
+            let agents = Agents::start(self.settings.watches_claude, move |report| {
+                let _ = thread.queue(move |view| view.meet(report));
+            });
+            self.as_mut().rust_mut().agents = Some(agents);
+        }
         let out = self.pet.is_out();
         if out && !self.talking {
             let mut rust = self.as_mut().rust_mut();
@@ -705,6 +789,35 @@ impl ffi::PetView {
             closes_outside_changed,
             settings.closing == Closing::Outside
         );
+
+        let shown = settings.watches_claude;
+        update!(agents_shown, agents_shown_changed, shown);
+        let sessions = self.sessions.as_deref().unwrap_or_default();
+        let (busy, rest) = overview(sessions, &self.limits);
+        let folders = list(busy.iter().map(|session| session.folder.clone()));
+        let states = busy.iter().map(|session| match session.state {
+            State::Waiting => "waiting",
+            State::Working | State::Idle => "working",
+        });
+        let states = list(states.map(str::to_owned));
+        let note = if self.claude_missing {
+            QString::from("I can't find Claude Code.")
+        } else if self.sessions.is_none() {
+            QString::from("Asking around...")
+        } else {
+            QString::from(&rest)
+        };
+        let limits = shown_limits(&self.limits);
+        let names = list(limits.iter().map(|limit| limit.name.clone()));
+        let values = list(limits.iter().map(|limit| limit.percent.to_string()));
+        let resets = limits.iter().map(|limit| limit.resets);
+        let resets = list(resets.map(|reset| reset.map_or_else(String::new, |r| r.to_string())));
+        update!(agent_states, agent_states_changed, states);
+        update!(agent_folders, agent_folders_changed, folders);
+        update!(agents_note, agents_note_changed, note);
+        update!(limit_values, limit_values_changed, values);
+        update!(limit_resets, limit_resets_changed, resets);
+        update!(limit_names, limit_names_changed, names);
 
         update!(place_name, place_name_changed, name_of(self.place.as_ref()));
         let weather = self.weather.as_ref().filter(|w| w.is_fresh(now()));
