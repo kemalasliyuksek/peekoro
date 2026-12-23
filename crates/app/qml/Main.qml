@@ -124,7 +124,7 @@ QtObject {
 
             Repeater {
                 // All sheets stay loaded, so switching never shows an empty frame
-                model: ["hint", "peek", "walk", "idle", "hot", "cool"]
+                model: ["hint", "peek", "walk", "idle", "hot", "warm", "cool"]
 
                 Image {
                     required property string modelData

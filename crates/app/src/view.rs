@@ -364,6 +364,7 @@ impl ffi::PetView {
             Sheet::Walk => "walk",
             Sheet::Idle => "idle",
             Sheet::Hot => "hot",
+            Sheet::Warm => "warm",
             Sheet::Cool => "cool",
         };
         let ticking = self.pet.needs_ticks();

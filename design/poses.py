@@ -27,7 +27,10 @@ WAVE=[
 ]
 WOOD,WOOD_D=(178,122,78),(126,82,54)
 THINK="none"   # "paw": plain mitten on the chin, "none": head tilt and gills only
-ST=["idle","waving","thinking","typing","coffee break","peeking","sleeping","done!","error","GPU hot","limit low","wardrobe","needs approval","music","petted","walking","desk work","cooling off"]
+ST=["idle","waving","thinking","typing","coffee break","peeking","sleeping","done!","error","GPU hot","limit low","wardrobe","needs approval","music","petted","walking","desk work","cooling off","heating up"]
+# Heating up plays once, from idle to hot: notice it, turn red, let off steam like a kettle, wilt
+WARM=[0,.08,.16,.28,.4,.52,.64,.78,.9,1,1,1,1,1,1,1,1,1]
+WILT=[.1,.15,.2,.15,.1,.05,.1,.2,.5,.6,.45,.2,0,-.15,-.3,-.4,-.4,-.35]
 # Cooling off plays once, from hot back to idle: shake the sweat off, breathe out, smile
 SHAKE=[0,0,1,-2,2,-2,2,-2,2,-2,1,-1]+[0]*12
 HEAT=[1,1,.95,.88,.8,.7,.6,.5,.4,.3,.2,.1]+[0]*12
@@ -143,6 +146,9 @@ def cell(q,st,f,bg=BG,gr=GR):
     if st==17:
         lean=SHAKE[f]; hb=1 if f<3 or 13<=f<=17 else 0; look=(0,0); blink=12<=f<=18; perk=-.35 if f<3 else -.1 if f<12 else -.5+.1*(f-12) if f<19 else .12
         mouth="wavy" if f<12 else "breath" if f<18 else "smile"
+    if st==18:
+        look=(0,-1) if f<5 else (0,0); perk=WILT[f]; jump=(0,1,2,1)[f-7] if 7<=f<=10 else 0; hb=1 if f==6 or f in(12,13,15) else 0
+        mouth="smile" if f<2 else "flat" if f<7 else "breath" if f<11 else "wavy"; blink=f==5
     top=GY-21-jump; hy=top+hb; by=top+12; hx=x0-lean; cx=hx+11; bx=x0
     # tail: tapering, with a fin edge
     wag=math.sin(ph*(4 if st in(1,7) else 1))
@@ -181,7 +187,7 @@ def cell(q,st,f,bg=BG,gr=GR):
                 if k!=".": p(x+i,y+j,q["c" if left and k=="c" else k])
     sL=(bx+4,by+1); sR=(bx+16,by+1); hL=(bx+2,by+4); hR=(bx+17,by+4)
     if st==15: hL=(hL[0]+(1 if (f//3)%2 else -1),hL[1]); hR=(hR[0]+(1 if (f//3)%2 else -1),hR[1])
-    if st in(0,1,2,6,8,9,11,12,13,14,15,17): sL,sR,hL,hR=[(x,y+hb) for x,y in(sL,sR,hL,hR)]   # arms breathe with the head
+    if st in(0,1,2,6,8,9,11,12,13,14,15,17,18): sL,sR,hL,hR=[(x,y+hb) for x,y in(sL,sR,hL,hR)]   # arms breathe with the head
     if st==1: hR=(bx+(25 if (f//3)%2 else 22),by-(0 if (f//3)%2 else 2))
     if st==4: hR=(cx+2,hy+9) if 8<=f<=16 else (cx+6,by+3)
     if st==7: hL=(bx-2,by-1); hR=(bx+21,by-1)
@@ -199,7 +205,7 @@ def cell(q,st,f,bg=BG,gr=GR):
                 c=q[k]
                 if k=="c" and x>=19: c=tuple((a+b)//2 for a,b in zip(q["c"],q["d"]))
                 if k=="c" and q["spot"] and any(0<=x-a<2 and 0<=y-b<1+(a%2) for a,b in sp): c=q["spot"]
-                if st in(9,17) and m is HEAD and y<6: t=(.8-.13*y)*(.85+.15*math.sin(ph*2) if st==9 else .85*HEAT[f]); c=tuple(int(a*(1-t)+b*t) for a,b in zip(c,(232,70,66)))
+                if st in(9,17,18) and m is HEAD and y<6: t=(.8-.13*y)*(.85+.15*math.sin(ph*2) if st==9 else .85*(HEAT if st==17 else WARM)[f]); c=tuple(int(a*(1-t)+b*t) for a,b in zip(c,(232,70,66)))
                 p(X+x,Y+y,c)
     blit(BODY,bx,by,SPB); blit(HEAD,hx,hy,SPH)
     if st not in(3,7,10): arm(sL,hL)
@@ -208,7 +214,7 @@ def cell(q,st,f,bg=BG,gr=GR):
     ey=hy+4
     for e in(cx-8,cx+5):
         if st in(7,14): p(e-1+0,ey+2,q["eye"]);p(e,ey+1,q["eye"]);p(e+1,ey+0,q["eye"]);p(e+2,ey+1,q["eye"]);p(e+3,ey+2,q["eye"])
-        elif st==17 and 3<=f<=11:   # squeezed shut while shaking
+        elif (st==17 and 3<=f<=11) or (st==18 and 6<=f<=10):   # squeezed shut
             s=1 if e<cx else -1; o=e if e<cx else e+2
             p(o,ey,q["eye"]); p(o+s,ey+1,q["eye"]); p(o+2*s,ey+1,q["eye"]); p(o,ey+2,q["eye"])
         elif blink: r(e,ey+2,3,1,q["eye"])
@@ -217,7 +223,7 @@ def cell(q,st,f,bg=BG,gr=GR):
             if st==8:
                 r(e,ey+1,3,1,q["c"]); p(e,ey+2,WH)
                 for a in range(4): p(e-(1 if e<cx else 0)+a,ey-1+((3-a)//2 if e<cx else a//2),q["eye"])
-            if st==9 or (st==17 and f<3): r(e,ey,3,1,q["c"]); r(e-1,ey+1,5,1,q["eye"])
+            if st==9 or (st==17 and f<3) or (st==18 and f>10): r(e,ey,3,1,q["c"]); r(e-1,ey+1,5,1,q["eye"])
     r(cx-10,hy+8,2,1,q["cheek"]); r(cx+8,hy+8,2,1,q["cheek"])
     my=hy+7; mc=q["m"]
     if mouth=="smile": r(cx-2,my+1,4,1,mc); p(cx-3,my,mc); p(cx+2,my,mc)
@@ -301,6 +307,15 @@ def cell(q,st,f,bg=BG,gr=GR):
         for a,d in((hx+3,0),(hx+18,6)):
             u=(f+d)%12
             if u<8: r(a,hy+2+u//2,1,2,(130,206,250))
+    if st==18:
+        for dx,sd,d in((-5,-1,0),(0,0,0),(5,1,0),(-3,-.6,2),(3,.6,2)):   # one burst of steam, fanning out
+            u=f-8-d
+            if 0<=u<6:
+                z=(2,4,4,3,2,1)[u]; X,Y,c=round(cx+dx+sd*u*1.4-z/2),round(GY-24-u*2.6-(2 if sd==0 else 0)),(214,214,222) if u<3 else (170,170,180)
+                if z>2: r(X+1,Y,z-2,z,c); r(X,Y+1,z,z-2,c)   # round puff
+                else: r(X,Y,z,z,c)
+        for a,d in((hx+3,12),(hx+18,14)):
+            if f>=d: r(a,hy+2+(f-d)//2,1,2,(130,206,250))
     if st==17:
         for a in((hx+3),(hx+18)):
             if f<3: r(a,hy+2+f,1,2,(130,206,250))

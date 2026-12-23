@@ -83,6 +83,7 @@ SHEETS = {
     "walk": [standing(15, f) for f in range(12)],
     "idle": [standing(0, f) for f in range(24)],
     "hot": [standing(9, f) for f in range(24)],
+    "warm": [standing(18, f) for f in range(18)],  # plays once
     "cool": [standing(17, f) for f in range(24)],  # plays once
 }
 ASSETS.mkdir(parents=True, exist_ok=True)
