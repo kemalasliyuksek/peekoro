@@ -1,4 +1,5 @@
 mod agents;
+mod exchange;
 mod forecasts;
 mod readings;
 mod storage;

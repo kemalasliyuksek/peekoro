@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use crate::placement::DEFAULT_ANCHOR;
+use crate::rates::{CURRENCIES, EUR, GOLD, Money, USD};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Closing {
@@ -124,6 +125,31 @@ fn turn<T: Copy + PartialEq>(choices: &Choices<T>, value: T, up: bool) -> T {
     choices[(find(choices, value) + step) % choices.len()].0
 }
 
+const NO_MONEY: &str = "none";
+
+fn turn_money(value: Option<Money>, gold: bool, up: bool) -> Option<Money> {
+    let mut all = vec![None];
+    all.extend(CURRENCIES.map(Some));
+    all.extend(gold.then_some(Some(GOLD)));
+    let place = all.iter().position(|m| *m == value).unwrap_or(0);
+    all[(place + if up { 1 } else { all.len() - 1 }) % all.len()]
+}
+
+fn read_money(text: &str) -> Option<Option<Money>> {
+    if text == NO_MONEY {
+        return Some(None);
+    }
+    Money::from_code(text).map(Some)
+}
+
+fn written_money(value: Option<Money>) -> String {
+    format!("\"{}\"", value.map_or(NO_MONEY, Money::code))
+}
+
+fn shown_money(value: Option<Money>) -> &'static str {
+    value.map_or("nothing", Money::name)
+}
+
 /// Everything that can be changed, in the order it is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Setting {
@@ -139,10 +165,14 @@ pub enum Setting {
     TellsWaiting,
     TellsLimits,
     TellsDone,
+    RatesIn,
+    FirstRate,
+    SecondRate,
+    ThirdRate,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 12] = [
+    pub const ALL: [Setting; 16] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -155,6 +185,10 @@ impl Setting {
         Setting::TellsWaiting,
         Setting::TellsLimits,
         Setting::TellsDone,
+        Setting::RatesIn,
+        Setting::FirstRate,
+        Setting::SecondRate,
+        Setting::ThirdRate,
     ];
 
     fn key(self) -> &'static str {
@@ -171,6 +205,10 @@ impl Setting {
             Setting::TellsWaiting => "tells_waiting",
             Setting::TellsLimits => "tells_limits",
             Setting::TellsDone => "tells_done",
+            Setting::RatesIn => "rates_in",
+            Setting::FirstRate => "first_rate",
+            Setting::SecondRate => "second_rate",
+            Setting::ThirdRate => "third_rate",
         }
     }
 
@@ -188,6 +226,10 @@ impl Setting {
             Setting::TellsWaiting => "Tell who waits",
             Setting::TellsLimits => "Tell about limits",
             Setting::TellsDone => "Tell who is done",
+            Setting::RatesIn => "Show rates in",
+            Setting::FirstRate => "First",
+            Setting::SecondRate => "Second",
+            Setting::ThirdRate => "Third",
         }
     }
 }
@@ -212,6 +254,10 @@ pub struct Settings {
     pub tells_limits: bool,
     /// and the end of a job.
     pub tells_done: Done,
+    /// The user's own money. Without it there are no exchange rates.
+    pub rates_in: Option<Money>,
+    /// What they show the price of.
+    pub rates: [Option<Money>; 3],
 }
 
 impl Default for Settings {
@@ -231,6 +277,8 @@ impl Default for Settings {
             tells_waiting: true,
             tells_limits: true,
             tells_done: Done::Short,
+            rates_in: None,
+            rates: [Some(USD), Some(EUR), Some(GOLD)],
         }
     }
 }
@@ -268,6 +316,10 @@ impl Settings {
             Setting::TellsWaiting => SWITCH[find(SWITCH, self.tells_waiting)].2.into(),
             Setting::TellsLimits => SWITCH[find(SWITCH, self.tells_limits)].2.into(),
             Setting::TellsDone => DONE[find(DONE, self.tells_done)].2.into(),
+            Setting::RatesIn => self.rates_in.map_or("no currency", Money::code).into(),
+            Setting::FirstRate => shown_money(self.rates[0]).into(),
+            Setting::SecondRate => shown_money(self.rates[1]).into(),
+            Setting::ThirdRate => shown_money(self.rates[2]).into(),
         }
     }
 
@@ -286,6 +338,10 @@ impl Settings {
             Setting::TellsWaiting => self.tells_waiting = turn(SWITCH, self.tells_waiting, up),
             Setting::TellsLimits => self.tells_limits = turn(SWITCH, self.tells_limits, up),
             Setting::TellsDone => self.tells_done = turn(DONE, self.tells_done, up),
+            Setting::RatesIn => self.rates_in = turn_money(self.rates_in, false, up),
+            Setting::FirstRate => self.rates[0] = turn_money(self.rates[0], true, up),
+            Setting::SecondRate => self.rates[1] = turn_money(self.rates[1], true, up),
+            Setting::ThirdRate => self.rates[2] = turn_money(self.rates[2], true, up),
         }
     }
 
@@ -322,6 +378,13 @@ impl Settings {
             Setting::TellsWaiting => put(&mut self.tells_waiting, read(SWITCH, value)),
             Setting::TellsLimits => put(&mut self.tells_limits, read(SWITCH, value)),
             Setting::TellsDone => put(&mut self.tells_done, read(DONE, value)),
+            Setting::RatesIn => put(
+                &mut self.rates_in,
+                read_money(value).filter(|money| *money != Some(GOLD)),
+            ),
+            Setting::FirstRate => put(&mut self.rates[0], read_money(value)),
+            Setting::SecondRate => put(&mut self.rates[1], read_money(value)),
+            Setting::ThirdRate => put(&mut self.rates[2], read_money(value)),
         }
     }
 
@@ -342,6 +405,10 @@ impl Settings {
                     Setting::TellsWaiting => self.tells_waiting.to_string(),
                     Setting::TellsLimits => self.tells_limits.to_string(),
                     Setting::TellsDone => format!("\"{}\"", DONE[find(DONE, self.tells_done)].1),
+                    Setting::RatesIn => written_money(self.rates_in),
+                    Setting::FirstRate => written_money(self.rates[0]),
+                    Setting::SecondRate => written_money(self.rates[1]),
+                    Setting::ThirdRate => written_money(self.rates[2]),
                 };
                 format!("{} = {value}\n", setting.key())
             })
@@ -377,6 +444,20 @@ mod tests {
         }
         assert_eq!(Settings::parse(text), expected);
         assert_eq!(Settings::parse(""), Settings::default());
+    }
+
+    #[test]
+    fn the_own_money_is_never_gold() {
+        let mut settings = Settings::default();
+        for _ in 0..CURRENCIES.len() + 1 {
+            settings.step(Setting::RatesIn, false);
+            assert_ne!(settings.rates_in, Some(GOLD));
+        }
+        assert_eq!(settings, Settings::default(), "once around");
+        settings.step(Setting::FirstRate, false);
+        assert_eq!(Settings::parse("rates_in = \"XAU\"").rates_in, None);
+        assert_eq!(Settings::parse("first_rate = \"none\"").rates[0], None);
+        assert_eq!(Settings::parse("first_rate = \"XXX\"").rates[0], Some(USD));
     }
 
     #[test]

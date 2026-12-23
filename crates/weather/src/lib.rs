@@ -3,39 +3,16 @@
 //! Its free service is for non-commercial use, and it asks for a visible link next to its data:
 //! <https://open-meteo.com/en/terms>. The places come from GeoNames.
 
-use std::fmt;
-use std::time::Duration;
-
 use peekoro_core::weather::{Hour, Place, Sky, Weather};
+pub use peekoro_web::Error;
+use peekoro_web::get;
 use serde::Deserialize;
 
 const FORECAST: &str = "https://api.open-meteo.com/v1/forecast";
 const SEARCH: &str = "https://geocoding-api.open-meteo.com/v1/search";
-const TIMEOUT: Duration = Duration::from_secs(15);
-/// The answers have a few kilobytes.
-const LONGEST: u64 = 256 * 1024;
 /// Some of them look the same, so more are asked for than shown.
 const ASKED: &str = "10";
 const SHOWN: usize = 3;
-
-#[derive(Debug)]
-pub enum Error {
-    /// No connection, or the service refused.
-    Unreachable(Box<ureq::Error>),
-    /// The answer makes no sense.
-    Unclear,
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            Error::Unreachable(error) => write!(f, "{error}"),
-            Error::Unclear => write!(f, "unexpected answer"),
-        }
-    }
-}
-
-impl std::error::Error for Error {}
 
 /// A place to choose from, with what tells it apart from others of the same name.
 #[derive(Debug, Clone, PartialEq)]
@@ -92,20 +69,6 @@ fn choose(answers: Vec<Vec<Found>>) -> Vec<Found> {
     chosen.sort_by_key(|found| std::cmp::Reverse(found.people));
     chosen.truncate(SHOWN);
     chosen
-}
-
-fn get(url: &str, query: &[(&str, &str)]) -> Result<String, Error> {
-    let unreachable = |error| Error::Unreachable(Box::new(error));
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(TIMEOUT))
-        .https_only(true)
-        .user_agent(concat!("Peekoro/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into();
-    let request = agent.get(url).query_pairs(query.iter().copied());
-    let mut response = request.call().map_err(unreachable)?;
-    let body = response.body_mut().with_config().limit(LONGEST);
-    body.read_to_string().map_err(unreachable)
 }
 
 fn read_weather(text: &str) -> Option<Weather> {

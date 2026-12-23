@@ -11,6 +11,7 @@ use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
 use peekoro_core::news::Reporter;
 use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
 use peekoro_core::placement::top_margin;
+use peekoro_core::rates::{Rates, written_change};
 use peekoro_core::settings::{Closing, Setting, Settings};
 use peekoro_core::speech::Speech;
 use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
@@ -18,6 +19,7 @@ use peekoro_core::weather::{Herald, Place, Sky, Weather};
 use peekoro_weather::Found;
 
 use crate::agents::{self, Agents};
+use crate::exchange::Exchange;
 use crate::forecasts::{Forecasts, Report};
 use crate::readings::{Reading, Readings};
 use crate::storage;
@@ -134,6 +136,15 @@ pub mod ffi {
         #[qproperty(QStringList, limit_values, READ, NOTIFY)]
         /// Seconds since 1970, or empty.
         #[qproperty(QStringList, limit_resets, READ, NOTIFY)]
+        /// Whether there is a page about exchange rates.
+        #[qproperty(bool, rates_shown, READ, NOTIFY)]
+        #[qproperty(QStringList, rate_names, READ, NOTIFY)]
+        #[qproperty(QStringList, rate_prices, READ, NOTIFY)]
+        /// Percent since the day before, or empty.
+        #[qproperty(QStringList, rate_changes, READ, NOTIFY)]
+        /// One digit from 0 to 4 for each of the last days.
+        #[qproperty(QStringList, rate_graphs, READ, NOTIFY)]
+        #[qproperty(QString, rates_note, READ, NOTIFY)]
         /// Height on the screen edge, 0 = top, 1 = bottom.
         #[qproperty(f64, anchor, READ, NOTIFY)]
         #[qproperty(bool, closes_outside, READ, NOTIFY)]
@@ -250,6 +261,12 @@ pub struct PetViewRust {
     limit_names: QStringList,
     limit_values: QStringList,
     limit_resets: QStringList,
+    rates_shown: bool,
+    rate_names: QStringList,
+    rate_prices: QStringList,
+    rate_changes: QStringList,
+    rate_graphs: QStringList,
+    rates_note: QString,
     anchor: f64,
     closes_outside: bool,
     bubble: QRectF,
@@ -268,6 +285,10 @@ pub struct PetViewRust {
     sessions: Option<Vec<Session>>,
     limits: Vec<Limit>,
     claude_missing: bool,
+    exchange: Option<Exchange>,
+    rates: Rates,
+    /// The last question about them had no answer.
+    rates_missing: bool,
     reporter: Reporter,
     /// The last change could not be written down.
     not_saved: bool,
@@ -381,6 +402,12 @@ impl Default for PetViewRust {
             limit_names: QStringList::default(),
             limit_values: QStringList::default(),
             limit_resets: QStringList::default(),
+            rates_shown: false,
+            rate_names: QStringList::default(),
+            rate_prices: QStringList::default(),
+            rate_changes: QStringList::default(),
+            rate_graphs: QStringList::default(),
+            rates_note: QString::default(),
             anchor: settings.anchor(),
             closes_outside: settings.closing == Closing::Outside,
             bubble: QRectF::default(),
@@ -396,6 +423,9 @@ impl Default for PetViewRust {
             sessions: None,
             limits: Vec::new(),
             claude_missing: false,
+            exchange: None,
+            rates: Rates::default(),
+            rates_missing: false,
             reporter: Reporter::default(),
             not_saved: false,
             pet,
@@ -569,6 +599,15 @@ impl ffi::PetView {
         self.publish();
     }
 
+    fn trade(mut self: Pin<&mut Self>, rates: Option<Rates>) {
+        let mut rust = self.as_mut().rust_mut();
+        rust.rates_missing = rates.is_none();
+        if let Some(rates) = rates {
+            rust.rates = rates;
+        }
+        self.publish();
+    }
+
     fn look_at_agents(&self) {
         if let Some(agents) = &self.agents {
             agents.look();
@@ -581,6 +620,12 @@ impl ffi::PetView {
         }
         let watching = settings.watches_claude;
         let turned = self.settings.watches_claude != watching;
+        let rates = settings.rates_in.is_some();
+        if let Some(exchange) = &self.exchange
+            && self.settings.rates_in.is_some() != rates
+        {
+            exchange.want(rates);
+        }
         let mut rust = self.as_mut().rust_mut();
         rust.settings = settings;
         rust.pet.configure(settings);
@@ -705,6 +750,13 @@ impl ffi::PetView {
                 let _ = thread.queue(move |view| view.meet(report));
             });
             self.as_mut().rust_mut().agents = Some(agents);
+        }
+        if self.exchange.is_none() {
+            let thread = self.qt_thread();
+            let exchange = Exchange::start(self.settings.rates_in.is_some(), move |rates| {
+                let _ = thread.queue(move |view| view.trade(rates));
+            });
+            self.as_mut().rust_mut().exchange = Some(exchange);
         }
         let out = self.pet.is_out();
         if out && !self.talking {
@@ -839,6 +891,31 @@ impl ffi::PetView {
         update!(limit_values, limit_values_changed, values);
         update!(limit_resets, limit_resets_changed, resets);
         update!(limit_names, limit_names_changed, names);
+
+        update!(
+            rates_shown,
+            rates_shown_changed,
+            settings.rates_in.is_some()
+        );
+        if let Some(home) = settings.rates_in {
+            let rows = self.rates.rows(home, &settings.rates);
+            let note = match self.rates.day() {
+                Some(day) => format!("In {} on {day},", home.code()),
+                None if self.rates_missing => "I can't ask right now.".into(),
+                None => "Asking around...".into(),
+            };
+            let changes = rows.iter().map(|row| row.change);
+            let changes = list(changes.map(|c| c.map_or_else(String::new, written_change)));
+            let digits = |graph: &Vec<u8>| graph.iter().map(u8::to_string).collect();
+            let graphs = list(rows.iter().map(|row| digits(&row.graph)));
+            let prices = list(rows.iter().map(|row| row.price.clone()));
+            let names = list(rows.iter().map(|row| row.name.to_owned()));
+            update!(rate_changes, rate_changes_changed, changes);
+            update!(rate_graphs, rate_graphs_changed, graphs);
+            update!(rate_prices, rate_prices_changed, prices);
+            update!(rate_names, rate_names_changed, names);
+            update!(rates_note, rates_note_changed, QString::from(&note));
+        }
 
         update!(place_name, place_name_changed, name_of(self.place.as_ref()));
         let weather = self.weather.as_ref().filter(|w| w.is_fresh(now()));

@@ -135,7 +135,7 @@ QtObject {
     // each visit would let the desktop fade and scale it.
     readonly property EdgeWindow stage: EdgeWindow {
         // Room for the bubble is always there: resizing would blink. Clicks go through it.
-        width: Math.ceil((root.pet.stageWidth + 100) * root.pet.pixel)
+        width: Math.ceil((root.pet.stageWidth + 115) * root.pet.pixel)
         height: Math.ceil((root.pet.stageHeight + 16) * root.pet.pixel)
         topMargin: root.pet.topMargin(Screen.height, height, root.anchor)
         /// Where Peeko's part begins. At the ends of the edge the room is on one side only.
@@ -161,7 +161,7 @@ QtObject {
             pet: root.pet
             input: written
             faceY: stage.petTop + 38 * root.pet.pixel
-            x: parent.width - (root.pet.stageWidth + 99) * root.pet.pixel
+            x: parent.width - (root.pet.stageWidth + 114) * root.pet.pixel
             opacity: root.pet.talking ? 1 : 0
             visible: opacity > 0
 

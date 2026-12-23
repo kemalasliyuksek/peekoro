@@ -581,6 +581,7 @@ dependencies = [
  "cxx-qt-lib",
  "peekoro-agents",
  "peekoro-core",
+ "peekoro-rates",
  "peekoro-system",
  "peekoro-weather",
 ]
@@ -599,6 +600,16 @@ name = "peekoro-core"
 version = "0.1.0"
 
 [[package]]
+name = "peekoro-rates"
+version = "0.1.0"
+dependencies = [
+ "peekoro-core",
+ "peekoro-web",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "peekoro-system"
 version = "0.1.0"
 dependencies = [
@@ -612,8 +623,15 @@ name = "peekoro-weather"
 version = "0.1.0"
 dependencies = [
  "peekoro-core",
+ "peekoro-web",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "peekoro-web"
+version = "0.1.0"
+dependencies = [
  "ureq",
 ]
 

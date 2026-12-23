@@ -18,7 +18,7 @@ Item {
     readonly property color bar: dark ? "#f47797" : "#e0587d"
     readonly property color alarm: dark ? "#ff8a3d" : "#d2500a"
 
-    width: 96 * p
+    width: 111 * p
     height: Math.ceil(tall / p) * p
 
     /// The user writes the name of a place. The keys arrive at `input`, which lives in a window that
@@ -113,14 +113,16 @@ Item {
             spacing: 3
             anchors.verticalCenter: parent.verticalCenter
             Repeater {
-                model: 12
+                id: blocks
+
+                model: 17
                 Rectangle {
                     required property int index
 
                     width: 6
                     height: 9
                     // Something is never shown as nothing
-                    color: index >= Math.max(reading.value > 0 ? 1 : 0, Math.round(reading.value * 12 / 100)) ? bubble.empty : reading.alarming ? bubble.alarm : bubble.bar
+                    color: index >= Math.max(reading.value > 0 ? 1 : 0, Math.round(reading.value * blocks.count / 100)) ? bubble.empty : reading.alarming ? bubble.alarm : bubble.bar
                 }
             }
         }
@@ -216,7 +218,7 @@ Item {
         }
 
         Label {
-            width: 126
+            width: 140
             text: option.name
             color: bubble.soft
             font.weight: Font.DemiBold
@@ -227,7 +229,7 @@ Item {
             up: false
         }
         Label {
-            width: 72
+            width: 103
             horizontalAlignment: Text.AlignHCenter
             text: bubble.pet.settingValues[option.index]
             font.weight: Font.DemiBold
@@ -361,7 +363,7 @@ Item {
         height: 17
 
         Label {
-            width: 162
+            width: 207
             text: bubble.pet.agentFolders[agent.index] ?? ""
             elide: Text.ElideRight
             font.weight: Font.DemiBold
@@ -373,6 +375,60 @@ Item {
             text: agent.waiting ? "waits for you" : "working"
             color: agent.waiting ? bubble.alarm : bubble.soft
             font.weight: agent.waiting ? Font.DemiBold : Font.Normal
+            anchors.verticalCenter: parent.verticalCenter
+        }
+    }
+
+    component Rate: Row {
+        id: rate
+
+        required property int index
+        readonly property string change: bubble.pet.rateChanges[index] ?? ""
+        readonly property string graph: bubble.pet.rateGraphs[index] ?? ""
+
+        height: 17
+        spacing: 8
+
+        Label {
+            width: 62
+            text: bubble.pet.rateNames[rate.index] ?? ""
+            color: bubble.soft
+            font.weight: Font.DemiBold
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Item {
+            width: 7 * 12 - 3
+            height: 15
+            anchors.verticalCenter: parent.verticalCenter
+
+            Repeater {
+                // A missing day leaves a gap at the beginning
+                model: rate.graph.length
+                Rectangle {
+                    required property int index
+                    readonly property int level: Number(rate.graph[index] ?? 0)
+
+                    x: (7 - rate.graph.length + index) * 12
+                    y: (4 - level) * 3
+                    width: 9
+                    // A line, since full bars would make a small fall look like a crash
+                    height: 3
+                    color: index === rate.graph.length - 1 ? bubble.bar : Qt.tint(bubble.fill, Qt.alpha(bubble.bar, 0.45))
+                }
+            }
+        }
+        Label {
+            width: 68
+            horizontalAlignment: Text.AlignRight
+            text: bubble.pet.ratePrices[rate.index] ?? ""
+            font.weight: Font.DemiBold
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Label {
+            width: 64
+            horizontalAlignment: Text.AlignRight
+            text: rate.change
+            color: bubble.soft
             anchors.verticalCenter: parent.verticalCenter
         }
     }
@@ -397,7 +453,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
         }
         Rectangle {
-            width: 204
+            width: 249
             height: 21
             anchors.verticalCenter: parent.verticalCenter
             color: bubble.empty
@@ -562,7 +618,7 @@ Item {
         id: content
 
         anchors.centerIn: parent
-        width: 254
+        width: 299
         spacing: 5
 
         Label {
@@ -577,18 +633,18 @@ Item {
         Item {
             id: pages
 
-            property bool agents: false
-            readonly property bool turned: agents && bubble.pet.agentsShown
+            property string wanted: "computer"
+            readonly property string current: wanted === "agents" && bubble.pet.agentsShown || wanted === "rates" && bubble.pet.ratesShown ? wanted : "computer"
 
             visible: !bubble.settingsShown
             width: parent.width
-            // Both are equally tall, so the tabs stay under the pointer
-            height: bubble.pet.agentsShown ? Math.max(computer.height, others.height) : computer.height
+            // All are equally tall, so the tabs stay under the pointer
+            height: Math.max(computer.height, bubble.pet.agentsShown ? others.height : 0, bubble.pet.ratesShown ? money.height : 0)
 
             Page {
                 id: computer
 
-                current: !pages.turned
+                current: pages.current === "computer"
 
                 Reading {
                     name: "CPU"
@@ -621,7 +677,7 @@ Item {
             Page {
                 id: others
 
-                current: pages.turned
+                current: pages.current === "agents"
 
                 Repeater {
                     model: bubble.pet.agentFolders.length
@@ -646,24 +702,76 @@ Item {
                     }
                 }
             }
+            Page {
+                id: money
+
+                current: pages.current === "rates"
+
+                Repeater {
+                    model: bubble.pet.rateNames.length
+                    Rate {}
+                }
+                Row {
+                    height: 17
+                    spacing: 4
+
+                    Label {
+                        height: 17
+                        verticalAlignment: Text.AlignVCenter
+                        text: bubble.pet.ratesNote
+                        color: bubble.soft
+                        font.pixelSize: 11
+                    }
+                    Label {
+                        visible: source.visible
+                        height: 17
+                        verticalAlignment: Text.AlignVCenter
+                        text: "data by"
+                        color: bubble.soft
+                        font.pixelSize: 11
+                    }
+                    Link {
+                        id: source
+
+                        visible: bubble.pet.rateNames.length > 0
+                        text: "Frankfurter"
+                        target: "https://frankfurter.dev/"
+                    }
+                }
+                Label {
+                    visible: source.visible
+                    height: 17
+                    verticalAlignment: Text.AlignVCenter
+                    text: "The last 7 days, and the change since the day before."
+                    color: bubble.soft
+                    font.pixelSize: 11
+                }
+            }
         }
         Row {
-            visible: !bubble.settingsShown && bubble.pet.agentsShown
+            visible: !bubble.settingsShown && (bubble.pet.agentsShown || bubble.pet.ratesShown)
             topPadding: 3
             spacing: 16
 
             Tab {
                 text: "Computer"
-                current: !pages.turned
-                onPushed: pages.agents = false
+                current: pages.current === "computer"
+                onPushed: pages.wanted = "computer"
             }
             Tab {
+                visible: bubble.pet.agentsShown
                 text: "Agents"
-                current: pages.turned
+                current: pages.current === "agents"
                 onPushed: {
-                    pages.agents = true;
+                    pages.wanted = "agents";
                     bubble.pet.lookAtAgents();
                 }
+            }
+            Tab {
+                visible: bubble.pet.ratesShown
+                text: "Rates"
+                current: pages.current === "rates"
+                onPushed: pages.wanted = "rates"
             }
         }
         Column {
@@ -675,6 +783,8 @@ Item {
             readonly property int rain: 7
             /// The first one on the page about AI agents.
             readonly property int agents: 8
+            /// And on the one about exchange rates.
+            readonly property int rates: 12
             property int page: 0
             property bool sure: false
 
@@ -692,9 +802,10 @@ Item {
             Repeater {
                 model: bubble.pet.settingNames
                 Option {
-                    visible: options.page === (index < options.split ? 0 : index < options.rain ? 1 : index < options.agents ? -1 : 3)
+                    visible: options.page === (index < options.split ? 0 : index < options.rain ? 1 : index < options.agents ? -1 : index < options.rates ? 3 : 4)
                         // What to tell matters only while it watches
-                        && (index <= options.agents || bubble.pet.agentsShown)
+                        && (index <= options.agents || index >= options.rates || bubble.pet.agentsShown)
+                        && (index <= options.rates || bubble.pet.ratesShown)
                 }
             }
             Item {
@@ -713,6 +824,32 @@ Item {
                 text: "Shows its open sessions and how much of your plan is used. I also look whether a last reply is a question. I keep and send none of it."
                 color: bubble.soft
                 font.pixelSize: 11
+            }
+            Label {
+                visible: options.page === 4 && !bubble.pet.ratesShown
+                width: parent.width
+                height: 2 * 17 + options.spacing
+                topPadding: 3
+                wrapMode: Text.WordWrap
+                text: "Daily reference rates of currencies and gold, from central banks. Shops and banks ask other prices."
+                color: bubble.soft
+                font.pixelSize: 11
+            }
+            Row {
+                visible: options.page === 4 && !bubble.pet.ratesShown
+                spacing: 4
+
+                Label {
+                    height: 17
+                    verticalAlignment: Text.AlignVCenter
+                    text: "Data by"
+                    color: bubble.soft
+                    font.pixelSize: 11
+                }
+                Link {
+                    text: "Frankfurter"
+                    target: "https://frankfurter.dev/"
+                }
             }
             PlaceField {
                 visible: options.page === 2
@@ -738,7 +875,7 @@ Item {
                             required property int index
                             required property string modelData
 
-                            width: 254
+                            width: content.width
                             elide: Text.ElideRight
                             text: modelData
                             onPushed: bubble.choose(index)
@@ -788,7 +925,7 @@ Item {
             }
             Row {
                 topPadding: 3
-                spacing: 13
+                spacing: 12
                 Tab {
                     text: "Habits"
                     current: options.page === 0
@@ -808,6 +945,11 @@ Item {
                     text: "Agents"
                     current: options.page === 3
                     onPushed: options.page = 3
+                }
+                Tab {
+                    text: "Rates"
+                    current: options.page === 4
+                    onPushed: options.page = 4
                 }
                 Tab {
                     text: options.sure ? "Sure?" : "Reset"
