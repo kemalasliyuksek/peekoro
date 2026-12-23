@@ -563,6 +563,8 @@ Item {
 
             /// How many settings the first page has.
             readonly property int split: 4
+            /// The one that stands on the page about the weather.
+            readonly property int rain: 7
             property int page: 0
             property bool sure: false
 
@@ -580,7 +582,7 @@ Item {
             Repeater {
                 model: bubble.pet.settingNames
                 Option {
-                    visible: options.page === (index < options.split ? 0 : 1)
+                    visible: options.page === (index < options.split ? 0 : 1) && index !== options.rain
                 }
             }
             Item {
@@ -624,13 +626,15 @@ Item {
                     spacing: options.spacing
                     visible: !bubble.typing
 
-                    Tab {
-                        text: bubble.pet.placeName ? "Forget it" : ""
-                        onPushed: bubble.pet.forgetPlace()
+                    Option {
+                        index: options.rain
                     }
-                    Item {
-                        width: 1
-                        height: 17
+                    Tab {
+                        // Keeps its room, so that the links below never slide under the pointer
+                        text: "Forget the city"
+                        enabled: bubble.pet.placeName !== ""
+                        opacity: enabled ? 1 : 0
+                        onPushed: bubble.pet.forgetPlace()
                     }
                     Row {
                         spacing: 4

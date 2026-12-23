@@ -108,10 +108,11 @@ pub enum Setting {
     ShowsHeat,
     CpuLimit,
     GpuLimit,
+    ShowsRain,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 7] = [
+    pub const ALL: [Setting; 8] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -119,6 +120,7 @@ impl Setting {
         Setting::ShowsHeat,
         Setting::CpuLimit,
         Setting::GpuLimit,
+        Setting::ShowsRain,
     ];
 
     fn key(self) -> &'static str {
@@ -130,6 +132,7 @@ impl Setting {
             Setting::ShowsHeat => "shows_heat",
             Setting::CpuLimit => "cpu_limit",
             Setting::GpuLimit => "gpu_limit",
+            Setting::ShowsRain => "shows_rain",
         }
     }
 
@@ -142,6 +145,7 @@ impl Setting {
             Setting::ShowsHeat => "Come out when hot",
             Setting::CpuLimit => "CPU is hot at",
             Setting::GpuLimit => "GPU is hot at",
+            Setting::ShowsRain => "Come out for rain",
         }
     }
 }
@@ -156,6 +160,8 @@ pub struct Settings {
     pub shows_heat: bool,
     cpu_limit: u8,
     gpu_limit: u8,
+    /// Whether it comes out by itself before rain or snow.
+    pub shows_rain: bool,
 }
 
 impl Default for Settings {
@@ -170,6 +176,7 @@ impl Default for Settings {
             // be reached there.
             cpu_limit: 93,
             gpu_limit: 87,
+            shows_rain: true,
         }
     }
 }
@@ -202,6 +209,7 @@ impl Settings {
             Setting::ShowsHeat => SWITCH[find(SWITCH, self.shows_heat)].2.into(),
             Setting::CpuLimit => format!("{}°C", self.cpu_limit),
             Setting::GpuLimit => format!("{}°C", self.gpu_limit),
+            Setting::ShowsRain => SWITCH[find(SWITCH, self.shows_rain)].2.into(),
         }
     }
 
@@ -215,6 +223,7 @@ impl Settings {
             Setting::ShowsHeat => self.shows_heat = turn(SWITCH, self.shows_heat, up),
             Setting::CpuLimit => self.cpu_limit = LIMIT.step(self.cpu_limit, up),
             Setting::GpuLimit => self.gpu_limit = LIMIT.step(self.gpu_limit, up),
+            Setting::ShowsRain => self.shows_rain = turn(SWITCH, self.shows_rain, up),
         }
     }
 
@@ -246,6 +255,7 @@ impl Settings {
             Setting::ShowsHeat => put(&mut self.shows_heat, read(SWITCH, value)),
             Setting::CpuLimit => put(&mut self.cpu_limit, LIMIT.read(value)),
             Setting::GpuLimit => put(&mut self.gpu_limit, LIMIT.read(value)),
+            Setting::ShowsRain => put(&mut self.shows_rain, read(SWITCH, value)),
         }
     }
 
@@ -261,6 +271,7 @@ impl Settings {
                     Setting::ShowsHeat => self.shows_heat.to_string(),
                     Setting::CpuLimit => self.cpu_limit.to_string(),
                     Setting::GpuLimit => self.gpu_limit.to_string(),
+                    Setting::ShowsRain => self.shows_rain.to_string(),
                 };
                 format!("{} = {value}\n", setting.key())
             })

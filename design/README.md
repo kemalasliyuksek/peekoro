@@ -6,6 +6,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `edge_peek.py`: the opening move, when the mouse reaches the screen edge
 - `blocks.py`: sitting down and playing with blocks
 - `spin.py`: turning on the spot after its tail
+- `weather.py`: umbrella, snow, scarf and sunglasses, and the cloud at the edge
 - `export_sprites.py`: writes the images and click shapes the app uses
 - `render.sh`: renders everything into `gifs/`
 
@@ -51,6 +52,12 @@ Nothing changes at once. Peeko starts something new only from a pose that fits i
 ## Sleep
 
 After four minutes without a click or news Peeko starts to yawn, and after five (or as set) it dozes off. It lies on its belly: chin on the paws, tail along the floor, the gills loose but apart from each other. `sleep` loops, with a `dream` in between now and then. A click, news about the computer or a change of mood wakes it. It never falls asleep while there is news.
+
+## Weather
+
+Peeko knows the weather only after the user has chosen a city. Rain, snow, cold and strong sun each have an act, which comes up now and then while that weather lasts. What falls past Peeko takes no clicks (`SHAPES` in `export_sprites.py`).
+
+When rain or snow is likely within two hours, Peeko looks out from the edge once with a small cloud above it (`peek_rain`, `peek_snow`), at most every three hours and only if the setting allows it. When it comes out after that, it says what is coming and shows the act first. News about the computer still comes before the weather.
 
 ## Acts
 

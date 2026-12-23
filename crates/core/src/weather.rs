@@ -2,11 +2,18 @@
 
 /// Older than this, it says nothing about now any more.
 const FRESH_FOR: u64 = 2 * 60 * 60;
+use crate::acts::Act;
+
 /// How far ahead rain or snow is worth a word, in seconds.
 const SOON: u64 = 2 * 60 * 60;
 /// Percent from which it is likely enough to mention.
 const LIKELY: u8 = 60;
 const HOUR: u64 = 60 * 60;
+/// Forecasts waver, and showers come and go. One announcement has to do for this long.
+const QUIET_FOR: u64 = 3 * HOUR;
+/// Felt temperatures.
+const COLD: f32 = 3.0;
+const WARM: f32 = 28.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sky {
@@ -72,6 +79,65 @@ impl Weather {
             .filter(|hour| hour.from + HOUR > now && hour.from <= now + SOON)
             .find(|hour| hour.sky.is_wet() && hour.chance >= LIKELY)
             .map(|hour| (hour.sky, hour.from.saturating_sub(now) / 60))
+    }
+}
+
+impl Weather {
+    /// What Peeko does about it, if anything.
+    pub fn act(&self, now: u64) -> Option<Act> {
+        if !self.is_fresh(now) {
+            return None;
+        }
+        match self.coming(now).map_or(self.sky, |(sky, _)| sky) {
+            Sky::Rain | Sky::Storm => Some(Act::Rain),
+            Sky::Snow => Some(Act::Snow),
+            _ if self.feels <= COLD => Some(Act::Cold),
+            Sky::Clear if self.day && self.feels >= WARM => Some(Act::Sun),
+            _ => None,
+        }
+    }
+
+    /// What Peeko says about what is coming.
+    pub fn news(&self, now: u64) -> Option<&'static str> {
+        let (sky, minutes) = self.coming(now)?;
+        let lines = match sky {
+            Sky::Snow => [
+                "Snow any minute now. Look outside!",
+                "Snow within the hour. Warm socks?",
+                "Snow in an hour or two. Warm socks?",
+            ],
+            Sky::Storm => [
+                "A storm any minute now. Stay in?",
+                "A storm within the hour. Stay in?",
+                "A storm in an hour or two. Stay in?",
+            ],
+            _ => [
+                "Rain any minute now. Umbrella?",
+                "Rain within the hour. Umbrella?",
+                "Rain in an hour or two. Umbrella?",
+            ],
+        };
+        Some(match minutes {
+            0..=15 => lines[0],
+            16..=60 => lines[1],
+            _ => lines[2],
+        })
+    }
+}
+
+/// Remembers what has been announced.
+#[derive(Debug, Default)]
+pub struct Herald(Option<u64>);
+
+impl Herald {
+    /// Whether what is coming should be announced now.
+    pub fn is_due(&mut self, weather: &Weather, now: u64) -> bool {
+        let due = weather.coming(now).is_some()
+            && self.0.is_none_or(|last| now.abs_diff(last) >= QUIET_FOR);
+        if due {
+            self.0 = Some(now);
+        }
+        due
     }
 }
 
@@ -175,6 +241,51 @@ mod tests {
         let old = dry(&[(180, Sky::Rain, 90)]);
         assert!(!old.is_fresh(NOW + FRESH_FOR));
         assert_eq!(old.coming(NOW + FRESH_FOR), None);
+    }
+
+    #[test]
+    fn announces_a_shower_once() {
+        let mut herald = Herald::default();
+        assert!(!herald.is_due(&dry(&[]), NOW));
+        let mut weather = dry(&[(30, Sky::Rain, 90)]);
+        assert!(herald.is_due(&weather, NOW));
+        assert!(!herald.is_due(&weather, NOW + 600));
+        weather.taken += QUIET_FOR;
+        weather.hours[0].from += QUIET_FOR;
+        assert!(herald.is_due(&weather, NOW + QUIET_FOR));
+    }
+
+    #[test]
+    fn dresses_for_the_weather() {
+        let act = |sky, feels, day| {
+            Weather {
+                sky,
+                feels,
+                day,
+                ..dry(&[])
+            }
+            .act(NOW)
+        };
+        assert_eq!(act(Sky::Storm, 20.0, true), Some(Act::Rain));
+        assert_eq!(act(Sky::Snow, -5.0, true), Some(Act::Snow));
+        assert_eq!(act(Sky::Cloudy, -5.0, false), Some(Act::Cold));
+        assert_eq!(act(Sky::Clear, 30.0, true), Some(Act::Sun));
+        assert_eq!(act(Sky::Clear, 30.0, false), None, "no sunglasses at night");
+        assert_eq!(act(Sky::Cloudy, 15.0, true), None);
+        let coming = dry(&[(30, Sky::Rain, 90)]);
+        assert_eq!(coming.act(NOW), Some(Act::Rain));
+        assert_eq!(coming.act(NOW + FRESH_FOR), None);
+    }
+
+    #[test]
+    fn every_announcement_fits_the_bubble() {
+        for sky in [Sky::Rain, Sky::Snow, Sky::Storm] {
+            for minutes in [0, 40, 100] {
+                let line = dry(&[(minutes, sky, 90)]).news(NOW).unwrap();
+                assert!(line.len() <= 48, "{line}");
+            }
+        }
+        assert_eq!(dry(&[]).news(NOW), None);
     }
 
     #[test]

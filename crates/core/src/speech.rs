@@ -97,6 +97,8 @@ pub struct Speech {
     other: u8,
     /// Picks the next line, so that each visit sounds a little different.
     turn: usize,
+    /// What the weather is up to, worth a word when the computer is fine.
+    outlook: Option<&'static str>,
 }
 
 impl Speech {
@@ -112,11 +114,16 @@ impl Speech {
             .is_some_and(|(s, _)| !matches!(s, Subject::Calm | Subject::Cooled))
     }
 
+    pub fn set_outlook(&mut self, outlook: Option<&'static str>) {
+        self.outlook = outlook;
+    }
+
     /// `aside` is what goes with something Peeko is doing. News about the computer comes first.
     pub fn line(&self, aside: Option<&'static str>) -> &'static str {
         match (self.current, aside) {
             (None, _) => LOOKING,
             (Some(_), Some(aside)) if !self.has_news() => aside,
+            (Some((Subject::Calm, line)), _) => self.outlook.unwrap_or(line),
             (Some((_, line)), _) => line,
         }
     }
@@ -255,6 +262,19 @@ mod tests {
         speech.update(&busy(), COOL);
         assert_eq!(speech.line(Some("Wheee!")), speech.line(None));
         assert!(speech.has_news());
+    }
+
+    #[test]
+    fn the_weather_comes_after_the_computer() {
+        let mut speech = Speech::default();
+        speech.set_outlook(Some("Rain."));
+        assert_eq!(speech.line(None), LOOKING);
+        speech.update(&Vitals::default(), COOL);
+        assert_eq!(speech.line(None), "Rain.");
+        assert_eq!(speech.line(Some("Wheee!")), "Wheee!");
+        speech.begin();
+        speech.update(&busy(), COOL);
+        assert!(Subject::BusyCpu.lines().contains(&speech.line(None)));
     }
 
     #[test]

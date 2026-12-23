@@ -12,7 +12,7 @@ use peekoro_core::placement::top_margin;
 use peekoro_core::settings::{Closing, Setting, Settings};
 use peekoro_core::speech::Speech;
 use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
-use peekoro_core::weather::{Place, Sky, Weather};
+use peekoro_core::weather::{Herald, Place, Sky, Weather};
 use peekoro_weather::Found;
 
 use crate::forecasts::{Forecasts, Report};
@@ -221,6 +221,7 @@ pub struct PetViewRust {
     settings: Settings,
     place: Option<Place>,
     weather: Option<Weather>,
+    herald: Herald,
     forecasts: Option<Forecasts>,
     /// What was searched for last. Answers to anything else come too late.
     wanted: String,
@@ -328,6 +329,7 @@ impl Default for PetViewRust {
             settings,
             place,
             weather: None,
+            herald: Herald::default(),
             forecasts: None,
             wanted: String::new(),
             found: Vec::new(),
@@ -625,6 +627,18 @@ impl ffi::PetView {
             if rust.speech.has_news() {
                 rust.pet.rouse();
             }
+        }
+        let now = now();
+        let rust = &mut *rust;
+        let weather = rust.weather.as_ref();
+        let act = weather.and_then(|weather| weather.act(now));
+        rust.pet.notice(act);
+        rust.speech
+            .set_outlook(weather.and_then(|weather| weather.news(now)));
+        if let Some((weather, act)) = weather.zip(act)
+            && rust.herald.is_due(weather, now)
+        {
+            rust.pet.announce(act);
         }
         if !was_visible && rust.pet.is_visible() {
             // It came out by itself. The trigger leaves once the window is in place.

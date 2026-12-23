@@ -4,6 +4,7 @@ import subprocess
 from pathlib import Path
 from PIL import Image
 import blocks
+import weather
 from edge_peek import E, EH, edge
 from poses import GY, H, MORPHS, SWEAT, W, cell, flush, walk
 from spin import chase
@@ -45,6 +46,12 @@ def playing(frames):
         shadows = [(15 + pose["dx"], 38 + pose["dx"]), *((x, x + 6) for x in low)]
         out.append(on_ground(blocks.draw(MORPHS[0], frame, KEY, KEY), shadows))
     return out
+
+
+def about_the_weather(name, air=True):
+    weather.Scene.air = air
+    frames = weather.ACTS[name](MORPHS[0], KEY, KEY)
+    return [on_ground(frame, ((15 + dx, 38 + dx),)) for frame, dx in frames]
 
 
 def walking(f, hot=False):
@@ -89,6 +96,11 @@ def peeking(hot=False):
         *(entering(i / 23, hot) for i in range(24)),
         *(peek(f, hot=hot) for f in range(16, 34)),
     ]
+
+
+def looking():
+    """Two rounds of the calm loop."""
+    return [peek(16 + f % 18) for f in range(36)]
 
 
 def peek_enter():
@@ -190,6 +202,7 @@ def chasing_tail():
 SHEET_NAMES = (
     "hint", "peek", "walk", "idle", "sleep", "turn", "arrive",
     "enter", "leave", "peek_enter", "peek_leave", "hint_enter", "hint_leave",
+    "peek_rain", "peek_snow",
 )  # fmt: skip
 
 # A mood is a full set of sheets, so that Peeko looks the same way wherever it is. "enter" and
@@ -219,6 +232,8 @@ MOODS = {
         "sleep": [standing(25, f) for f in range(36)],  # loops; "dream" fits in between
         "dream": [standing(29, f) for f in range(36)],
         "wake": [standing(28, f) for f in range(28)],
+        **{name: about_the_weather(name) for name in weather.ACTS},
+        **{f"peek_{kind}": weather.clouded(looking(), kind) for kind in ("rain", "snow")},
     },
     "hot": {
         "hint": [sweating(f) for f in range(27)],
@@ -235,6 +250,13 @@ MOODS = {
         "hint_leave": [paws_changing(f, 14, False) for f in range(14)],
         "puff": [standing(24, f) for f in range(12)],
     },
+}
+
+
+# Click shapes that are not those of the picture: what falls past Peeko takes no clicks
+SHAPES = {
+    **{("calm", name): about_the_weather(name, air=False) for name in weather.ACTS},
+    **{("calm", f"peek_{kind}"): looking() for kind in ("rain", "snow")},
 }
 
 
@@ -262,7 +284,7 @@ def export():
                 title = f"Sheet::Act(Act::{name.title().replace('_', '')})"
             names.append((f"Mood::{mood.title()}", title, const))
             rust.append(f"const {const}: [&[Rect]; {len(frames)}] = [")
-            rust += ["&[" + ", ".join(map(str, shape(frame))) + "]," for frame in frames]
+            rust += ["&[" + ", ".join(map(str, shape(frame))) + "]," for frame in SHAPES.get((mood, name), frames)]
             rust.append("];")
     rust.append(f"pub const SHEETS: [(Mood, Sheet); {len(names)}] = [")
     rust += [f"({mood}, {sheet})," for mood, sheet, _ in names]

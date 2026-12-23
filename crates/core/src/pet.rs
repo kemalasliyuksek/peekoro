@@ -113,6 +113,9 @@ pub enum Sheet {
     PeekLeave,
     HintEnter,
     HintLeave,
+    /// Plays once while peeking, to announce what is coming.
+    PeekRain,
+    PeekSnow,
     Act(Act),
 }
 
@@ -132,6 +135,8 @@ impl Sheet {
             Sheet::PeekLeave => "peek_leave",
             Sheet::HintEnter => "hint_enter",
             Sheet::HintLeave => "hint_leave",
+            Sheet::PeekRain => "peek_rain",
+            Sheet::PeekSnow => "peek_snow",
             Sheet::Act(act) => act.name(),
         }
     }
@@ -139,7 +144,11 @@ impl Sheet {
     pub fn size(self) -> (i32, i32) {
         match self {
             Sheet::Hint | Sheet::HintEnter | Sheet::HintLeave => (HINT_WIDTH, STAGE_HEIGHT),
-            Sheet::Peek | Sheet::PeekEnter | Sheet::PeekLeave => (PEEK_WIDTH, STAGE_HEIGHT),
+            Sheet::Peek
+            | Sheet::PeekEnter
+            | Sheet::PeekLeave
+            | Sheet::PeekRain
+            | Sheet::PeekSnow => (PEEK_WIDTH, STAGE_HEIGHT),
             _ => (POSE_WIDTH, 46),
         }
     }
@@ -241,6 +250,12 @@ pub struct Pet {
     undisturbed: Duration,
     asleep: bool,
     settings: Settings,
+    /// What goes with the weather outside.
+    weather: Option<Act>,
+    /// The same as news: the first thing it does outside. The bubble tells the rest.
+    promised: Option<Act>,
+    /// Announces it while peeking.
+    herald: Option<Sheet>,
     /// Someone is busy with it, so it does nothing on its own.
     attentive: bool,
     /// Clicks in a row and the time since the last one.
@@ -271,6 +286,9 @@ impl Default for Pet {
             undisturbed: Duration::ZERO,
             asleep: false,
             settings: Settings::default(),
+            weather: None,
+            promised: None,
+            herald: None,
             attentive: false,
             clicks: (0, Duration::ZERO),
             dice: Dice::new(0),
@@ -290,6 +308,29 @@ impl Pet {
 
     pub fn configure(&mut self, settings: Settings) {
         self.settings = settings;
+    }
+
+    /// Keeps it up to date about the weather outside.
+    pub fn notice(&mut self, weather: Option<Act>) {
+        self.weather = weather;
+        self.promised = self.promised.filter(|_| self.promised == weather);
+    }
+
+    /// Something is coming that goes with this act.
+    pub fn announce(&mut self, act: Act) {
+        self.rouse();
+        self.weather = Some(act);
+        self.promised = Some(act);
+        // The heat has more pressing news
+        let shows = self.settings.shows_rain && self.mood == Mood::Calm && self.shown == self.mood;
+        if shows && self.presence.show() {
+            self.trigger.disarm();
+            self.herald = Some(if act == Act::Snow {
+                Sheet::PeekSnow
+            } else {
+                Sheet::PeekRain
+            });
+        }
     }
 
     /// While attentive it stays awake and starts nothing by itself.
@@ -405,9 +446,11 @@ impl Pet {
         let playing = Playing::new(self.shown, Sheet::Act(act));
         self.playing = Some(playing);
         self.last_act = Some(act);
+        let quiet = self.promised.take_if(|promised| *promised == act).is_some();
+        let lines = if quiet { &[] } else { act.lines() };
         self.aside = self
             .dice
-            .pick(act.lines(), None)
+            .pick(lines, None)
             .map(|line| (line, SAY_FOR.max(playing.length())));
         self.asleep &= act == Act::Dream;
         if act == Act::Wake {
@@ -476,6 +519,9 @@ impl Pet {
             self.undisturbed = Duration::ZERO;
             self.wanted = None;
         }
+        if !self.is_visible() || self.is_out() {
+            self.herald = None;
+        }
         if !self.is_visible() {
             self.trigger.arm();
         }
@@ -530,7 +576,8 @@ impl Pet {
         } else {
             self.wanted
         };
-        if !(leaving || changing || idea.is_some()) {
+        let herald = self.herald.filter(|_| place == Place::Peeking);
+        if !(leaving || changing || idea.is_some() || herald.is_some()) {
             self.resting = self.resting.saturating_add(elapsed);
             return false;
         }
@@ -555,6 +602,9 @@ impl Pet {
         } else if let Some(act) = idea {
             self.wanted = None;
             self.act(act);
+        } else if let Some(sheet) = herald {
+            self.herald = None;
+            self.playing = Some(Playing::new(self.shown, sheet));
         }
         true
     }
@@ -700,6 +750,9 @@ impl Pet {
         if self.asleep {
             return due.then_some(Act::Dream);
         }
+        if self.mood == Mood::Calm && self.promised.is_some() {
+            return self.promised;
+        }
         let bedtime = self.settings.sleep.after();
         let bedtime = bedtime.filter(|_| self.mood == Mood::Calm);
         if bedtime.is_some_and(|b| self.undisturbed >= b) {
@@ -717,8 +770,14 @@ impl Pet {
         if !due {
             return None;
         }
-        let options = if sleepy { SLEEPY } else { fidgets(self.mood) };
-        self.dice.pick(options, self.last_act)
+        if sleepy {
+            return self.dice.pick(SLEEPY, self.last_act);
+        }
+        let mut options = fidgets(self.mood).to_vec();
+        if let Some(act) = self.weather.filter(|_| self.mood == Mood::Calm) {
+            options.extend([act; 2]);
+        }
+        self.dice.pick(&options, self.last_act)
     }
 
     /// Something moves too fast for the slow pace that is enough for standing still.
@@ -1380,6 +1439,66 @@ mod tests {
         run(&mut pet, 3000);
         assert!(!pet.is_visible());
         assert_eq!(pet.sprite().mood, Mood::Hot);
+    }
+
+    #[test]
+    fn announces_rain_at_the_edge_and_opens_the_umbrella_outside() {
+        let mut pet = Pet::default();
+        pet.announce(Act::Rain);
+        assert!(pet.is_visible() && !pet.is_trigger_shown());
+        soon(&mut pet, Sheet::PeekRain);
+        run(&mut pet, 12_000);
+        assert!(!pet.is_visible() && !pet.needs_ticks(), "and leaves again");
+
+        pet.touch_edge();
+        while !pet.is_trigger_shown() {
+            pet.tick(FRAME);
+        }
+        pet.touch_edge();
+        pet.set_hovered(true);
+        run(&mut pet, 3000);
+        pet.click();
+        run(&mut pet, 2500);
+        soon(&mut pet, Sheet::Act(Act::Rain));
+        assert_eq!(pet.aside(), None, "leaves the word to the news");
+        run(&mut pet, 8000);
+        assert_eq!(pet.promised, None);
+    }
+
+    #[test]
+    fn rain_waits_for_the_heat_and_for_permission() {
+        let mut pet = Pet::default();
+        pet.configure(Settings::parse("shows_rain = false"));
+        pet.announce(Act::Snow);
+        assert!(!pet.is_visible());
+
+        let mut pet = out();
+        pet.feel(Mood::Hot, SECOND);
+        run(&mut pet, 4000);
+        pet.announce(Act::Rain);
+        run(&mut pet, 4000);
+        assert!(!matches!(pet.sprite().sheet, Sheet::Act(_)));
+        pet.feel(Mood::Calm, SECOND);
+        run(&mut pet, 2500);
+        soon(&mut pet, Sheet::Act(Act::Rain));
+    }
+
+    #[test]
+    fn the_weather_shows_now_and_then_until_it_changes() {
+        let mut pet = out();
+        pet.configure(Settings::parse("sleep = never"));
+        let rains = |pet: &mut Pet| {
+            (0..20_000).any(|_| {
+                pet.tick(Duration::from_millis(50));
+                acting(pet) == Some(Act::Rain)
+            })
+        };
+        assert!(!rains(&mut pet));
+        pet.notice(Some(Act::Rain));
+        assert!(rains(&mut pet));
+        pet.notice(None);
+        run(&mut pet, 10_000);
+        assert!(!rains(&mut pet));
     }
 
     fn asleep() -> Pet {

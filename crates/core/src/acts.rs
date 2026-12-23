@@ -31,6 +31,11 @@ pub enum Act {
     Dream,
     /// Waking up when clicked or needed.
     Wake,
+    /// These go with the weather.
+    Rain,
+    Snow,
+    Cold,
+    Sun,
 }
 
 impl Act {
@@ -53,6 +58,10 @@ impl Act {
             Act::Doze => "doze",
             Act::Dream => "dream",
             Act::Wake => "wake",
+            Act::Rain => "rain",
+            Act::Snow => "snow",
+            Act::Cold => "cold",
+            Act::Sun => "sun",
         }
     }
 
@@ -74,6 +83,10 @@ impl Act {
             Act::Doze => &["Just resting my eyes."],
             Act::Dream => &["Mmm... little fish...", "Zzz... blub... zzz..."],
             Act::Wake => &["Huh? I wasn't asleep.", "Mmh. Five more minutes."],
+            Act::Rain => &["Umbrella up!", "Not a drop on me."],
+            Act::Snow => &["Snow! Snow! Snow!", "Achoo! Excuse me."],
+            Act::Cold => &["Brrr. Scarf weather.", "Chilly out there."],
+            Act::Sun => &["Too bright for me.", "How do I look?"],
             // The heat has the word
             Act::Puff => &[],
             Act::Look | Act::Flick => &[],
