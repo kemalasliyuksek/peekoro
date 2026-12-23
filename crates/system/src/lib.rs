@@ -54,7 +54,8 @@ impl Sampler {
 
     #[cfg(not(target_os = "linux"))]
     fn cpu_temp(&self) -> Option<f32> {
-        sysinfo::Components::new_with_refreshed_list()
+        let components = sysinfo::Components::new_with_refreshed_list().ok()?;
+        components
             .iter()
             .filter(|c| c.label().contains("CPU"))
             .find_map(|c| c.temperature())
