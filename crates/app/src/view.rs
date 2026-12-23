@@ -98,6 +98,7 @@ pub mod ffi {
         #[qproperty(i32, gpu_temp, READ, NOTIFY)]
         #[qproperty(bool, gpu_hot, READ, NOTIFY)]
         #[qproperty(bool, gpu_asleep, READ, NOTIFY)]
+        #[qproperty(QString, gpu_label, READ, NOTIFY)]
         #[qproperty(i32, ram, READ, NOTIFY)]
         #[qproperty(i32, battery, READ, NOTIFY)]
         /// The bubble shows the settings instead of the readings.
@@ -203,6 +204,7 @@ pub struct PetViewRust {
     gpu_temp: i32,
     gpu_hot: bool,
     gpu_asleep: bool,
+    gpu_label: QString,
     ram: i32,
     battery: i32,
     settings_open: bool,
@@ -309,6 +311,7 @@ impl Default for PetViewRust {
             gpu_temp: -1,
             gpu_hot: false,
             gpu_asleep: false,
+            gpu_label: QString::default(),
             ram: -1,
             battery: -1,
             settings_open: false,
@@ -722,6 +725,8 @@ impl ffi::PetView {
             update!(gpu_temp, gpu_temp_changed, whole(vitals.gpu_temp()));
             update!(gpu_hot, gpu_hot_changed, self.hot.gpu);
             update!(gpu_asleep, gpu_asleep_changed, asleep);
+            let label = vitals.gpu.map_or("GPU", Gpu::label);
+            update!(gpu_label, gpu_label_changed, QString::from(label));
             update!(ram, ram_changed, whole(vitals.ram));
             update!(
                 battery,

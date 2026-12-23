@@ -196,6 +196,7 @@ mod tests {
             gpu: Some(Gpu::Awake {
                 load: Some(99.0),
                 temp: Some(90.0),
+                kind: None,
             }),
             ram: Some(95.0),
             battery: Some(Battery {

@@ -545,7 +545,7 @@ Item {
                 alarming: bubble.pet.cpuHot
             }
             Reading {
-                name: "GPU"
+                name: bubble.pet.gpuLabel
                 value: bubble.pet.gpu
                 temperature: bubble.pet.gpuTemp
                 alarming: bubble.pet.gpuHot

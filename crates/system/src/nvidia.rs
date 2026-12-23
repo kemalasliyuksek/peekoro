@@ -1,6 +1,6 @@
 use nvml_wrapper::Nvml;
 use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
-use peekoro_core::vitals::Gpu;
+use peekoro_core::vitals::{Gpu, GpuKind};
 
 pub struct Nvidia(Nvml);
 
@@ -19,6 +19,7 @@ impl Nvidia {
                 .temperature(TemperatureSensor::Gpu)
                 .ok()
                 .map(|t| t as f32),
+            kind: Some(GpuKind::Discrete),
         })
     }
 }

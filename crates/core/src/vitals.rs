@@ -27,7 +27,31 @@ pub enum Gpu {
     Awake {
         load: Option<f32>,
         temp: Option<f32>,
+        kind: Option<GpuKind>,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GpuKind {
+    /// Part of the processor.
+    Integrated,
+    /// A graphics card of its own.
+    Discrete,
+}
+
+impl Gpu {
+    pub fn label(self) -> &'static str {
+        let kind = match self {
+            // The one in the processor never switches itself off
+            Gpu::Asleep => Some(GpuKind::Discrete),
+            Gpu::Awake { kind, .. } => kind,
+        };
+        match kind {
+            Some(GpuKind::Integrated) => "iGPU",
+            Some(GpuKind::Discrete) => "dGPU",
+            None => "GPU",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -150,6 +174,7 @@ mod tests {
             gpu: Some(Gpu::Awake {
                 load: None,
                 temp: Some(88.0),
+                kind: None,
             }),
             ..Vitals::default()
         };

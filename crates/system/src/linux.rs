@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use peekoro_core::vitals::{Battery, Gpu};
+use peekoro_core::vitals::{Battery, Gpu, GpuKind};
 
 const NVIDIA: &str = "0x10de";
 const AMD: &str = "0x1002";
@@ -136,7 +136,18 @@ fn amd_gpu_in(root: &Path) -> Option<Gpu> {
             .first()
             .and_then(|hwmon| number(hwmon.join("temp1_input")))
             .map(|millidegrees| millidegrees / 1000.0),
+        kind: amd_kind(&device),
     })
+}
+
+/// The driver reports integrated and discrete ones in different formats. The third byte tells
+/// which: see `gpu_metrics_v1_0` and later in the kernel's `kgd_pp_interface.h`.
+fn amd_kind(device: &Path) -> Option<GpuKind> {
+    match fs::read(device.join("gpu_metrics")).ok()?.get(2)? {
+        1 => Some(GpuKind::Discrete),
+        2 | 3 => Some(GpuKind::Integrated),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -220,6 +231,20 @@ mod tests {
     }
 
     #[test]
+    fn tells_integrated_graphics_by_the_metrics_format() {
+        for (name, metrics, kind) in [
+            ("m1", "\u{78}\0\u{1}\u{3}", Some(GpuKind::Discrete)),
+            ("m2", "\u{78}\0\u{2}\u{1}", Some(GpuKind::Integrated)),
+            ("m3", "\u{78}\0\u{3}\0", Some(GpuKind::Integrated)),
+            ("m9", "\u{78}\0\u{9}\0", None),
+            ("m0", "", None),
+        ] {
+            let tree = Tree::new(name, &[("gpu_metrics", metrics)]);
+            assert_eq!(amd_kind(&tree.0), kind, "{name}");
+        }
+    }
+
+    #[test]
     fn prefers_the_real_card_and_leaves_sleeping_ones_alone() {
         let tree = Tree::new(
             "gpu",
@@ -233,6 +258,7 @@ mod tests {
                 ("card2/device/mem_info_vram_total", "17163091968"),
                 ("card2/device/gpu_busy_percent", "61"),
                 ("card2/device/hwmon/hwmon4/temp1_input", "54000"),
+                ("card2/device/gpu_metrics", "\u{78}\0\u{1}\u{3}"),
                 ("card2-DP-1/device/vendor", AMD),
             ],
         );
@@ -241,9 +267,11 @@ mod tests {
             amd_gpu_in(&tree.0),
             Some(Gpu::Awake {
                 load: Some(61.0),
-                temp: Some(54.0)
+                temp: Some(54.0),
+                kind: Some(GpuKind::Discrete),
             })
         );
+        assert_eq!(amd_kind(&tree.0.join("card1/device")), None);
         assert!(!nvidia_is_asleep_in(Path::new("/nonexistent")));
     }
 }
