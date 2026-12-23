@@ -6,7 +6,7 @@ from PIL import Image
 import blocks
 from edge_peek import E, EH, edge
 from poses import GY, H, MORPHS, SWEAT, W, cell, flush, walk
-from spin import TURNS, spin
+from spin import chase
 
 KEY = (1, 2, 3)
 BAND = 4  # rows per click rectangle: close to the outline, few rectangles
@@ -181,8 +181,8 @@ def with_arms(frames):
 
 def chasing_tail():
     """Notices its tail, goes round after it twice, then looks puzzled."""
-    noticing = [standing(22, f) for f in range(9)]
-    round_and_round = [on_ground(spin(MORPHS[0], turn, f, KEY, KEY)) for f, turn in enumerate(TURNS)]
+    noticing = [standing(22, f) for f in (0, 1, *range(12, 20))]
+    round_and_round = [on_ground(frame) for frame in chase(MORPHS[0], KEY, KEY)]
     return noticing + round_and_round + [standing(22, f) for f in range(10, 24)]
 
 

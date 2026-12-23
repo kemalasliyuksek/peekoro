@@ -3,11 +3,13 @@ import math
 from PIL import Image
 from poses import BG, BODY, CX, GR, GY, H, HEAD, WH, W
 
-TIP = -62  # how close the tip gets to the nose, in degrees
+WRAP = 118  # how far the tail reaches around the body, in degrees
+GLANCE = 55  # how far the head turns away from where the body faces, towards the tail
 
 
-def spin(q, turn, f=0, bg=BG, gr=GR):
-    """turn: where it faces, in degrees. 0 is us, -90 is left, 180 is away."""
+def spin(q, turn, f=0, bg=BG, gr=GR, bend=1):
+    """turn: where the body faces, in degrees. 0 is us, -90 is left, 180 is away.
+    bend: 0 looks straight ahead with the tail on its left, 1 looks right with the tail there."""
     im = Image.new("RGB", (W, H), bg)
 
     def p(x, y, c):
@@ -25,9 +27,12 @@ def spin(q, turn, f=0, bg=BG, gr=GR):
         a = math.radians(turn + angle)
         return radius * math.sin(a), radius * math.cos(a)
 
+    def head(angle, radius):
+        return around(angle + GLANCE * bend, radius)
+
     r(0, GY, W, H - GY, gr)
     bob = (f // 2) % 2
-    lean = around(-90, 1.5)[0]  # into the turn
+    lean = around(90, 1.5)[0] * bend  # towards the tail
     top = GY - 20 + bob
     hx, by = CX - 11 + round(lean), top + 11 - bob
     middle = CX - 0.5
@@ -36,7 +41,7 @@ def spin(q, turn, f=0, bg=BG, gr=GR):
     tail = []
     for i in range(34):
         u = i / 33
-        x, z = around(-180 + (180 + TIP) * u, 7 + 11 * min(1, u * 1.6))
+        x, z = around(180 + WRAP * (1 - 2 * bend) * u, 7 + 11 * min(1, u * 1.6))
         tail.append((middle + x, GY - 6 + z * 0.16 - 2 * u, z, 2.3 - 1.3 * u * u, u))
 
     def draw_tail(near):
@@ -51,7 +56,7 @@ def spin(q, turn, f=0, bg=BG, gr=GR):
 
     def gills(near):
         for side in (-1, 1):
-            x, z = around(90 * side, 10)
+            x, z = head(90 * side, 10)
             if (z > 0) != near:
                 continue
             reach = x / 10  # seen from the end when it points at us
@@ -89,32 +94,39 @@ def spin(q, turn, f=0, bg=BG, gr=GR):
             if k != ".":
                 p(hx + x, top + y, q[k])
     for side in (-1, 1):  # eyes and cheeks slide around the head
-        x, z = around(37 * side - 8, 11)
+        x, z = head(37 * side, 11)
         if z > 1:
             w = 3 if z > 5 else 2
             ex = hx + 11 + x - w / 2
             ex = max(hx, min(hx + 22 - w, ex))
             r(ex, top + 4, w, 3, q["eye"])
             p(ex, top + 4, WH)
-        x, z = around(58 * side, 11)
+        x, z = head(58 * side, 11)
         if z > 1:
             r(hx + 10 + x, top + 8, 2, 1, q["cheek"])
-    x, z = around(0, 11)
+    x, z = head(0, 11)
     if z > 2:
         w = 6 if z > 7 else 4
         mx = hx + 11 + x - w / 2
         r(mx, top + 7, w, 1, q["m"])
         r(mx + 1, top + 8, w - 2, 1, q["m"])
     if z < -2:  # fin on the back of the head
-        bx, _ = around(180, 9)
+        bx, _ = head(180, 9)
         r(hx + 10 + bx, top + 1, 2, 9, q["g2"])
     gills(True)
     draw_tail(True)
     return im
 
 
-# Speeds up gently, goes round twice, slows down
-TURNS = [0, -4, -12, -24]
+# Stands until the head is bent, speeds up gently, goes round twice, slows down
+TURNS = [0, 0, 0, 0, 0, -4, -12, -24]
 while TURNS[-1] > -690:
     TURNS.append(TURNS[-1] - 15)
-TURNS += [-705, -713, -718, -720]
+TURNS += [-705, -713, -718, -720, -720, -720, -720, -720]
+
+
+def chase(q, bg=BG, gr=GR):
+    """The head bends towards the tail first and straightens up last."""
+    last = len(TURNS) - 1
+    bends = [min(1, (f + 1) / 6, (last - f + 1) / 6) for f in range(last + 1)]
+    return [spin(q, turn, f, bg, gr, bend) for f, (turn, bend) in enumerate(zip(TURNS, bends))]
