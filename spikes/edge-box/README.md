@@ -1,0 +1,24 @@
+# Edge box experiment
+
+A plain box stands in for the pet, to test how it can live on a KDE Wayland screen edge. Not product code.
+
+`box` is the pet. `probe` plays the user with a fake pointer and the window underneath.
+`run.sh <build dir> <mode> [scale]` runs both in a hidden KWin session and prints what each one received.
+
+## Result (KWin 6.8.4, Qt 6.12.1, LayerShellQt 6.8.4)
+
+Use the `unmap` mode: a 1px layer-shell strip that hides itself as soon as it is touched and
+returns 150 ms later. A second enter means the pointer is resting there.
+
+| Mode | Outcome |
+| --- | --- |
+| `strip`: always there | Works, but swallows clicks on the last pixel, such as on scrollbars |
+| `yield`: empties its input region | KWin keeps the old pointer focus until the pointer moves, so clicks are still swallowed |
+| `unmap`: hides itself | Passes every check, at scales 1, 1.25 and 1.5 |
+| `kde`: `kde_screen_edge_manager_v1` | KWin crashed in the test session, and the protocol says regular clients must not use it |
+
+Checked: passing by, clicking and dragging on the edge, resting, clicking on and beside the shape,
+keyboard focus, entering fullscreen while shown, and resting on the edge during fullscreen.
+
+- The top layer stays below a fullscreen window without extra code.
+- Not covered: a real mouse, several monitors, and other compositors.

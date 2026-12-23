@@ -1,0 +1,89 @@
+// Plays the user and the window underneath: moves a fake pointer, reports what reaches it.
+#include "log.h"
+#include <functional>
+#include "qwayland-fake-input.h"
+#include <QGuiApplication>
+#include <QKeyEvent>
+#include <QPainter>
+#include <QRasterWindow>
+#include <QScreen>
+#include <QTimer>
+#include <QWaylandClientExtension>
+#include <linux/input-event-codes.h>
+#include <deque>
+
+class FakeInput : public QWaylandClientExtensionTemplate<FakeInput>, public QtWayland::org_kde_kwin_fake_input
+{
+public:
+    FakeInput() : QWaylandClientExtensionTemplate(4) { initialize(); }
+};
+
+class Under : public QRasterWindow
+{
+protected:
+    void mousePressEvent(QMouseEvent *e) override
+    {
+        say("UNDER", QString("press %1,%2").arg(e->position().x()).arg(e->position().y()));
+    }
+    void mouseReleaseEvent(QMouseEvent *) override { say("UNDER", "release"); }
+    void keyPressEvent(QKeyEvent *) override { say("UNDER", "key"); }
+    void focusOutEvent(QFocusEvent *) override { say("UNDER", "LOST FOCUS"); }
+    void paintEvent(QPaintEvent *) override { QPainter(this).fillRect(QRect(QPoint(), size()), Qt::darkGray); }
+};
+
+int main(int argc, char **argv)
+{
+    QGuiApplication app(argc, argv);
+    Under under;
+    under.setFlags(Qt::FramelessWindowHint);
+    under.showMaximized();
+    FakeInput input;
+
+    std::deque<std::pair<int, std::function<void()>>> steps;
+    const auto then = [&](int waitMs, std::function<void()> f) { steps.emplace_back(waitMs, std::move(f)); };
+    const auto title = [&](QString t) { then(1100, [t] { say("----", t); }); };
+    const auto move = [&](int wait, double x, double y) {
+        then(wait, [&, x, y] { input.pointer_motion_absolute(wl_fixed_from_double(x), wl_fixed_from_double(y)); });
+    };
+    const auto click = [&](int wait) {
+        then(wait, [&] { input.button(BTN_LEFT, 1); input.button(BTN_LEFT, 0); });
+    };
+    const auto key = [&](int wait) {
+        then(wait, [&] { input.keyboard_key(KEY_A, 1); input.keyboard_key(KEY_A, 0); });
+    };
+
+    const QSize screen = app.primaryScreen()->size();
+    const double edge = screen.width() - 0.5, height = screen.height() * 0.25, middle = screen.width() / 2.0;
+    then(900, [&] {
+        input.authenticate("probe", "test");
+        say("----", QString("screen %1x%2 dpr %3 input=%4").arg(screen.width()).arg(screen.height()).arg(app.primaryScreen()->devicePixelRatio()).arg(input.isActive()));
+    });
+    move(50, middle, height); click(50); key(50);
+    title("1 passing by: no show");            move(10, edge, height); move(60, middle, height);
+    title("2 click edge after 30ms: UNDER");   move(10, edge, height); click(30); move(20, middle, height);
+    title("3 click edge after 100ms: UNDER");  move(10, edge, height); click(100); move(20, middle, height);
+    title("4 rest on edge: show, key stays UNDER"); move(10, edge, height); key(700);
+    title("5 click the shape: BOX, key UNDER"); move(10, edge - 40, height); click(80); key(80);
+    title("6 click beside the shape: UNDER");  move(10, edge - 130, height); click(80);
+    title("7 left: hide; edge lower down: no show"); move(10, middle, height); move(700, edge, screen.height() * 0.75);
+    title("8 drag along the edge for 0.8s: no show, UNDER gets press and release");
+    move(10, edge, height); then(30, [&] { input.button(BTN_LEFT, 1); });
+    for (int i = 0; i < 16; ++i) move(50, edge, height - 40 + i * 5);
+    then(10, [&] { input.button(BTN_LEFT, 0); }); move(5, middle, height);
+    title("9 fullscreen while shown: click UNDER"); move(10, edge, height); then(600, [&] { under.showFullScreen(); });
+    move(400, edge - 40, height); click(80); move(50, middle, height); then(600, [&] { under.showMaximized(); });
+    title("10 fullscreen: no show, click UNDER"); move(10, middle, height);
+    then(200, [&] { under.showFullScreen(); });
+    move(600, edge, height); then(500, [&] { input.pointer_motion_absolute(wl_fixed_from_double(edge - 40), wl_fixed_from_double(height)); }); click(100);
+    then(1200, [&] { app.quit(); });
+
+    std::function<void()> next = [&] {
+        if (steps.empty())
+            return;
+        auto [wait, f] = steps.front();
+        steps.pop_front();
+        QTimer::singleShot(wait, Qt::PreciseTimer, &app, [&, f] { f(); next(); });
+    };
+    next();
+    return app.exec();
+}
