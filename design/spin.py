@@ -4,12 +4,12 @@ from PIL import Image
 from poses import BG, BODY, CX, GR, GY, H, HEAD, WH, W
 
 WRAP = 118  # how far the tail reaches around the body, in degrees
-GLANCE = 55  # how far the head turns away from where the body faces, towards the tail
+GLANCE = -55  # how far the head turns ahead of the body, towards the tail
 
 
 def spin(q, turn, f=0, bg=BG, gr=GR, bend=1):
     """turn: where the body faces, in degrees. 0 is us, -90 is left, 180 is away.
-    bend: 0 looks straight ahead with the tail on its left, 1 looks right with the tail there."""
+    bend: 0 looks straight ahead, 1 looks left at the tip of the tail."""
     im = Image.new("RGB", (W, H), bg)
 
     def p(x, y, c):
@@ -32,16 +32,16 @@ def spin(q, turn, f=0, bg=BG, gr=GR, bend=1):
 
     r(0, GY, W, H - GY, gr)
     bob = (f // 2) % 2
-    lean = around(90, 1.5)[0] * bend  # towards the tail
+    lean = around(-90, 1.5)[0] * bend  # towards the tail
     top = GY - 20 + bob
     hx, by = CX - 11 + round(lean), top + 11 - bob
     middle = CX - 0.5
 
     # The tail wraps around from behind; its near half is drawn over the body
     tail = []
-    for i in range(34):
-        u = i / 33
-        x, z = around(180 + WRAP * (1 - 2 * bend) * u, 7 + 11 * min(1, u * 1.6))
+    for i in range(80):  # close enough to leave no gaps
+        u = i / 79
+        x, z = around(180 + WRAP * u, 7 + 11 * min(1, u * 1.6))
         tail.append((middle + x, GY - 6 + z * 0.16 - 2 * u, z, 2.3 - 1.3 * u * u, u))
 
     def draw_tail(near):
