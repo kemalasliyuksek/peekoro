@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use crate::presence::{Goal, Presence, Timing};
-use crate::shapes::{HINT, HOT, IDLE, PEEK, WALK};
+use crate::shapes::{COOL, HINT, HOT, IDLE, PEEK, WALK};
 use crate::trigger::Trigger;
 
 /// x, y, width, height
@@ -36,6 +36,8 @@ pub enum Sheet {
     Walk,
     Idle,
     Hot,
+    /// Shaking the sweat off, once, on the way from hot back to idle.
+    Cool,
 }
 
 impl Sheet {
@@ -46,6 +48,7 @@ impl Sheet {
             Sheet::Walk => &WALK,
             Sheet::Idle => &IDLE,
             Sheet::Hot => &HOT,
+            Sheet::Cool => &COOL,
         }
     }
 
@@ -57,7 +60,7 @@ impl Sheet {
         match self {
             Sheet::Hint => (HINT_WIDTH, STAGE_HEIGHT),
             Sheet::Peek => (PEEK_WIDTH, STAGE_HEIGHT),
-            Sheet::Walk | Sheet::Idle | Sheet::Hot => (POSE_WIDTH, 46),
+            Sheet::Walk | Sheet::Idle | Sheet::Hot | Sheet::Cool => (POSE_WIDTH, 46),
         }
     }
 }
@@ -80,6 +83,8 @@ pub struct Pet {
     /// Time since the paws started to tap, if they are tapping.
     tapping: Option<Duration>,
     hot: bool,
+    /// Time since it stopped being hot, while it shakes the sweat off.
+    cooling: Option<Duration>,
 }
 
 impl Default for Pet {
@@ -90,6 +95,7 @@ impl Default for Pet {
             resting: Duration::ZERO,
             tapping: None,
             hot: false,
+            cooling: None,
         }
     }
 }
@@ -107,6 +113,11 @@ impl Pet {
 
     /// Whether the computer is too hot, which shows on its face.
     pub fn set_hot(&mut self, hot: bool) {
+        if hot {
+            self.cooling = None;
+        } else if self.hot && self.is_out() {
+            self.cooling = Some(Duration::ZERO);
+        }
         self.hot = hot;
     }
 
@@ -143,6 +154,15 @@ impl Pet {
         } else {
             Duration::ZERO
         };
+        if let Some(time) = self.cooling {
+            let time = time + elapsed;
+            let done = time >= FRAME_TIME * COOL.len() as u32;
+            self.cooling = (self.is_out() && !done).then_some(time);
+            if done {
+                // Idle takes over from its first frame
+                self.resting = Duration::ZERO;
+            }
+        }
         if !self.is_visible() {
             self.trigger.arm();
         }
@@ -195,9 +215,17 @@ impl Pet {
             return peek(PEEK_LOOP + looped(PEEK.len() - PEEK_LOOP));
         }
         if reveal >= 2.0 {
+            let (sheet, frame) = match self.cooling {
+                Some(time) => (
+                    Sheet::Cool,
+                    (time.as_millis() / FRAME_TIME.as_millis()) as usize,
+                ),
+                None if self.hot => (Sheet::Hot, looped(HOT.len())),
+                None => (Sheet::Idle, looped(IDLE.len())),
+            };
             return Sprite {
-                sheet: if self.hot { Sheet::Hot } else { Sheet::Idle },
-                frame: looped(IDLE.len()),
+                sheet,
+                frame,
                 x: OUT_X,
                 y: POSE_TOP,
                 mirrored: false,
@@ -324,6 +352,52 @@ mod tests {
             ]
         );
         assert!(!pet.needs_ticks() && !pet.is_visible() && pet.is_trigger_shown());
+    }
+
+    fn out() -> Pet {
+        let mut pet = peeking();
+        pet.click();
+        run(&mut pet, 2000);
+        assert!(pet.is_out());
+        pet
+    }
+
+    #[test]
+    fn shakes_the_sweat_off_once_when_it_cools() {
+        let mut pet = out();
+        pet.set_hot(false);
+        assert_eq!(pet.sprite().sheet, Sheet::Idle);
+        pet.set_hot(true);
+        assert_eq!(pet.sprite().sheet, Sheet::Hot);
+        pet.set_hot(false);
+        let mut seen = Vec::new();
+        while pet.sprite().sheet == Sheet::Cool {
+            valid(&pet);
+            if seen.last() != Some(&pet.sprite().frame) {
+                seen.push(pet.sprite().frame);
+            }
+            // The next readings are cool too and must not start it again
+            pet.set_hot(false);
+            pet.tick(FRAME);
+        }
+        assert_eq!(seen, (0..COOL.len()).collect::<Vec<_>>());
+        assert_eq!((pet.sprite().sheet, pet.sprite().frame), (Sheet::Idle, 0));
+    }
+
+    #[test]
+    fn new_heat_or_leaving_ends_the_shake() {
+        let mut pet = out();
+        pet.set_hot(true);
+        pet.set_hot(false);
+        run(&mut pet, 500);
+        pet.set_hot(true);
+        assert_eq!(pet.sprite().sheet, Sheet::Hot);
+        pet.set_hot(false);
+        pet.close();
+        run(&mut pet, 100);
+        assert_eq!(pet.sprite().sheet, Sheet::Walk);
+        pet.set_hot(false);
+        assert_eq!(pet.cooling, None);
     }
 
     #[test]

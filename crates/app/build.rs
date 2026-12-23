@@ -23,6 +23,7 @@ fn main() {
         "assets/walk.png",
         "assets/idle.png",
         "assets/hot.png",
+        "assets/cool.png",
     ])
     .build();
 }

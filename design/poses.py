@@ -27,7 +27,11 @@ WAVE=[
 ]
 WOOD,WOOD_D=(178,122,78),(126,82,54)
 THINK="none"   # "paw": plain mitten on the chin, "none": head tilt and gills only
-ST=["idle","waving","thinking","typing","coffee break","peeking","sleeping","done!","error","GPU hot","limit low","wardrobe","needs approval","music","petted","walking","desk work"]
+ST=["idle","waving","thinking","typing","coffee break","peeking","sleeping","done!","error","GPU hot","limit low","wardrobe","needs approval","music","petted","walking","desk work","cooling off"]
+# Cooling off plays once, from hot back to idle: shake the sweat off, breathe out, smile
+SHAKE=[0,0,1,-2,2,-2,2,-2,2,-2,1,-1]+[0]*12
+HEAT=[1,1,.95,.88,.8,.7,.6,.5,.4,.3,.2,.1]+[0]*12
+DROPS=((3,-1,1.9,2.6),(3,1,1.5,2.0),(4,1,2.1,2.7),(5,-1,1.4,2.1),(5,-1,2.2,1.7),(6,1,1.8,2.4),(7,-1,1.8,2.7),(7,1,2.3,1.8),(8,1,1.4,2.3),(9,-1,2.0,2.1))   # frame, side, speed out and up
 WHEAD=["....llllllll........","..llcccccccccll.....",".lcccccccccccccl....","lcccccccccccccccll..","cccccccccccccccccccl","cccccccccccccccccccc","cccccccccccccccccccc","cccccccccccccccccccc","cccccccccccccccccccd",".cccccccccccccccccd.","..ccccccccccccccdd..","....ddddddddddd....."]
 WBODY=["..cccccccc",".cccccccww",".ccccccwww","ccccccwwww","ccccccwwww","ccccccwwww",".dcccccww."]
 STRIDE=[3,2,1,0,-1,-2,-3,-2,0,2,3,3]; LIFT=[0,0,0,0,0,0,0,1,2,2,1,0]; DIP=[1,1,0,0,0,0,1,1,0,0,0,0]
@@ -136,6 +140,9 @@ def cell(q,st,f,bg=BG,gr=GR):
     if st==14: hb=1 if f%8<4 else 0; blink=False; perk+=.3+.15*math.sin(ph*4)
     if st==15: hb=(f//3)%2; look=(1,0); lean=-1; perk-=.1
     if st==10: look=(1,1); mouth="flat"; perk=-.25+.1*math.sin(ph*2)
+    if st==17:
+        lean=SHAKE[f]; hb=1 if f<3 or 13<=f<=17 else 0; look=(0,0); blink=12<=f<=18; perk=-.35 if f<3 else -.1 if f<12 else -.5+.1*(f-12) if f<19 else .12
+        mouth="wavy" if f<12 else "breath" if f<18 else "smile"
     top=GY-21-jump; hy=top+hb; by=top+12; hx=x0-lean; cx=hx+11; bx=x0
     # tail: tapering, with a fin edge
     wag=math.sin(ph*(4 if st in(1,7) else 1))
@@ -147,6 +154,7 @@ def cell(q,st,f,bg=BG,gr=GR):
         for j,(oy,a0,ln) in enumerate(((2,.62,8),(5,.12,8),(8,-.35,7))):
             if (st in(1,12) and sd>0) or st==7: oy,a0,ln=((0,.8,8),(2,.26,9),(5,-.2,9))[j]   # fan sits just above the hand
             if st==2 and THINK=='none': perk_=perk; perk=perk_+(.3 if (sd>0)==(f<12) else -.25)
+            if st==17: a0=a0+sd*lean*.22   # gills whip after the head
             a=a0+perk*(1.15-.2*j)+.07*math.sin(ph*2+j*1.1)
             sx=hx+(1 if sd<0 else 20); sy=hy+oy
             if st==2 and THINK=='none': perk=perk_
@@ -173,7 +181,7 @@ def cell(q,st,f,bg=BG,gr=GR):
                 if k!=".": p(x+i,y+j,q["c" if left and k=="c" else k])
     sL=(bx+4,by+1); sR=(bx+16,by+1); hL=(bx+2,by+4); hR=(bx+17,by+4)
     if st==15: hL=(hL[0]+(1 if (f//3)%2 else -1),hL[1]); hR=(hR[0]+(1 if (f//3)%2 else -1),hR[1])
-    if st in(0,1,2,6,8,9,11,12,13,14,15): sL,sR,hL,hR=[(x,y+hb) for x,y in(sL,sR,hL,hR)]   # arms breathe with the head
+    if st in(0,1,2,6,8,9,11,12,13,14,15,17): sL,sR,hL,hR=[(x,y+hb) for x,y in(sL,sR,hL,hR)]   # arms breathe with the head
     if st==1: hR=(bx+(25 if (f//3)%2 else 22),by-(0 if (f//3)%2 else 2))
     if st==4: hR=(cx+2,hy+9) if 8<=f<=16 else (cx+6,by+3)
     if st==7: hL=(bx-2,by-1); hR=(bx+21,by-1)
@@ -191,7 +199,7 @@ def cell(q,st,f,bg=BG,gr=GR):
                 c=q[k]
                 if k=="c" and x>=19: c=tuple((a+b)//2 for a,b in zip(q["c"],q["d"]))
                 if k=="c" and q["spot"] and any(0<=x-a<2 and 0<=y-b<1+(a%2) for a,b in sp): c=q["spot"]
-                if st==9 and m is HEAD and y<6: t=(.8-.13*y)*(.85+.15*math.sin(ph*2)); c=tuple(int(a*(1-t)+b*t) for a,b in zip(c,(232,70,66)))
+                if st in(9,17) and m is HEAD and y<6: t=(.8-.13*y)*(.85+.15*math.sin(ph*2) if st==9 else .85*HEAT[f]); c=tuple(int(a*(1-t)+b*t) for a,b in zip(c,(232,70,66)))
                 p(X+x,Y+y,c)
     blit(BODY,bx,by,SPB); blit(HEAD,hx,hy,SPH)
     if st not in(3,7,10): arm(sL,hL)
@@ -200,13 +208,16 @@ def cell(q,st,f,bg=BG,gr=GR):
     ey=hy+4
     for e in(cx-8,cx+5):
         if st in(7,14): p(e-1+0,ey+2,q["eye"]);p(e,ey+1,q["eye"]);p(e+1,ey+0,q["eye"]);p(e+2,ey+1,q["eye"]);p(e+3,ey+2,q["eye"])
+        elif st==17 and 3<=f<=11:   # squeezed shut while shaking
+            s=1 if e<cx else -1; o=e if e<cx else e+2
+            p(o,ey,q["eye"]); p(o+s,ey+1,q["eye"]); p(o+2*s,ey+1,q["eye"]); p(o,ey+2,q["eye"])
         elif blink: r(e,ey+2,3,1,q["eye"])
         else:
             r(e+look[0],ey+look[1],3,3,q["eye"]); p(e+look[0],ey+look[1],WH)
             if st==8:
                 r(e,ey+1,3,1,q["c"]); p(e,ey+2,WH)
                 for a in range(4): p(e-(1 if e<cx else 0)+a,ey-1+((3-a)//2 if e<cx else a//2),q["eye"])
-            if st==9: r(e,ey,3,1,q["c"]); r(e-1,ey+1,5,1,q["eye"])
+            if st==9 or (st==17 and f<3): r(e,ey,3,1,q["c"]); r(e-1,ey+1,5,1,q["eye"])
     r(cx-10,hy+8,2,1,q["cheek"]); r(cx+8,hy+8,2,1,q["cheek"])
     my=hy+7; mc=q["m"]
     if mouth=="smile": r(cx-2,my+1,4,1,mc); p(cx-3,my,mc); p(cx+2,my,mc)
@@ -214,6 +225,7 @@ def cell(q,st,f,bg=BG,gr=GR):
     if mouth=="flat": r(cx-1,my+1,3,1,mc)
     if mouth=="wavy":
         for a in range(7): p(cx-4+a,my+1+(a+f//3)%2,mc)
+    if mouth=="breath": r(cx-1,my,2,2,mc)
     if mouth=="sad": r(cx-2,my+1,4,1,mc); p(cx-3,my+2,mc); p(cx+2,my+2,mc)
     # props
     def raised(fr,left=False):
@@ -289,6 +301,14 @@ def cell(q,st,f,bg=BG,gr=GR):
         for a,d in((hx+3,0),(hx+18,6)):
             u=(f+d)%12
             if u<8: r(a,hy+2+u//2,1,2,(130,206,250))
+    if st==17:
+        for a in((hx+3),(hx+18)):
+            if f<3: r(a,hy+2+f,1,2,(130,206,250))
+        for f0,sd,vx,vy in DROPS:
+            u=f-f0+1
+            if 1<=u<=8:
+                x,y=cx+sd*(7+vx*u),hy-2-vy*u+.42*u*u
+                if y<GY-1: r(x,y,2 if u<3 else 1,2,(130,206,250))
     if st==10:
         v=4-f//6; c=[RED,(240,150,70),(240,206,90),(110,200,120)][v-1]
         arm((bx+3,by+1),(bx+1,by+3)); arm((bx+17,by+1),(bx+19,by+3))

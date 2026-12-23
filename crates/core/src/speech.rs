@@ -16,6 +16,8 @@ enum Subject {
     FullRam,
     BusyCpu,
     BusyGpu,
+    /// Right after the heat, while the sweat is shaken off.
+    Cooled,
     Calm,
 }
 
@@ -73,6 +75,7 @@ impl Subject {
                 "The GPU is working hard. Is it a game?",
                 "Busy GPU. Can I watch too?",
             ],
+            Subject::Cooled => &["Ahh. Much better.", "Shook it off. Cool again."],
             Subject::Calm => &[
                 "All calm here.",
                 "Nice and quiet. I like it.",
@@ -109,7 +112,10 @@ impl Speech {
 
     /// `heat` is the same that shows on Peeko's face, so that both agree.
     pub fn update(&mut self, vitals: &Vitals, heat: Heat) {
-        let subject = Subject::of(vitals, heat);
+        let mut subject = Subject::of(vitals, heat);
+        if subject == Subject::Calm && self.current.is_some_and(|(s, _)| s.is_heat()) {
+            subject = Subject::Cooled;
+        }
         match self.current {
             Some((current, _)) if current == subject => self.other = 0,
             // Heat has already lasted, and the face changes with it, so the words cannot wait
@@ -133,13 +139,14 @@ mod tests {
     use super::*;
     use crate::vitals::{Battery, Gpu};
 
-    const ALL: [Subject; 7] = [
+    const ALL: [Subject; 8] = [
         Subject::LowBattery,
         Subject::HotCpu,
         Subject::HotGpu,
         Subject::FullRam,
         Subject::BusyCpu,
         Subject::BusyGpu,
+        Subject::Cooled,
         Subject::Calm,
     ];
 
@@ -202,6 +209,10 @@ mod tests {
         speech.update(&hot, CPU);
         assert!(Subject::HotCpu.lines().contains(&speech.line()));
         speech.update(&Vitals::default(), COOL);
+        assert!(Subject::Cooled.lines().contains(&speech.line()));
+        for _ in 0..STEADY {
+            speech.update(&Vitals::default(), COOL);
+        }
         assert!(Subject::Calm.lines().contains(&speech.line()));
     }
 

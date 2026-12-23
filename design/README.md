@@ -20,7 +20,7 @@ Everything the app tells the user comes from Peeko: no bare panels, pop-ups or s
 - Three gills per side in every pose, unless hidden behind the screen edge. They show the mood: up when happy, hanging when sad or asleep.
 - Arms are short, in one piece, start at the shoulder and have no elbow. They move with the body.
 - Paws are blunt and rounded. Use fingers only when a raised hand is the point (waving, celebrating, needing approval), and never move a single finger alone.
-- Thinking uses no hand.
+- Thinking uses no hand. Neither does cooling off: sweat is shaken off like water, not wiped.
 - Poses must not look human: no waist, no long torso, no spread arms at the edge.
 - At the screen edge, draw only what fits inside the screen. The body always runs past the edge, and only the tail shows above the head.
 - Keep the mouth level on a tilted head: at 5 px wide, a tilt breaks its shape.
