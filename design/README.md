@@ -39,6 +39,16 @@ To add one (low battery, a finished agent, rain...):
 
 The tests check that every mood has every sheet.
 
+## Acts
+
+An act is a little thing Peeko does once while it stands outside: a reaction to a click, or something that comes to its mind when nothing happens. Acts belong to a mood and start and end close to its `idle` pose. A change of mood and the close button always come first, and what Peeko says about an act never hides news about the computer.
+
+To add one:
+
+1. Draw it and add it to its mood in `MOODS` in `export_sprites.py`, under a name that is not one of the sheets above, then run it.
+2. Add it to `Act` in `crates/core/src/acts.rs` with a few words of at most 24 characters, or none.
+3. Add it to `reactions` or `fidgets`. Listed more than once means more often.
+
 ## Design rules
 
 - Three gills per side in every pose, unless hidden behind the screen edge. They show the mood: up when happy, hanging when sad or asleep.

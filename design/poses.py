@@ -27,7 +27,7 @@ WAVE=[
 ]
 WOOD,WOOD_D=(178,122,78),(126,82,54)
 THINK="none"   # "paw": plain mitten on the chin, "none": head tilt and gills only
-ST=["idle","waving","thinking","typing","coffee break","peeking","sleeping","done!","error","GPU hot","limit low","wardrobe","needs approval","music","petted","walking","desk work","cooling off","heating up"]
+ST=["idle","waving","thinking","typing","coffee break","peeking","sleeping","done!","error","GPU hot","limit low","wardrobe","needs approval","music","petted","walking","desk work","cooling off","heating up","giggle","surprise","dizzy","look around","gill flick","hot puff"]
 # Heating up plays once, from idle to hot: notice it, turn red, let off steam like a kettle, wilt
 WARM=[0,.08,.16,.28,.4,.52,.64,.78,.9,1,1,1,1,1,1,1,1,1]
 WILT=[.1,.15,.2,.15,.1,.05,.1,.2,.5,.6,.45,.2,0,-.15,-.3,-.4,-.4,-.35]
@@ -125,7 +125,7 @@ def walk(q,f,bg,gr,typ=False,hot=False):
 def cell(q,st,f,bg=BG,gr=GR):
     if st==15: return walk(q,f,bg,gr)
     if st==16: return walk(q,f,bg,gr,True)   # desk typing, kept for later
-    im=Image.new("RGB",(W,H),bg); clip=[W]
+    puff=st==24; im=Image.new("RGB",(W,H),bg); clip=[W]
     def p(x,y,c):
         x,y=int(round(x)),int(round(y))
         if 0<=x<clip[0] and 0<=y<H: im.putpixel((x,y),c)
@@ -157,9 +157,18 @@ def cell(q,st,f,bg=BG,gr=GR):
     if st==17:
         lean=SHAKE[f]; hb=1 if f<3 or 13<=f<=17 else 0; look=(0,0); blink=12<=f<=18; perk=-.35 if f<3 else -.1 if f<12 else -.5+.1*(f-12) if f<19 else .12
         mouth="wavy" if f<12 else "breath" if f<18 else "smile"
+    if st==24: f=6+f; st=18   # lets off steam again, already red
+    if st==19: lean=(1,-1)[f%2] if f<12 else 0; hb=f%2 if f<12 else 0; mouth="open" if f<12 else "smile"; perk=.25+.12*(-1)**f if f<12 else .1; blink=False
+    if st==20: jump=(2,3,2,0)[f] if f<4 else 0; hb=1 if f==4 else 0; mouth="breath" if f<9 else "smile"; perk=.6 if f<8 else .6-.12*(f-7); blink=f in(9,10)
+    if st==21:
+        lean=round(2*math.sin(f*2*math.pi/10)) if f<25 else 0; hb=1 if f%10<5 else 0; mouth="wavy" if f<25 else "smile"; perk=-.3 if f<25 else 0; blink=f in(25,26)
+    if st==22:
+        side=-1 if 2<=f<10 else 1 if 12<=f<20 else 0; look=(side,0); lean=-side; blink=f in(10,11,20); hb=1 if side and f%8<4 else 0; perk=.15 if side else 0
+    if st==23: perk=(0,.35,.6,.2,-.3,-.1,.45,.6,.2,-.25,-.1,0)[f]; blink=f in(4,5); hb=1 if f in(4,5,9) else 0
     if st==18:
         look=(0,-1) if f<5 else (0,0); perk=WILT[f]; jump=(0,1,2,1)[f-7] if 7<=f<=10 else 0; hb=1 if f==6 or f in(12,13,15) else 0
         mouth="smile" if f<2 else "flat" if f<7 else "breath" if f<11 else "wavy"; blink=f==5
+    if st>18: ph=0 if st!=21 else ph
     top=GY-21-jump; hy=top+hb; by=top+12; hx=x0-lean; cx=hx+11; bx=x0
     # tail: tapering, with a fin edge
     wag=math.sin(ph*(4 if st in(1,7) else 1))
@@ -198,7 +207,7 @@ def cell(q,st,f,bg=BG,gr=GR):
                 if k!=".": p(x+i,y+j,q["c" if left and k=="c" else k])
     sL=(bx+4,by+1); sR=(bx+16,by+1); hL=(bx+2,by+4); hR=(bx+17,by+4)
     if st==15: hL=(hL[0]+(1 if (f//3)%2 else -1),hL[1]); hR=(hR[0]+(1 if (f//3)%2 else -1),hR[1])
-    if st in(0,1,2,6,8,9,11,12,13,14,15,17,18): sL,sR,hL,hR=[(x,y+hb) for x,y in(sL,sR,hL,hR)]   # arms breathe with the head
+    if st in(0,1,2,6,8,9,11,12,13,14,15,17,18,19,20,21,22,23): sL,sR,hL,hR=[(x,y+hb) for x,y in(sL,sR,hL,hR)]   # arms breathe with the head
     if st==1: hR=(bx+(25 if (f//3)%2 else 22),by-(0 if (f//3)%2 else 2))
     if st==4: hR=(cx+2,hy+9) if 8<=f<=16 else (cx+6,by+3)
     if st==7: hL=(bx-2,by-1); hR=(bx+21,by-1)
@@ -216,7 +225,7 @@ def cell(q,st,f,bg=BG,gr=GR):
                 c=q[k]
                 if k=="c" and x>=19: c=tuple((a+b)//2 for a,b in zip(q["c"],q["d"]))
                 if k=="c" and q["spot"] and any(0<=x-a<2 and 0<=y-b<1+(a%2) for a,b in sp): c=q["spot"]
-                if st in(9,17,18) and m is HEAD and y<6: t=(.8-.13*y)*(.85+.15*math.sin(ph*2) if st==9 else .85*(HEAT if st==17 else WARM)[f]); c=tuple(int(a*(1-t)+b*t) for a,b in zip(c,(232,70,66)))
+                if st in(9,17,18) and m is HEAD and y<6: t=(.8-.13*y)*(.85+.15*math.sin(ph*2) if st==9 else .85*(1 if puff else (HEAT if st==17 else WARM)[f])); c=tuple(int(a*(1-t)+b*t) for a,b in zip(c,(232,70,66)))
                 p(X+x,Y+y,c)
     blit(BODY,bx,by,SPB); blit(HEAD,hx,hy,SPH)
     if st not in(3,7,10): arm(sL,hL)
@@ -224,10 +233,13 @@ def cell(q,st,f,bg=BG,gr=GR):
     # face
     ey=hy+4
     for e in(cx-8,cx+5):
-        if st in(7,14): p(e-1+0,ey+2,q["eye"]);p(e,ey+1,q["eye"]);p(e+1,ey+0,q["eye"]);p(e+2,ey+1,q["eye"]);p(e+3,ey+2,q["eye"])
+        if st in(7,14) or (st==19 and f<12): p(e-1+0,ey+2,q["eye"]);p(e,ey+1,q["eye"]);p(e+1,ey+0,q["eye"]);p(e+2,ey+1,q["eye"]);p(e+3,ey+2,q["eye"])
         elif (st==17 and 3<=f<=11) or (st==18 and 6<=f<=10):   # squeezed shut
             s=1 if e<cx else -1; o=e if e<cx else e+2
             p(o,ey,q["eye"]); p(o+s,ey+1,q["eye"]); p(o+2*s,ey+1,q["eye"]); p(o,ey+2,q["eye"])
+        elif st==20 and f<9: r(e-(1 if e<cx else 0),ey-1,4,4,q["eye"]); r(e-(1 if e<cx else 0),ey-1,2,2,WH)   # wide eyes
+        elif st==21 and f<25:   # spinning eyes
+            for a,b in(((0,0),(1,1),(2,2),(2,0),(0,2)),((1,0),(1,1),(1,2),(0,1),(2,1)))[f//2%2]: p(e+a,ey+b,q["eye"])
         elif blink: r(e,ey+2,3,1,q["eye"])
         else:
             r(e+look[0],ey+look[1],3,3,q["eye"]); p(e+look[0],ey+look[1],WH)
@@ -318,6 +330,12 @@ def cell(q,st,f,bg=BG,gr=GR):
         for a,d in((hx+3,0),(hx+18,6)):
             u=(f+d)%12
             if u<8: r(a,hy+2+u//2,1,2,(130,206,250))
+    if st==20 and f<8:
+        am=(255,214,110); r(cx,hy-12,2,5,am); r(cx,hy-6,2,2,am)
+    if st==21 and f<25:
+        for i in range(3):   # stars circle the head, dimmer behind it
+            a=f*.42+i*2.094; x,y=cx+12*math.cos(a),hy-4+2.4*math.sin(a); c=(255,222,110) if math.sin(a)>0 else (176,150,84)
+            p(x,y,c); p(x-1,y,c); p(x+1,y,c); p(x,y-1,c); p(x,y+1,c)
     if st==18:
         for dx,sd,d in((-5,-1,0),(0,0,0),(5,1,0),(-3,-.6,2),(3,.6,2)):   # one burst of steam, fanning out
             u=f-8-d

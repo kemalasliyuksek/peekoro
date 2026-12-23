@@ -90,7 +90,11 @@ QtObject {
             anchors.fill: parent
             hoverEnabled: true
             onContainsMouseChanged: root.pet.setHovered(containsMouse)
-            onClicked: root.pet.click()
+            onClicked: mouse => {
+                // Clicks on the bubble are not meant for Peeko
+                if (!root.pet.talking || mouse.x > bubble.x + bubble.width)
+                    root.pet.click();
+            }
         }
 
         Bubble {

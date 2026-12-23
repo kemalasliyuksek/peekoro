@@ -106,8 +106,13 @@ impl Speech {
         self.other = 0;
     }
 
-    pub fn line(&self) -> &'static str {
-        self.current.map_or(LOOKING, |(_, line)| line)
+    /// `aside` is what goes with something Peeko is doing. News about the computer comes first.
+    pub fn line(&self, aside: Option<&'static str>) -> &'static str {
+        match (self.current, aside) {
+            (Some((Subject::Calm | Subject::Cooled, _)), Some(aside)) => aside,
+            (Some((_, line)), _) => line,
+            (None, _) => LOOKING,
+        }
     }
 
     /// `heat` is the same that shows on Peeko's face, so that both agree.
@@ -205,44 +210,54 @@ mod tests {
         };
         let mut speech = Speech::default();
         speech.update(&hot, COOL);
-        assert!(Subject::Calm.lines().contains(&speech.line()));
+        assert!(Subject::Calm.lines().contains(&speech.line(None)));
         speech.update(&hot, CPU);
-        assert!(Subject::HotCpu.lines().contains(&speech.line()));
+        assert!(Subject::HotCpu.lines().contains(&speech.line(None)));
         speech.update(&Vitals::default(), COOL);
-        assert!(Subject::Cooled.lines().contains(&speech.line()));
+        assert!(Subject::Cooled.lines().contains(&speech.line(None)));
         for _ in 0..STEADY {
             speech.update(&Vitals::default(), COOL);
         }
-        assert!(Subject::Calm.lines().contains(&speech.line()));
+        assert!(Subject::Calm.lines().contains(&speech.line(None)));
     }
 
     #[test]
     fn keeps_to_its_subject_through_a_flicker() {
         let mut speech = Speech::default();
-        assert_eq!(speech.line(), LOOKING);
+        assert_eq!(speech.line(None), LOOKING);
         speech.update(&Vitals::default(), COOL);
-        let calm = speech.line();
+        let calm = speech.line(None);
         for _ in 0..5 {
             speech.update(&busy(), COOL);
             speech.update(&busy(), COOL);
             speech.update(&Vitals::default(), COOL);
-            assert_eq!(speech.line(), calm);
+            assert_eq!(speech.line(None), calm);
         }
         for _ in 0..STEADY {
             speech.update(&busy(), COOL);
         }
-        assert!(Subject::BusyCpu.lines().contains(&speech.line()));
+        assert!(Subject::BusyCpu.lines().contains(&speech.line(None)));
+    }
+
+    #[test]
+    fn an_aside_never_hides_news() {
+        let mut speech = Speech::default();
+        speech.update(&Vitals::default(), COOL);
+        assert_eq!(speech.line(Some("Wheee!")), "Wheee!");
+        speech.begin();
+        speech.update(&busy(), COOL);
+        assert_eq!(speech.line(Some("Wheee!")), speech.line(None));
     }
 
     #[test]
     fn says_something_else_on_the_next_visit() {
         let mut speech = Speech::default();
         speech.update(&Vitals::default(), COOL);
-        let first = speech.line();
+        let first = speech.line(None);
         speech.begin();
-        assert_eq!(speech.line(), LOOKING);
+        assert_eq!(speech.line(None), LOOKING);
         speech.update(&Vitals::default(), COOL);
-        assert_ne!(speech.line(), first);
+        assert_ne!(speech.line(None), first);
     }
 
     #[test]

@@ -1,5 +1,7 @@
 //! Exposes the pet to QML.
 
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
 use std::pin::Pin;
 use std::time::{Duration, Instant};
 
@@ -210,7 +212,8 @@ impl Default for PetViewRust {
             ram: -1,
             battery: -1,
             bubble: QRectF::default(),
-            pet: Pet::default(),
+            // The standard library's own source of a different number on every start
+            pet: Pet::new(RandomState::new().hash_one(0)),
             speech: Speech::default(),
             heat: HeatWatch::default(),
             hot: Heat::default(),
@@ -409,7 +412,11 @@ impl ffi::PetView {
         update!(talking, talking_changed, self.pet.is_out());
         if self.talking {
             // While the bubble fades out it keeps what it said last
-            update!(line, line_changed, QString::from(self.speech.line()));
+            update!(
+                line,
+                line_changed,
+                QString::from(self.speech.line(self.pet.aside()))
+            );
             update!(cpu, cpu_changed, whole(vitals.cpu));
             update!(cpu_temp, cpu_temp_changed, whole(vitals.cpu_temp));
             update!(cpu_hot, cpu_hot_changed, self.hot.cpu);
