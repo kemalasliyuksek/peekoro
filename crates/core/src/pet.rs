@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use crate::acts::{Act, Dice, SLEEPY, fidgets, games, reactions};
 use crate::presence::{Goal, Presence, Timing};
+use crate::settings::{Energy, Settings};
 pub use crate::shapes::SHEETS;
 use crate::shapes::frames;
 use crate::trigger::Trigger;
@@ -40,9 +41,8 @@ const GONE: f32 = 0.4;
 const FIDGET_EVERY: (Duration, Duration) = (Duration::from_secs(12), Duration::from_secs(30));
 /// And between two times it sits down.
 const GAME_EVERY: (Duration, Duration) = (Duration::from_secs(60), Duration::from_secs(120));
-/// Without a click or news for this long, it starts to yawn, and then falls asleep.
-const SLEEPY_AFTER: Duration = Duration::from_secs(240);
-const ASLEEP_AFTER: Duration = Duration::from_secs(300);
+/// It starts to yawn this long before it falls asleep.
+const SLEEPY_FOR: Duration = Duration::from_secs(60);
 const DREAM_EVERY: (Duration, Duration) = (Duration::from_secs(20), Duration::from_secs(45));
 const SNORE: &str = "Zzz...";
 /// This many clicks, each soon after the one before, make it dizzy.
@@ -240,6 +240,9 @@ pub struct Pet {
     /// Time outside without a click or news.
     undisturbed: Duration,
     asleep: bool,
+    settings: Settings,
+    /// Someone is busy with it, so it does nothing on its own.
+    attentive: bool,
     /// Clicks in a row and the time since the last one.
     clicks: (u8, Duration),
     dice: Dice,
@@ -267,6 +270,8 @@ impl Default for Pet {
             next_fidget: FIDGET_EVERY.0,
             undisturbed: Duration::ZERO,
             asleep: false,
+            settings: Settings::default(),
+            attentive: false,
             clicks: (0, Duration::ZERO),
             dice: Dice::new(0),
             since_shown: SHOW_PAUSE,
@@ -280,6 +285,28 @@ impl Pet {
         Self {
             dice: Dice::new(seed),
             ..Self::default()
+        }
+    }
+
+    pub fn configure(&mut self, settings: Settings) {
+        self.settings = settings;
+    }
+
+    /// While attentive it stays awake and starts nothing by itself.
+    pub fn set_attentive(&mut self, attentive: bool) {
+        if attentive && !self.attentive {
+            self.rouse();
+        }
+        self.attentive = attentive;
+    }
+
+    /// The more energy, the shorter the rest between two things it does by itself.
+    fn between(&mut self, (shortest, longest): (Duration, Duration)) -> Duration {
+        let rest = self.dice.between(shortest, longest);
+        match self.settings.energy {
+            Energy::Calm => rest * 3,
+            Energy::Normal => rest,
+            Energy::Playful => rest / 2,
         }
     }
 
@@ -303,7 +330,8 @@ impl Pet {
         self.aside = None;
         self.wanted = None;
         self.undisturbed = Duration::ZERO;
-        let news = mood.shows_itself() && self.since_shown >= SHOW_PAUSE;
+        let news =
+            mood.shows_itself() && self.settings.shows_heat && self.since_shown >= SHOW_PAUSE;
         let relief = std::mem::take(&mut self.owes_relief) && !mood.shows_itself();
         if (news || relief) && self.presence.show() {
             self.trigger.disarm();
@@ -384,19 +412,18 @@ impl Pet {
         self.asleep &= act == Act::Dream;
         if act == Act::Wake {
             // Nobody plays right after getting up
-            self.next_game = self.dice.between(GAME_EVERY.0, GAME_EVERY.1);
+            self.next_game = self.between(GAME_EVERY);
         }
         self.rest();
     }
 
     /// Until the next thing it does by itself.
     fn rest(&mut self) {
-        let (shortest, longest) = if self.asleep {
-            DREAM_EVERY
+        self.next_fidget = if self.asleep {
+            self.dice.between(DREAM_EVERY.0, DREAM_EVERY.1)
         } else {
-            FIDGET_EVERY
+            self.between(FIDGET_EVERY)
         };
-        self.next_fidget = self.dice.between(shortest, longest);
     }
 
     /// What it says about what it is doing.
@@ -441,8 +468,10 @@ impl Pet {
             None => self.go(next),
         }
 
-        if self.is_out() {
+        if self.is_out() && !self.attentive {
             self.undisturbed = self.undisturbed.saturating_add(elapsed);
+        } else if self.is_out() {
+            self.undisturbed = Duration::ZERO;
         } else {
             self.undisturbed = Duration::ZERO;
             self.wanted = None;
@@ -664,20 +693,25 @@ impl Pet {
 
     /// What comes to its mind, if it is time.
     fn idea(&mut self) -> Option<Act> {
+        if self.attentive {
+            return None;
+        }
         let due = self.next_fidget.is_zero();
         if self.asleep {
             return due.then_some(Act::Dream);
         }
-        if self.mood == Mood::Calm && self.undisturbed >= ASLEEP_AFTER {
+        let bedtime = self.settings.sleep.after();
+        let bedtime = bedtime.filter(|_| self.mood == Mood::Calm);
+        if bedtime.is_some_and(|b| self.undisturbed >= b) {
             return Some(Act::Doze);
         }
-        let sleepy = self.mood == Mood::Calm && self.undisturbed >= SLEEPY_AFTER;
+        let sleepy = bedtime.is_some_and(|b| self.undisturbed + SLEEPY_FOR >= b);
         if self.next_game.is_zero()
             && !sleepy
             && let Some(game) = self.dice.pick(games(self.mood), self.last_game)
         {
             self.last_game = Some(game);
-            self.next_game = self.dice.between(GAME_EVERY.0, GAME_EVERY.1);
+            self.next_game = self.between(GAME_EVERY);
             return Some(game);
         }
         if !due {
@@ -1296,6 +1330,56 @@ mod tests {
             }
             assert!(waited <= PATIENCE + FRAME * 4, "{waited:?} at {at}");
         }
+    }
+
+    #[test]
+    fn settings_decide_when_it_sleeps_and_how_much_it_does() {
+        let acts_in = |settings: Settings, seconds: u64| {
+            let mut pet = out();
+            pet.configure(settings);
+            let (mut count, mut last) = (0, None);
+            for _ in 0..seconds * 1000 / 16 {
+                pet.tick(FRAME);
+                let act = acting(&pet);
+                count += (act.is_some() && act != last) as u32;
+                last = act;
+            }
+            (count, pet.asleep)
+        };
+        let mut settings = Settings::parse("sleep = never\nenergy = calm");
+        let (calm, asleep) = acts_in(settings, 1200);
+        assert!(!asleep);
+        settings.energy = Energy::Playful;
+        assert!(acts_in(settings, 1200).0 > 2 * calm);
+        assert!(!acts_in(Settings::parse("sleep = late"), 800).1);
+        assert!(acts_in(Settings::parse("sleep = late"), 960).1);
+    }
+
+    #[test]
+    fn keeps_still_and_awake_while_someone_is_busy_with_it() {
+        let mut pet = asleep();
+        pet.set_attentive(true);
+        soon(&mut pet, Sheet::Act(Act::Wake));
+        run(&mut pet, 3000);
+        for _ in 0..400 {
+            run(&mut pet, 1000);
+            assert_eq!(pet.sprite().sheet, Sheet::Idle);
+        }
+        pet.click();
+        soon_acts(&mut pet);
+        pet.set_attentive(false);
+        run(&mut pet, 330_000);
+        assert!(pet.asleep);
+    }
+
+    #[test]
+    fn stays_inside_when_it_is_told_not_to_show_heat() {
+        let mut pet = Pet::default();
+        pet.configure(Settings::parse("shows_heat = false"));
+        pet.feel(Mood::Hot, SECOND);
+        run(&mut pet, 3000);
+        assert!(!pet.is_visible());
+        assert_eq!(pet.sprite().mood, Mood::Hot);
     }
 
     fn asleep() -> Pet {

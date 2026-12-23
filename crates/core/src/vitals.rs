@@ -2,10 +2,8 @@
 
 use std::time::Duration;
 
-/// Gaming laptops work at 80 to 90 degrees all day. Some hold themselves at 93 to 94 under any load,
-/// so a higher limit would never be reached there.
-const CPU_HOT: f32 = 93.0;
-const GPU_HOT: f32 = 87.0;
+use crate::settings::Settings;
+
 /// Once hot, it has to cool this far below the limit. Otherwise Peeko's face would flicker while
 /// the temperature wanders around it.
 const COOLED: f32 = 3.0;
@@ -75,10 +73,20 @@ pub struct HeatWatch {
 }
 
 impl HeatWatch {
-    pub fn update(&mut self, vitals: &Vitals, elapsed: Duration) -> Heat {
+    pub fn update(&mut self, vitals: &Vitals, settings: &Settings, elapsed: Duration) -> Heat {
         Heat {
-            cpu: lasts(&mut self.cpu, vitals.cpu_temp, CPU_HOT, elapsed),
-            gpu: lasts(&mut self.gpu, vitals.gpu_temp(), GPU_HOT, elapsed),
+            cpu: lasts(
+                &mut self.cpu,
+                vitals.cpu_temp,
+                settings.cpu_limit(),
+                elapsed,
+            ),
+            gpu: lasts(
+                &mut self.gpu,
+                vitals.gpu_temp(),
+                settings.gpu_limit(),
+                elapsed,
+            ),
         }
     }
 }
@@ -100,6 +108,7 @@ fn lasts(hot_for: &mut Duration, temp: Option<f32>, limit: f32, elapsed: Duratio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::Setting;
 
     fn cpu_heat(temps: &[f32]) -> Vec<bool> {
         let mut watch = HeatWatch::default();
@@ -110,7 +119,9 @@ mod tests {
                     cpu_temp: Some(temp),
                     ..Vitals::default()
                 };
-                watch.update(&vitals, Duration::from_secs(1)).cpu
+                watch
+                    .update(&vitals, &Settings::default(), Duration::from_secs(1))
+                    .cpu
             })
             .collect()
     }
@@ -142,8 +153,13 @@ mod tests {
             }),
             ..Vitals::default()
         };
-        let heat = watch.update(&vitals, HOT_FOR);
+        let mut settings = Settings::default();
+        let heat = watch.update(&vitals, &settings, HOT_FOR);
         assert_eq!((heat.cpu, heat.gpu), (false, true));
+        for _ in 0..10 {
+            settings.step(Setting::GpuLimit, true);
+        }
+        assert!(!watch.update(&vitals, &settings, HOT_FOR).any());
     }
 
     #[test]
@@ -152,7 +168,11 @@ mod tests {
             gpu: Some(Gpu::Asleep),
             ..Vitals::default()
         };
-        assert!(!HeatWatch::default().update(&sleeping, HOT_FOR).any());
+        assert!(
+            !HeatWatch::default()
+                .update(&sleeping, &Settings::default(), HOT_FOR)
+                .any()
+        );
         assert_eq!(sleeping.gpu_load(), None);
     }
 }

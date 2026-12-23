@@ -4,6 +4,7 @@ pub mod acts;
 pub mod pet;
 pub mod placement;
 pub mod presence;
+pub mod settings;
 mod shapes;
 pub mod speech;
 pub mod trigger;

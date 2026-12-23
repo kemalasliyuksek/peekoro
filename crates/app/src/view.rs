@@ -8,14 +8,18 @@ use std::time::{Duration, Instant};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QRectF, QString, QStringList};
 use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
-use peekoro_core::placement::{DEFAULT_ANCHOR, top_margin};
+use peekoro_core::placement::top_margin;
+use peekoro_core::settings::{Closing, Setting, Settings};
 use peekoro_core::speech::Speech;
 use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
 
 use crate::readings::{Reading, Readings};
+use crate::storage;
 
 /// Size of one sprite pixel, before rounding it to whole screen pixels.
 const SPRITE_SCALE: f64 = 3.0;
+const ASKING: &str = "What should I change?";
+const NOT_SAVED: &str = "I couldn't save that.";
 /// After a stall, continue from where it was instead of leaping ahead.
 const LONGEST_TICK: Duration = Duration::from_millis(100);
 /// Frames to wait until the window has surely taken over the pointer. The first one may have
@@ -93,6 +97,13 @@ pub mod ffi {
         #[qproperty(bool, gpu_asleep, READ, NOTIFY)]
         #[qproperty(i32, ram, READ, NOTIFY)]
         #[qproperty(i32, battery, READ, NOTIFY)]
+        /// The bubble shows the settings instead of the readings.
+        #[qproperty(bool, settings_open, READ, NOTIFY)]
+        #[qproperty(QStringList, setting_names, READ, CONSTANT)]
+        #[qproperty(QStringList, setting_values, READ, NOTIFY)]
+        /// Height on the screen edge, 0 = top, 1 = bottom.
+        #[qproperty(f64, anchor, READ, NOTIFY)]
+        #[qproperty(bool, closes_outside, READ, NOTIFY)]
         /// Where the bubble is in the window, so that it takes the pointer too.
         #[qproperty(QRectF, bubble)]
         type PetView = super::PetViewRust;
@@ -110,6 +121,16 @@ pub mod ffi {
         fn close(self: Pin<&mut Self>);
 
         #[qinvokable]
+        fn toggle_settings(self: Pin<&mut Self>);
+
+        /// One step to the next or the previous value of a setting, counted as in `settingNames`.
+        #[qinvokable]
+        fn step_setting(self: Pin<&mut Self>, index: i32, up: bool);
+
+        #[qinvokable]
+        fn reset_settings(self: Pin<&mut Self>);
+
+        #[qinvokable]
         fn tap(self: Pin<&mut Self>);
 
         /// Milliseconds until the next tap, given a random number from 0 to 1.
@@ -125,7 +146,7 @@ pub mod ffi {
         unsafe fn tick(self: Pin<&mut Self>, window: *mut QQuickWindow);
 
         #[qinvokable]
-        fn top_margin(&self, screen_height: i32, window_height: i32) -> i32;
+        fn top_margin(&self, screen_height: i32, window_height: i32, anchor: f64) -> i32;
     }
 
     impl cxx_qt::Threading for PetView {}
@@ -161,7 +182,16 @@ pub struct PetViewRust {
     gpu_asleep: bool,
     ram: i32,
     battery: i32,
+    settings_open: bool,
+    setting_names: QStringList,
+    setting_values: QStringList,
+    anchor: f64,
+    closes_outside: bool,
     bubble: QRectF,
+
+    settings: Settings,
+    /// The last change could not be written down.
+    not_saved: bool,
 
     pet: Pet,
     speech: Speech,
@@ -176,12 +206,21 @@ pub struct PetViewRust {
     shape: (Vec<i32>, f64, QRectF),
 }
 
+fn shown(settings: &Settings) -> QStringList {
+    let values = Setting::ALL.map(|setting| QString::from(&settings.shown(setting)));
+    values.iter().collect()
+}
+
 fn sheet_name(mood: Mood, sheet: Sheet) -> QString {
     QString::from(&format!("{}-{}", mood.name(), sheet.name()))
 }
 
 impl Default for PetViewRust {
     fn default() -> Self {
+        let settings = storage::load();
+        // The standard library's own source of a different number on every start
+        let mut pet = Pet::new(RandomState::new().hash_one(0));
+        pet.configure(settings);
         Self {
             trigger_shown: true,
             pet_shown: false,
@@ -215,9 +254,18 @@ impl Default for PetViewRust {
             gpu_asleep: false,
             ram: -1,
             battery: -1,
+            settings_open: false,
+            setting_names: Setting::ALL
+                .map(|setting| QString::from(setting.label()))
+                .iter()
+                .collect(),
+            setting_values: shown(&settings),
+            anchor: settings.anchor(),
+            closes_outside: settings.closing == Closing::Outside,
             bubble: QRectF::default(),
-            // The standard library's own source of a different number on every start
-            pet: Pet::new(RandomState::new().hash_one(0)),
+            settings,
+            not_saved: false,
+            pet,
             speech: Speech::default(),
             heat: HeatWatch::default(),
             hot: Heat::default(),
@@ -258,6 +306,52 @@ impl ffi::PetView {
 
     fn close(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().pet.close();
+        self.publish();
+    }
+
+    fn toggle_settings(mut self: Pin<&mut Self>) {
+        let open = !self.settings_open;
+        self.as_mut().show_settings(open);
+        self.publish();
+    }
+
+    fn show_settings(mut self: Pin<&mut Self>, open: bool) {
+        let mut rust = self.as_mut().rust_mut();
+        rust.pet.set_attentive(open);
+        rust.not_saved = false;
+        if rust.settings_open != open {
+            rust.settings_open = open;
+            self.settings_open_changed();
+        }
+    }
+
+    fn step_setting(self: Pin<&mut Self>, index: i32, up: bool) {
+        let setting = usize::try_from(index)
+            .ok()
+            .and_then(|i| Setting::ALL.get(i));
+        if let Some(&setting) = setting {
+            let mut settings = self.settings;
+            settings.step(setting, up);
+            self.apply(settings);
+        }
+    }
+
+    fn reset_settings(self: Pin<&mut Self>) {
+        self.apply(Settings::default());
+    }
+
+    fn apply(mut self: Pin<&mut Self>, settings: Settings) {
+        if self.settings == settings {
+            return;
+        }
+        let mut rust = self.as_mut().rust_mut();
+        rust.settings = settings;
+        rust.pet.configure(settings);
+        rust.not_saved = false;
+        if let Err(error) = storage::save(&settings) {
+            eprintln!("peekoro: settings not saved: {error}");
+            rust.not_saved = true;
+        }
         self.publish();
     }
 
@@ -334,8 +428,8 @@ impl ffi::PetView {
         self.pet.next_tap(random).as_millis() as i32
     }
 
-    fn top_margin(&self, screen_height: i32, window_height: i32) -> i32 {
-        top_margin(screen_height, window_height, DEFAULT_ANCHOR)
+    fn top_margin(&self, screen_height: i32, window_height: i32, anchor: f64) -> i32 {
+        top_margin(screen_height, window_height, anchor)
     }
 
     /// Peeko starts talking once it stands outside. Until then only the temperatures are read.
@@ -353,6 +447,10 @@ impl ffi::PetView {
             let mut rust = self.as_mut().rust_mut();
             rust.speech.begin();
             rust.vitals = Vitals::default();
+            self.as_mut().show_settings(false);
+        } else if !out && self.settings_open {
+            // The page itself stays until the bubble has faded out
+            self.as_mut().rust_mut().pet.set_attentive(false);
         }
         if let Some(readings) = &self.readings {
             readings.set_talking(out);
@@ -361,8 +459,11 @@ impl ffi::PetView {
 
     fn hear(mut self: Pin<&mut Self>, reading: Reading) {
         let was_visible = self.pet.is_visible();
+        let settings = self.settings;
         let mut rust = self.as_mut().rust_mut();
-        let hot = rust.heat.update(&reading.vitals, reading.elapsed);
+        let hot = rust
+            .heat
+            .update(&reading.vitals, &settings, reading.elapsed);
         rust.hot = hot;
         rust.pet.feel(Mood::of(hot), reading.elapsed);
         if reading.full {
@@ -414,17 +515,28 @@ impl ffi::PetView {
         update!(ticking, ticking_changed, ticking);
         update!(lively, lively_changed, self.pet.is_lively());
 
+        let settings = self.settings;
+        update!(setting_values, setting_values_changed, shown(&settings));
+        update!(anchor, anchor_changed, settings.anchor());
+        update!(
+            closes_outside,
+            closes_outside_changed,
+            settings.closing == Closing::Outside
+        );
+
         let vitals = self.vitals;
         let whole = |value: Option<f32>| value.map_or(-1, |v| v.round() as i32);
         let asleep = vitals.gpu == Some(Gpu::Asleep);
         update!(talking, talking_changed, self.pet.is_out());
         if self.talking {
             // While the bubble fades out it keeps what it said last
-            update!(
-                line,
-                line_changed,
-                QString::from(self.speech.line(self.pet.aside()))
-            );
+            let line = if self.not_saved {
+                NOT_SAVED
+            } else {
+                let asking = self.settings_open.then_some(ASKING);
+                self.speech.line(asking.or(self.pet.aside()))
+            };
+            update!(line, line_changed, QString::from(line));
             update!(cpu, cpu_changed, whole(vitals.cpu));
             update!(cpu_temp, cpu_temp_changed, whole(vitals.cpu_temp));
             update!(cpu_hot, cpu_hot_changed, self.hot.cpu);

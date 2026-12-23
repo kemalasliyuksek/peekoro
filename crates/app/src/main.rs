@@ -1,4 +1,5 @@
 mod readings;
+mod storage;
 mod view;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};

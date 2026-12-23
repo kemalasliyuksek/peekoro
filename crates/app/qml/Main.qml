@@ -7,13 +7,34 @@ QtObject {
     readonly property PetView pet: PetView {}
     property bool ready: false
     readonly property int stageHeight: Math.ceil(pet.stageHeight * pet.pixel)
-    readonly property int topMargin: pet.topMargin(stage.Screen.height, stageHeight)
+    readonly property int topMargin: pet.topMargin(stage.Screen.height, stageHeight, anchor)
+    // Peeko's place on the edge. Follows the setting once nobody presses its arrows any more:
+    // they move along, away from under the pointer.
+    property real anchor: 0
+
+    Behavior on anchor {
+        enabled: root.ready
+        NumberAnimation {
+            duration: 600
+            easing.type: Easing.InOutQuad
+        }
+    }
 
     readonly property string home: Qt.application.screens.length > 0 ? Qt.application.screens[0].name : ""
 
     onHomeChanged: reopen()
 
-    Component.onCompleted: open()
+    Component.onCompleted: {
+        anchor = pet.anchor;
+        open();
+    }
+
+    readonly property Timer moving: Timer {
+        readonly property real wanted: root.pet.anchor
+        onWantedChanged: restart()
+        interval: 700
+        onTriggered: root.anchor = wanted
+    }
 
     function open() {
         const screen = Qt.application.screens[0];
@@ -75,6 +96,32 @@ QtObject {
         }
     }
 
+    /// Peeko was clicked since it came out.
+    property bool touched: false
+    readonly property bool petShown: pet.petShown
+    onPetShownChanged: if (!petShown) touched = false
+
+    // Wayland tells nothing about clicks elsewhere, except that they take the focus away. This
+    // invisible window holds it from the first click on Peeko until the bubble closes. The stage
+    // itself cannot: KWin would focus it when the pointer only comes near, and would not give the
+    // focus back to the window that had it.
+    readonly property EdgeWindow focus: EdgeWindow {
+        property bool held: false
+
+        width: 1
+        height: 1
+        topMargin: root.topMargin
+        takesFocus: true
+        visible: root.ready && root.touched && root.pet.talking && root.pet.closesOutside
+        onVisibleChanged: held = false
+        onActiveChanged: {
+            if (active)
+                held = true;
+            else if (held && visible)
+                Qt.callLater(root.pet.close);
+        }
+    }
+
     // Always on the screen, holding just the paw tips while the pet hides. Opening a window for
     // each visit would let the desktop fade and scale it.
     readonly property EdgeWindow stage: EdgeWindow {
@@ -115,6 +162,16 @@ QtObject {
                 target: root.pet
                 property: "bubble"
                 value: Qt.rect(bubble.x, bubble.y, bubble.width, bubble.height)
+            }
+        }
+
+        Item {
+            anchors.fill: parent
+            z: 1
+
+            PointHandler {
+                // Only watches: the click still reaches whatever is below
+                onActiveChanged: if (active) root.touched = true
             }
         }
 

@@ -1,0 +1,326 @@
+//! What the user can change, and how it is written down.
+//!
+//! The file is a small subset of TOML: one `name = value` per line. Whatever is missing or makes
+//! no sense falls back to the default, so a damaged file never keeps Peeko from starting.
+
+use std::time::Duration;
+
+use crate::placement::DEFAULT_ANCHOR;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Closing {
+    Button,
+    /// Also by clicking anywhere else.
+    Outside,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Energy {
+    Calm,
+    Normal,
+    Playful,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sleep {
+    Soon,
+    Late,
+    Never,
+}
+
+impl Sleep {
+    pub fn after(self) -> Option<Duration> {
+        match self {
+            Sleep::Soon => Some(Duration::from_secs(5 * 60)),
+            Sleep::Late => Some(Duration::from_secs(15 * 60)),
+            Sleep::Never => None,
+        }
+    }
+}
+
+/// Percent from the top of the screen.
+const POSITION: Range = Range(5, 95, 5);
+/// Degrees Celsius.
+const LIMIT: Range = Range(80, 100, 1);
+
+/// Lowest, highest, step
+#[derive(Clone, Copy)]
+struct Range(u8, u8, u8);
+
+impl Range {
+    fn step(self, value: u8, up: bool) -> u8 {
+        let Range(lowest, highest, step) = self;
+        let value = if up {
+            value.saturating_add(step)
+        } else {
+            value.saturating_sub(step)
+        };
+        value.clamp(lowest, highest)
+    }
+
+    fn read(self, text: &str) -> Option<u8> {
+        let value = text.parse().ok()?;
+        (self.0..=self.1).contains(&value).then_some(value)
+    }
+}
+
+/// A fixed set of values with their names in the file and on the screen.
+type Choices<T> = [(T, &'static str, &'static str)];
+
+const CLOSING: &Choices<Closing> = &[
+    (Closing::Button, "button", "the button"),
+    (Closing::Outside, "outside", "any click"),
+];
+const ENERGY: &Choices<Energy> = &[
+    (Energy::Calm, "calm", "calm"),
+    (Energy::Normal, "normal", "normal"),
+    (Energy::Playful, "playful", "playful"),
+];
+const SLEEP: &Choices<Sleep> = &[
+    (Sleep::Soon, "soon", "5 min"),
+    (Sleep::Late, "late", "15 min"),
+    (Sleep::Never, "never", "never"),
+];
+const SWITCH: &Choices<bool> = &[(false, "false", "no"), (true, "true", "yes")];
+
+fn read<T: Copy>(choices: &Choices<T>, text: &str) -> Option<T> {
+    let found = choices.iter().find(|(_, name, _)| *name == text)?;
+    Some(found.0)
+}
+
+fn find<T: Copy + PartialEq>(choices: &Choices<T>, value: T) -> usize {
+    choices.iter().position(|c| c.0 == value).unwrap_or(0)
+}
+
+/// Goes round, so that both arrows always lead somewhere.
+fn turn<T: Copy + PartialEq>(choices: &Choices<T>, value: T, up: bool) -> T {
+    let step = if up { 1 } else { choices.len() - 1 };
+    choices[(find(choices, value) + step) % choices.len()].0
+}
+
+/// Everything that can be changed, in the order it is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setting {
+    Closing,
+    Position,
+    Energy,
+    Sleep,
+    ShowsHeat,
+    CpuLimit,
+    GpuLimit,
+}
+
+impl Setting {
+    pub const ALL: [Setting; 7] = [
+        Setting::Closing,
+        Setting::Position,
+        Setting::Energy,
+        Setting::Sleep,
+        Setting::ShowsHeat,
+        Setting::CpuLimit,
+        Setting::GpuLimit,
+    ];
+
+    fn key(self) -> &'static str {
+        match self {
+            Setting::Closing => "closing",
+            Setting::Position => "position",
+            Setting::Energy => "energy",
+            Setting::Sleep => "sleep",
+            Setting::ShowsHeat => "shows_heat",
+            Setting::CpuLimit => "cpu_limit",
+            Setting::GpuLimit => "gpu_limit",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Setting::Closing => "Close with",
+            Setting::Position => "Height",
+            Setting::Energy => "Energy",
+            Setting::Sleep => "Sleep after",
+            Setting::ShowsHeat => "Come out when hot",
+            Setting::CpuLimit => "CPU is hot at",
+            Setting::GpuLimit => "GPU is hot at",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Settings {
+    pub closing: Closing,
+    position: u8,
+    pub energy: Energy,
+    pub sleep: Sleep,
+    /// Whether it comes out by itself when the computer gets hot.
+    pub shows_heat: bool,
+    cpu_limit: u8,
+    gpu_limit: u8,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            closing: Closing::Button,
+            position: (DEFAULT_ANCHOR * 100.0) as u8,
+            energy: Energy::Normal,
+            sleep: Sleep::Soon,
+            shows_heat: true,
+            // Some laptops hold themselves at 93 to 94 under any load. A higher limit would never
+            // be reached there.
+            cpu_limit: 93,
+            gpu_limit: 87,
+        }
+    }
+}
+
+impl Settings {
+    /// Height on the screen edge, 0 = top, 1 = bottom.
+    pub fn anchor(&self) -> f64 {
+        f64::from(self.position) / 100.0
+    }
+
+    pub fn cpu_limit(&self) -> f32 {
+        f32::from(self.cpu_limit)
+    }
+
+    pub fn gpu_limit(&self) -> f32 {
+        f32::from(self.gpu_limit)
+    }
+
+    /// The value as it is shown.
+    pub fn shown(&self, setting: Setting) -> String {
+        match setting {
+            Setting::Closing => CLOSING[find(CLOSING, self.closing)].2.into(),
+            Setting::Position => match self.position {
+                0..=5 => "top".into(),
+                95.. => "bottom".into(),
+                position => format!("{position}%"),
+            },
+            Setting::Energy => ENERGY[find(ENERGY, self.energy)].2.into(),
+            Setting::Sleep => SLEEP[find(SLEEP, self.sleep)].2.into(),
+            Setting::ShowsHeat => SWITCH[find(SWITCH, self.shows_heat)].2.into(),
+            Setting::CpuLimit => format!("{}°C", self.cpu_limit),
+            Setting::GpuLimit => format!("{}°C", self.gpu_limit),
+        }
+    }
+
+    /// One step to the next or the previous value.
+    pub fn step(&mut self, setting: Setting, up: bool) {
+        match setting {
+            Setting::Closing => self.closing = turn(CLOSING, self.closing, up),
+            Setting::Position => self.position = POSITION.step(self.position, up),
+            Setting::Energy => self.energy = turn(ENERGY, self.energy, up),
+            Setting::Sleep => self.sleep = turn(SLEEP, self.sleep, up),
+            Setting::ShowsHeat => self.shows_heat = turn(SWITCH, self.shows_heat, up),
+            Setting::CpuLimit => self.cpu_limit = LIMIT.step(self.cpu_limit, up),
+            Setting::GpuLimit => self.gpu_limit = LIMIT.step(self.gpu_limit, up),
+        }
+    }
+
+    pub fn parse(text: &str) -> Self {
+        let mut settings = Self::default();
+        for line in text.lines() {
+            let line = line.split('#').next().unwrap_or_default();
+            if let Some((key, value)) = line.split_once('=') {
+                settings.set(key.trim(), value.trim().trim_matches('"'));
+            }
+        }
+        settings
+    }
+
+    fn set(&mut self, key: &str, value: &str) {
+        fn put<T>(place: &mut T, value: Option<T>) {
+            if let Some(value) = value {
+                *place = value;
+            }
+        }
+        let Some(setting) = Setting::ALL.into_iter().find(|s| s.key() == key) else {
+            return;
+        };
+        match setting {
+            Setting::Closing => put(&mut self.closing, read(CLOSING, value)),
+            Setting::Position => put(&mut self.position, POSITION.read(value)),
+            Setting::Energy => put(&mut self.energy, read(ENERGY, value)),
+            Setting::Sleep => put(&mut self.sleep, read(SLEEP, value)),
+            Setting::ShowsHeat => put(&mut self.shows_heat, read(SWITCH, value)),
+            Setting::CpuLimit => put(&mut self.cpu_limit, LIMIT.read(value)),
+            Setting::GpuLimit => put(&mut self.gpu_limit, LIMIT.read(value)),
+        }
+    }
+
+    pub fn to_text(&self) -> String {
+        Setting::ALL
+            .into_iter()
+            .map(|setting| {
+                let value = match setting {
+                    Setting::Closing => format!("\"{}\"", CLOSING[find(CLOSING, self.closing)].1),
+                    Setting::Position => self.position.to_string(),
+                    Setting::Energy => format!("\"{}\"", ENERGY[find(ENERGY, self.energy)].1),
+                    Setting::Sleep => format!("\"{}\"", SLEEP[find(SLEEP, self.sleep)].1),
+                    Setting::ShowsHeat => self.shows_heat.to_string(),
+                    Setting::CpuLimit => self.cpu_limit.to_string(),
+                    Setting::GpuLimit => self.gpu_limit.to_string(),
+                };
+                format!("{} = {value}\n", setting.key())
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_value_survives_being_written_down() {
+        for setting in Setting::ALL {
+            for up in [true, false] {
+                let mut settings = Settings::default();
+                for _ in 0..25 {
+                    settings.step(setting, up);
+                    assert_eq!(Settings::parse(&settings.to_text()), settings);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_damaged_file_falls_back_line_by_line() {
+        let text = "\u{0}garbage\nclosing = \"sideways\"\nposition = 200\nenergy = \"playful\" # yes\n\
+                    cpu_limit = -4\ngpu_limit = 82\nsleep\n= 3\nfuture = 1\n";
+        let mut expected = Settings::default();
+        expected.step(Setting::Energy, true);
+        for _ in 0..5 {
+            expected.step(Setting::GpuLimit, false);
+        }
+        assert_eq!(Settings::parse(text), expected);
+        assert_eq!(Settings::parse(""), Settings::default());
+    }
+
+    #[test]
+    fn numbers_stop_at_their_limits_and_choices_go_round() {
+        let mut settings = Settings::default();
+        for _ in 0..50 {
+            settings.step(Setting::CpuLimit, true);
+            settings.step(Setting::Position, false);
+        }
+        assert_eq!(settings.shown(Setting::CpuLimit), "100°C");
+        assert_eq!(settings.shown(Setting::Position), "top");
+        let before = settings;
+        for _ in 0..3 {
+            settings.step(Setting::Sleep, false);
+        }
+        assert_eq!(settings, before);
+    }
+
+    #[test]
+    fn every_step_changes_what_is_shown() {
+        for setting in Setting::ALL {
+            let mut settings = Settings::default();
+            let before = settings.shown(setting);
+            settings.step(setting, true);
+            assert_ne!(settings.shown(setting), before, "{setting:?}");
+        }
+    }
+}
