@@ -136,8 +136,10 @@ QtObject {
     readonly property EdgeWindow stage: EdgeWindow {
         // Room for the bubble is always there: resizing would blink. Clicks go through it.
         width: Math.ceil((root.pet.stageWidth + 100) * root.pet.pixel)
-        height: root.stageHeight
-        topMargin: root.topMargin
+        height: Math.ceil((root.pet.stageHeight + 16) * root.pet.pixel)
+        topMargin: root.pet.topMargin(Screen.height, height, root.anchor)
+        /// Where Peeko's part begins. At the ends of the edge the room is on one side only.
+        readonly property real petTop: Math.round((root.topMargin - topMargin) / root.pet.pixel) * root.pet.pixel
         visible: root.ready
         onClosing: root.reopen()
         onFrameSwapped: root.pet.painted(root.stage)
@@ -158,7 +160,7 @@ QtObject {
 
             pet: root.pet
             input: written
-            faceY: 38 * root.pet.pixel
+            faceY: stage.petTop + 38 * root.pet.pixel
             x: parent.width - (root.pet.stageWidth + 99) * root.pet.pixel
             opacity: root.pet.talking ? 1 : 0
             visible: opacity > 0
@@ -173,6 +175,12 @@ QtObject {
                 property: "bubble"
                 value: Qt.rect(bubble.x, bubble.y, bubble.width, bubble.height)
             }
+        }
+
+        Binding {
+            target: root.pet
+            property: "stageTop"
+            value: stage.petTop
         }
 
         Item {
@@ -191,7 +199,7 @@ QtObject {
             readonly property real pixel: root.pet.pixel
 
             x: parent.width - (root.pet.stageWidth - root.pet.spriteX) * pixel
-            y: root.pet.spriteY * pixel
+            y: stage.petTop + root.pet.spriteY * pixel
             width: root.pet.spriteWidth * pixel
             height: root.pet.spriteHeight * pixel
             clip: true

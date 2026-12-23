@@ -5,13 +5,14 @@ mod linux;
 #[cfg(any(target_os = "linux", windows))]
 mod nvidia;
 
-use peekoro_core::vitals::Vitals;
+use peekoro_core::vitals::{Gpu, GpuKind, Steady, Vitals};
 use sysinfo::{MemoryRefreshKind, System};
 
 pub struct Sampler {
     system: Option<System>,
     #[cfg(any(target_os = "linux", windows))]
     nvidia: Option<nvidia::Nvidia>,
+    integrated_load: Steady,
 }
 
 impl Default for Sampler {
@@ -20,6 +21,7 @@ impl Default for Sampler {
             system: None,
             #[cfg(any(target_os = "linux", windows))]
             nvidia: (!nvidia_may_sleep()).then(nvidia::Nvidia::open).flatten(),
+            integrated_load: Steady::default(),
         }
     }
 }
@@ -37,6 +39,8 @@ impl Sampler {
     /// Gets ready for [`Sampler::sample`]. Keeps the graphics card awake until
     /// [`Sampler::look_away`].
     pub fn look_closely(&mut self) {
+        self.integrated_load = Steady::default();
+        self.integrated(self.gpu());
         self.system = System::new().ok();
         // The CPU load is a difference between two readings. This is the first one.
         if let Some(system) = &mut self.system {
@@ -79,10 +83,12 @@ impl Sampler {
     /// Wait at least [`sysinfo::MINIMUM_CPU_UPDATE_INTERVAL`] between calls.
     pub fn sample(&mut self) -> Vitals {
         let (cpu, ram) = self.system.as_mut().map_or((None, None), cpu_and_ram);
+        let gpu = self.gpu();
         Vitals {
             cpu,
             cpu_temp: self.cpu_temp(),
-            gpu: self.gpu(),
+            gpu,
+            integrated: self.integrated(gpu),
             ram,
             battery: self.battery(),
         }
@@ -103,24 +109,40 @@ impl Sampler {
     }
 
     #[cfg(target_os = "linux")]
-    fn gpu(&self) -> Option<peekoro_core::vitals::Gpu> {
+    fn gpu(&self) -> Option<Gpu> {
         if let Some(nvidia) = &self.nvidia {
             return nvidia.read();
         }
         if linux::nvidia_is_asleep() {
-            return Some(peekoro_core::vitals::Gpu::Asleep);
+            return Some(Gpu::Asleep);
         }
         linux::amd_gpu()
     }
 
     #[cfg(windows)]
-    fn gpu(&self) -> Option<peekoro_core::vitals::Gpu> {
+    fn gpu(&self) -> Option<Gpu> {
         self.nvidia.as_ref()?.read()
     }
 
     #[cfg(not(any(target_os = "linux", windows)))]
-    fn gpu(&self) -> Option<peekoro_core::vitals::Gpu> {
+    fn gpu(&self) -> Option<Gpu> {
         None
+    }
+
+    /// The one in the processor, if `gpu` is another.
+    fn integrated(&mut self, gpu: Option<Gpu>) -> Option<Gpu> {
+        if gpu?.kind() != Some(GpuKind::Discrete) {
+            return None;
+        }
+        #[cfg(target_os = "linux")]
+        let found = linux::integrated_gpu();
+        #[cfg(not(target_os = "linux"))]
+        let found: Option<Gpu> = None;
+        let mut found = found?;
+        if let Gpu::Awake { load, .. } = &mut found {
+            *load = load.map(|load| self.integrated_load.add(load));
+        }
+        Some(found)
     }
 
     #[cfg(target_os = "linux")]

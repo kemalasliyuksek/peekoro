@@ -1,5 +1,6 @@
 //! What the computer feels like right now, and whether that is worth worrying about.
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use crate::settings::Settings;
@@ -9,13 +10,18 @@ use crate::settings::Settings;
 const COOLED: f32 = 3.0;
 /// A short spike is normal. It has to last this long.
 const HOT_FOR: Duration = Duration::from_secs(3);
+/// Readings that make up a steady load.
+const STEADY_OVER: usize = 5;
 
 /// Anything that could not be read is `None`. Loads are percentages, temperatures are Celsius.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Vitals {
     pub cpu: Option<f32>,
     pub cpu_temp: Option<f32>,
+    /// The graphics card, or the one in the processor if there is no other.
     pub gpu: Option<Gpu>,
+    /// The one in the processor, if there is a graphics card too.
+    pub integrated: Option<Gpu>,
     pub ram: Option<f32>,
     pub battery: Option<Battery>,
 }
@@ -40,16 +46,33 @@ pub enum GpuKind {
 }
 
 impl Gpu {
+    pub fn load(self) -> Option<f32> {
+        match self {
+            Gpu::Awake { load, .. } => load,
+            Gpu::Asleep => None,
+        }
+    }
+
+    pub fn temp(self) -> Option<f32> {
+        match self {
+            Gpu::Awake { temp, .. } => temp,
+            Gpu::Asleep => None,
+        }
+    }
+
     pub fn label(self) -> &'static str {
-        let kind = match self {
-            // The one in the processor never switches itself off
-            Gpu::Asleep => Some(GpuKind::Discrete),
-            Gpu::Awake { kind, .. } => kind,
-        };
-        match kind {
+        match self.kind() {
             Some(GpuKind::Integrated) => "iGPU",
             Some(GpuKind::Discrete) => "dGPU",
             None => "GPU",
+        }
+    }
+
+    pub fn kind(self) -> Option<GpuKind> {
+        match self {
+            // The one in the processor never switches itself off
+            Gpu::Asleep => Some(GpuKind::Discrete),
+            Gpu::Awake { kind, .. } => kind,
         }
     }
 }
@@ -62,17 +85,30 @@ pub struct Battery {
 
 impl Vitals {
     pub fn gpu_temp(&self) -> Option<f32> {
-        match self.gpu {
-            Some(Gpu::Awake { temp, .. }) => temp,
-            _ => None,
-        }
+        self.gpu?.temp()
     }
 
     pub fn gpu_load(&self) -> Option<f32> {
-        match self.gpu {
-            Some(Gpu::Awake { load, .. }) => load,
-            _ => None,
+        self.gpu?.load()
+    }
+}
+
+/// Evens out a load that jumps to a high value for a single reading now and then.
+#[derive(Debug, Default)]
+pub struct Steady(VecDeque<f32>);
+
+impl Steady {
+    /// The average of the last few readings without the highest of them.
+    pub fn add(&mut self, load: f32) -> f32 {
+        if self.0.len() == STEADY_OVER {
+            self.0.pop_front();
         }
+        self.0.push_back(load);
+        if self.0.len() == 1 {
+            return load;
+        }
+        let highest = self.0.iter().copied().fold(0.0, f32::max);
+        (self.0.iter().sum::<f32>() - highest) / (self.0.len() - 1) as f32
     }
 }
 
@@ -185,6 +221,19 @@ mod tests {
             settings.step(Setting::GpuLimit, true);
         }
         assert!(!watch.update(&vitals, &settings, HOT_FOR).any());
+    }
+
+    #[test]
+    fn a_single_jump_does_not_show_in_a_steady_load() {
+        let mut steady = Steady::default();
+        steady.add(0.0);
+        for load in [99.0, 0.0, 0.0, 0.0, 0.0, 36.0] {
+            assert_eq!(steady.add(load), 0.0);
+        }
+        for _ in 0..STEADY_OVER {
+            steady.add(80.0);
+        }
+        assert_eq!(steady.add(80.0), 80.0);
     }
 
     #[test]

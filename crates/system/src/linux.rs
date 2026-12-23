@@ -34,6 +34,11 @@ pub fn amd_gpu() -> Option<Gpu> {
     amd_gpu_in(Path::new("/sys/class/drm"))
 }
 
+/// The AMD graphics inside the processor.
+pub fn integrated_gpu() -> Option<Gpu> {
+    integrated_gpu_in(Path::new("/sys/class/drm"))
+}
+
 fn text(path: impl AsRef<Path>) -> Option<String> {
     Some(fs::read_to_string(path).ok()?.trim().to_owned())
 }
@@ -127,17 +132,26 @@ fn amd_gpu_in(root: &Path) -> Option<Gpu> {
     let device = cards(root, AMD).into_iter().max_by_key(|device| {
         text(device.join("mem_info_vram_total")).and_then(|v| v.parse::<u64>().ok())
     })?;
-    if is_asleep(&device) {
-        return Some(Gpu::Asleep);
+    Some(read_amd(&device))
+}
+
+fn integrated_gpu_in(root: &Path) -> Option<Gpu> {
+    let mut gpus = cards(root, AMD).into_iter().map(|device| read_amd(&device));
+    gpus.find(|gpu| gpu.kind() == Some(GpuKind::Integrated))
+}
+
+fn read_amd(device: &Path) -> Gpu {
+    if is_asleep(device) {
+        return Gpu::Asleep;
     }
-    Some(Gpu::Awake {
+    Gpu::Awake {
         load: number(device.join("gpu_busy_percent")),
         temp: entries(&device.join("hwmon"))
             .first()
             .and_then(|hwmon| number(hwmon.join("temp1_input")))
             .map(|millidegrees| millidegrees / 1000.0),
-        kind: amd_kind(&device),
-    })
+        kind: amd_kind(device),
+    }
 }
 
 /// The driver reports integrated and discrete ones in different formats. The third byte tells
@@ -254,6 +268,7 @@ mod tests {
                 ("card1/device/vendor", AMD),
                 ("card1/device/mem_info_vram_total", "536870912"),
                 ("card1/device/gpu_busy_percent", "3"),
+                ("card1/device/gpu_metrics", "\u{78}\0\u{2}\u{1}"),
                 ("card2/device/vendor", AMD),
                 ("card2/device/mem_info_vram_total", "17163091968"),
                 ("card2/device/gpu_busy_percent", "61"),
@@ -271,7 +286,8 @@ mod tests {
                 kind: Some(GpuKind::Discrete),
             })
         );
-        assert_eq!(amd_kind(&tree.0.join("card1/device")), None);
+        let integrated = integrated_gpu_in(&tree.0).unwrap();
+        assert_eq!(integrated.load(), Some(3.0));
         assert!(!nvidia_is_asleep_in(Path::new("/nonexistent")));
     }
 }

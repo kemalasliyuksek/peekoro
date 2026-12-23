@@ -198,6 +198,7 @@ mod tests {
                 temp: Some(90.0),
                 kind: None,
             }),
+            integrated: None,
             ram: Some(95.0),
             battery: Some(Battery {
                 level: 9.0,

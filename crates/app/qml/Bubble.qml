@@ -545,6 +545,11 @@ Item {
                 alarming: bubble.pet.cpuHot
             }
             Reading {
+                name: "iGPU"
+                value: bubble.pet.integrated
+                temperature: bubble.pet.integratedTemp
+            }
+            Reading {
                 name: bubble.pet.gpuLabel
                 value: bubble.pet.gpu
                 temperature: bubble.pet.gpuTemp

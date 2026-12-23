@@ -58,6 +58,7 @@ pub mod ffi {
             window: Pin<&mut QQuickWindow>,
             rects: &[i32],
             stage_width: f64,
+            top: f64,
             pixel: f64,
             bubble: &QRectF,
         );
@@ -99,6 +100,9 @@ pub mod ffi {
         #[qproperty(bool, gpu_hot, READ, NOTIFY)]
         #[qproperty(bool, gpu_asleep, READ, NOTIFY)]
         #[qproperty(QString, gpu_label, READ, NOTIFY)]
+        /// The one in the processor, if there is a graphics card too.
+        #[qproperty(i32, integrated, READ, NOTIFY)]
+        #[qproperty(i32, integrated_temp, READ, NOTIFY)]
         #[qproperty(i32, ram, READ, NOTIFY)]
         #[qproperty(i32, battery, READ, NOTIFY)]
         /// The bubble shows the settings instead of the readings.
@@ -120,6 +124,8 @@ pub mod ffi {
         #[qproperty(bool, closes_outside, READ, NOTIFY)]
         /// Where the bubble is in the window, so that it takes the pointer too.
         #[qproperty(QRectF, bubble)]
+        /// Where the pet's stage begins in the window.
+        #[qproperty(f64, stage_top)]
         type PetView = super::PetViewRust;
 
         #[qinvokable]
@@ -205,6 +211,8 @@ pub struct PetViewRust {
     gpu_hot: bool,
     gpu_asleep: bool,
     gpu_label: QString,
+    integrated: i32,
+    integrated_temp: i32,
     ram: i32,
     battery: i32,
     settings_open: bool,
@@ -219,6 +227,7 @@ pub struct PetViewRust {
     anchor: f64,
     closes_outside: bool,
     bubble: QRectF,
+    stage_top: f64,
 
     settings: Settings,
     place: Option<Place>,
@@ -241,7 +250,7 @@ pub struct PetViewRust {
     /// While above zero, the trigger still holds the pointer for the window.
     handover: u8,
     /// What the window's input shape was last built from.
-    shape: (Vec<i32>, f64, QRectF),
+    shape: (Vec<i32>, f64, f64, QRectF),
 }
 
 fn shown(settings: &Settings) -> QStringList {
@@ -312,6 +321,8 @@ impl Default for PetViewRust {
             gpu_hot: false,
             gpu_asleep: false,
             gpu_label: QString::default(),
+            integrated: -1,
+            integrated_temp: -1,
             ram: -1,
             battery: -1,
             settings_open: false,
@@ -329,6 +340,7 @@ impl Default for PetViewRust {
             anchor: settings.anchor(),
             closes_outside: settings.closing == Closing::Outside,
             bubble: QRectF::default(),
+            stage_top: 0.0,
             settings,
             place,
             weather: None,
@@ -345,7 +357,7 @@ impl Default for PetViewRust {
             readings: None,
             last_tick: None,
             handover: 0,
-            shape: (Vec::new(), 0.0, QRectF::default()),
+            shape: (Vec::new(), 0.0, 0.0, QRectF::default()),
         }
     }
 }
@@ -566,10 +578,10 @@ impl ffi::PetView {
             } else {
                 QRectF::default()
             };
-            let shape = (rects, pixel, bubble);
+            let shape = (rects, self.stage_top, pixel, bubble);
             if self.shape != shape {
                 let stage_width = f64::from(STAGE_WIDTH) * pixel;
-                ffi::set_input_shape(window, &shape.0, stage_width, pixel, &shape.2);
+                ffi::set_input_shape(window, &shape.0, stage_width, shape.1, pixel, &shape.3);
                 self.as_mut().rust_mut().shape = shape;
             }
         }
@@ -727,6 +739,11 @@ impl ffi::PetView {
             update!(gpu_asleep, gpu_asleep_changed, asleep);
             let label = vitals.gpu.map_or("GPU", Gpu::label);
             update!(gpu_label, gpu_label_changed, QString::from(label));
+            let integrated = vitals.integrated;
+            let load = whole(integrated.and_then(Gpu::load));
+            update!(integrated, integrated_changed, load);
+            let temp = whole(integrated.and_then(Gpu::temp));
+            update!(integrated_temp, integrated_temp_changed, temp);
             update!(ram, ram_changed, whole(vitals.ram));
             update!(
                 battery,
