@@ -299,7 +299,7 @@ Item {
         rim: App.mineLine
     }
     Tail {
-        y: parent.height - 7 * asking.p - asking.p / 2
+        y: parent.height - 8 * asking.p
         p: asking.p
         mirrored: true
         rows: [5, 3, 1]

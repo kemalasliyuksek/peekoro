@@ -70,7 +70,7 @@ Item {
     }
 
     /// Its lower side, unless it has to begin at the very top.
-    readonly property real lowest: Math.min(floor, faceY + 8 * p)
+    readonly property real lowest: Math.min(floor, faceY + 10 * p)
     /// How much lower it stands to leave room above.
     property real sunk: 0
     /// The size may have to change.
@@ -99,7 +99,7 @@ Item {
         ruler.text = said;
         ruler.width = said.length > 60 ? most : most - 20 * p;
         // The tail needs a straight side between the corners, even next to a single line
-        return Math.ceil(Math.max(17 * p, ruler.contentHeight + 7 * p) / p) * p;
+        return Math.ceil(Math.max(19 * p, ruler.contentHeight + 7 * p) / p) * p;
     }
 
     function fit(most) {
@@ -157,7 +157,7 @@ Item {
     Tail {
         x: parent.width
         // Next to the corners there is no straight side to sit on
-        y: Math.round(Math.max(7 * p, Math.min(speech.height - 7 * p, speech.faceY - speech.y)) / p) * p
+        y: Math.round(Math.max(9 * p, Math.min(speech.height - 10 * p, speech.faceY - speech.y)) / p) * p
         p: speech.p
     }
     Said {

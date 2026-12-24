@@ -746,54 +746,55 @@ Item {
         }
     }
 
-    PixelButton {
-        id: closeButton
-
-        anchors.right: parent.right
-        width: 12 * panel.p
-        height: 13 * panel.p
-        name: panel.words.close
-        picture: ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"]
-        pictureX: 3
-        pictureY: 4
-        onPushed: panel.pet.close()
-    }
+    /// The buttons at the top. All have the same size and the same pixels, which are finer than
+    /// Peeko's but still whole ones on the screen.
     component HeadButton: PixelButton {
-        anchors.right: closeButton.left
-        width: 10 * panel.p
-        height: 13 * panel.p
-        onPushed: panel.pet.toggleSettings()
-    }
-    PixelButton {
-        visible: panel.pet.chatShown && !panel.settingsShown
-        anchors.right: gear.left
+        readonly property real ratio: Screen.devicePixelRatio
+
+        function middle(room, cells) {
+            return Math.round((room - cells * cell) / 2 * ratio) / ratio / panel.p;
+        }
+
         width: 11 * panel.p
         height: 13 * panel.p
-        name: panel.words.chat
-        picture: [".#########.", "#.........#", "#.........#", "#..#.#.#..#", "#.........#", "#.........#", ".#########.", "..##.......", "..#........"]
-        cell: gear.cell
-        pictureX: (11 - 11 * cell / panel.p) / 2
-        pictureY: gear.pictureY + 2 * cell / panel.p
-        lit: panel.chatting
-        onPushed: panel.chatPushed()
+        cell: Math.round(panel.p * ratio / 2) / ratio
+        pictureX: middle(width, picture[0].length)
+        pictureY: middle(height, picture.length)
     }
-    HeadButton {
-        id: gear
 
-        visible: !panel.settingsShown
-        name: panel.words.settings
-        // Teeth need finer pixels than the rest, still whole ones on the screen
-        cell: Math.round(panel.p * Screen.devicePixelRatio / 2) / Screen.devicePixelRatio
-        picture: [".....###.....", ".##..###..##.", ".###########.", "..###...###..", "..##.....##..", "###.......###", "###.......###", "###.......###", "..##.....##..", "..###...###..", ".###########.", ".##..###..##.", ".....###....."]
-        pictureX: 1
-        // Level with the middle of the close button
-        pictureY: Math.round(6.5 * (panel.p - cell) * Screen.devicePixelRatio) / Screen.devicePixelRatio / panel.p
-    }
-    HeadButton {
-        visible: panel.settingsShown
-        name: panel.words.back
-        picture: ["..#...", ".#....", "######", ".#....", "..#..."]
-        pictureX: 2
-        pictureY: 4
+    Row {
+        // The last picture ends where the line below does
+        x: Math.round((content.x + content.width - width + last.spare) * last.ratio) / last.ratio
+        layoutDirection: Qt.RightToLeft
+
+        HeadButton {
+            id: last
+
+            /// Beside its picture.
+            readonly property real spare: width - pictureX * panel.p - picture[0].length * cell
+
+            name: panel.words.close
+            picture: ["##.....##", "###...###", ".###.###.", "..#####..", "...###...", "..#####..", ".###.###.", "###...###", "##.....##"]
+            onPushed: panel.pet.close()
+        }
+        HeadButton {
+            visible: !panel.settingsShown
+            name: panel.words.settings
+            picture: ["....###....", ".##.###.##.", ".#########.", "..##...##..", "###.....###", "###.....###", "###.....###", "..##...##..", ".#########.", ".##.###.##.", "....###...."]
+            onPushed: panel.pet.toggleSettings()
+        }
+        HeadButton {
+            visible: panel.settingsShown
+            name: panel.words.back
+            picture: ["....##.....", "...##......", "..##.......", ".##########", "###########", ".##########", "..##.......", "...##......", "....##....."]
+            onPushed: panel.pet.toggleSettings()
+        }
+        HeadButton {
+            visible: panel.pet.chatShown && !panel.settingsShown
+            name: panel.words.chat
+            picture: [".#########.", "###########", "##.......##", "##.#.#.#.##", "##.......##", "###########", ".#########.", "..###......", "..##......."]
+            lit: panel.chatting
+            onPushed: panel.chatPushed()
+        }
     }
 }
