@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::placement::DEFAULT_ANCHOR;
 use crate::rates::{CURRENCIES, EUR, GOLD, Money, USD};
-use crate::words::Text;
+use crate::words::{Language, Text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Closing {
@@ -156,6 +156,22 @@ fn shown_money(value: Option<Money>) -> Text {
     value.map_or(Text::new("value-nothing"), Money::name)
 }
 
+const SYSTEM: &str = "system";
+
+fn turn_language(value: Option<Language>, up: bool) -> Option<Language> {
+    let mut all = vec![None];
+    all.extend(Language::ALL.map(Some));
+    let place = all.iter().position(|l| *l == value).unwrap_or(0);
+    all[(place + if up { 1 } else { all.len() - 1 }) % all.len()]
+}
+
+fn read_language(text: &str) -> Option<Option<Language>> {
+    if text == SYSTEM {
+        return Some(None);
+    }
+    Language::from_code(text).map(Some)
+}
+
 /// Everything that can be changed, in the order it is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Setting {
@@ -163,6 +179,7 @@ pub enum Setting {
     Position,
     Energy,
     Sleep,
+    Language,
     ShowsHeat,
     CpuLimit,
     GpuLimit,
@@ -179,11 +196,12 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Setting; 17] = [
+    pub const ALL: [Setting; 18] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
         Setting::Sleep,
+        Setting::Language,
         Setting::ShowsHeat,
         Setting::CpuLimit,
         Setting::GpuLimit,
@@ -205,6 +223,7 @@ impl Setting {
             Setting::Position => "position",
             Setting::Energy => "energy",
             Setting::Sleep => "sleep",
+            Setting::Language => "language",
             Setting::ShowsHeat => "shows_heat",
             Setting::CpuLimit => "cpu_limit",
             Setting::GpuLimit => "gpu_limit",
@@ -227,6 +246,7 @@ impl Setting {
             Setting::Position => "set-position",
             Setting::Energy => "set-energy",
             Setting::Sleep => "set-sleep",
+            Setting::Language => "set-language",
             Setting::ShowsHeat => "set-shows_heat",
             Setting::CpuLimit => "set-cpu_limit",
             Setting::GpuLimit => "set-gpu_limit",
@@ -250,6 +270,8 @@ pub struct Settings {
     position: u8,
     pub energy: Energy,
     pub sleep: Sleep,
+    /// Without one it speaks the language of the system.
+    pub language: Option<Language>,
     /// Whether it comes out by itself when the computer gets hot.
     pub shows_heat: bool,
     cpu_limit: u8,
@@ -279,6 +301,7 @@ impl Default for Settings {
             position: (DEFAULT_ANCHOR * 100.0) as u8,
             energy: Energy::Normal,
             sleep: Sleep::Soon,
+            language: None,
             shows_heat: true,
             // Some laptops hold themselves at 93 to 94 under any load. A higher limit would never
             // be reached there.
@@ -321,6 +344,9 @@ impl Settings {
             },
             Setting::Energy => Text::new(ENERGY[find(ENERGY, self.energy)].2),
             Setting::Sleep => Text::new(SLEEP[find(SLEEP, self.sleep)].2),
+            Setting::Language => self
+                .language
+                .map_or(Text::new("value-system"), Language::name),
             Setting::ShowsHeat => Text::new(SWITCH[find(SWITCH, self.shows_heat)].2),
             Setting::CpuLimit => Text::new("degrees").number("n", self.cpu_limit),
             Setting::GpuLimit => Text::new("degrees").number("n", self.gpu_limit),
@@ -346,6 +372,7 @@ impl Settings {
             Setting::Position => self.position = POSITION.step(self.position, up),
             Setting::Energy => self.energy = turn(ENERGY, self.energy, up),
             Setting::Sleep => self.sleep = turn(SLEEP, self.sleep, up),
+            Setting::Language => self.language = turn_language(self.language, up),
             Setting::ShowsHeat => self.shows_heat = turn(SWITCH, self.shows_heat, up),
             Setting::CpuLimit => self.cpu_limit = LIMIT.step(self.cpu_limit, up),
             Setting::GpuLimit => self.gpu_limit = LIMIT.step(self.gpu_limit, up),
@@ -387,6 +414,7 @@ impl Settings {
             Setting::Position => put(&mut self.position, POSITION.read(value)),
             Setting::Energy => put(&mut self.energy, read(ENERGY, value)),
             Setting::Sleep => put(&mut self.sleep, read(SLEEP, value)),
+            Setting::Language => put(&mut self.language, read_language(value)),
             Setting::ShowsHeat => put(&mut self.shows_heat, read(SWITCH, value)),
             Setting::CpuLimit => put(&mut self.cpu_limit, LIMIT.read(value)),
             Setting::GpuLimit => put(&mut self.gpu_limit, LIMIT.read(value)),
@@ -415,6 +443,9 @@ impl Settings {
                     Setting::Position => self.position.to_string(),
                     Setting::Energy => format!("\"{}\"", ENERGY[find(ENERGY, self.energy)].1),
                     Setting::Sleep => format!("\"{}\"", SLEEP[find(SLEEP, self.sleep)].1),
+                    Setting::Language => {
+                        format!("\"{}\"", self.language.map_or(SYSTEM, Language::code))
+                    }
                     Setting::ShowsHeat => self.shows_heat.to_string(),
                     Setting::CpuLimit => self.cpu_limit.to_string(),
                     Setting::GpuLimit => self.gpu_limit.to_string(),
@@ -438,7 +469,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::words::{Language, Words};
+    use crate::words::Words;
 
     #[test]
     fn every_value_survives_being_written_down() {

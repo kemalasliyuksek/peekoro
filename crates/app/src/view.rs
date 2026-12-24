@@ -17,7 +17,7 @@ use peekoro_core::settings::{Closing, Setting, Settings};
 use peekoro_core::speech::Speech;
 use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
 use peekoro_core::weather::{Herald, Place, Sky, Weather};
-use peekoro_core::words::{Language, Text, Words};
+use peekoro_core::words::{Language, Text, Words, two_letters};
 use peekoro_weather::Found;
 
 use crate::agents::{self, Agents};
@@ -56,6 +56,10 @@ pub mod ffi {
         #[namespace = "peekoro"]
         #[cxx_name = "configureQt"]
         fn configure_qt();
+
+        #[namespace = "peekoro"]
+        #[cxx_name = "systemLanguages"]
+        fn system_languages() -> QStringList;
 
         #[namespace = "peekoro"]
         #[cxx_name = "devicePixelRatio"]
@@ -181,9 +185,17 @@ pub mod ffi {
         #[qinvokable]
         fn reset_settings(self: Pin<&mut Self>);
 
-        /// Fills `places`. `language` is a two-letter code.
+        /// The user has chosen another language. It is not spoken before `speak`, so that the words
+        /// can leave first.
+        #[qsignal]
+        fn language_chosen(self: Pin<&mut Self>);
+
         #[qinvokable]
-        fn search_place(self: Pin<&mut Self>, name: &QString, language: &QString);
+        fn speak(self: Pin<&mut Self>);
+
+        /// Fills `places`.
+        #[qinvokable]
+        fn search_place(self: Pin<&mut Self>, name: &QString);
 
         #[qinvokable]
         fn choose_place(self: Pin<&mut Self>, index: i32);
@@ -280,6 +292,7 @@ pub struct PetViewRust {
     stage_top: f64,
 
     language: Words,
+    spoken: Language,
     settings: Settings,
     place: Option<Place>,
     weather: Option<Weather>,
@@ -314,6 +327,15 @@ pub struct PetViewRust {
     handover: u8,
     /// What the window's input shape was last built from.
     shape: (Vec<i32>, f64, f64, QRectF),
+}
+
+fn system_languages() -> Vec<String> {
+    let languages = ffi::system_languages();
+    languages.iter().map(ToString::to_string).collect()
+}
+
+fn system_language() -> Language {
+    Language::preferred(system_languages())
 }
 
 fn pages(language: &Words) -> QMap<QMapPair_QString_QVariant> {
@@ -369,7 +391,8 @@ fn sheet_name(mood: Mood, sheet: Sheet) -> QString {
 impl Default for PetViewRust {
     fn default() -> Self {
         let (settings, place) = storage::load();
-        let language = Words::new(Language::English);
+        let spoken = settings.language.unwrap_or_else(system_language);
+        let language = Words::new(spoken);
         let mut reporter = Reporter::default();
         reporter.remember(storage::load_rate_day());
         // The standard library's own source of a different number on every start
@@ -439,6 +462,7 @@ impl Default for PetViewRust {
             bubble: QRectF::default(),
             stage_top: 0.0,
             language,
+            spoken,
             settings,
             place,
             weather: None,
@@ -532,11 +556,15 @@ impl ffi::PetView {
         self.set_place(None);
     }
 
-    fn search_place(mut self: Pin<&mut Self>, name: &QString, language: &QString) {
+    fn search_place(mut self: Pin<&mut Self>, name: &QString) {
         let name = name.to_string().trim().to_owned();
         let note = (!name.is_empty()).then_some(Text::new("note-searching"));
         if let Some(forecasts) = self.forecasts.as_ref().filter(|_| !name.is_empty()) {
-            forecasts.search(name.clone(), language.to_string());
+            // People also write names as they know them from the rest of their system
+            let system = system_languages().into_iter().next();
+            let mut languages = vec![self.spoken.code().to_owned()];
+            languages.extend(system.map(|tag| two_letters(&tag)));
+            forecasts.search(name.clone(), languages);
         }
         self.as_mut().rust_mut().wanted = name;
         self.show_found(Vec::new(), note);
@@ -667,6 +695,28 @@ impl ffi::PetView {
             }
         }
         self.as_mut().write_down();
+        self.as_mut().publish();
+        if self.wanted_language() != self.spoken {
+            self.language_chosen();
+        }
+    }
+
+    fn wanted_language(&self) -> Language {
+        self.settings.language.unwrap_or_else(system_language)
+    }
+
+    fn speak(mut self: Pin<&mut Self>) {
+        let wanted = self.wanted_language();
+        if self.spoken == wanted {
+            return;
+        }
+        let mut rust = self.as_mut().rust_mut();
+        rust.spoken = wanted;
+        rust.language = Words::new(wanted);
+        rust.words = pages(&rust.language);
+        rust.setting_names = names(&rust.language);
+        self.as_mut().words_changed();
+        self.as_mut().setting_names_changed();
         self.publish();
     }
 

@@ -21,20 +21,26 @@ pub enum Report {
 
 enum Wish {
     Place(Option<Place>),
-    Search { name: String, language: String },
+    Search {
+        name: String,
+        languages: Vec<String>,
+    },
 }
 
 /// Stops when dropped, after what it is just asking for.
 pub struct Forecasts(Sender<Wish>);
 
-/// The language of the system, and that of its region if it is another one.
-fn languages(system: String) -> Vec<String> {
+/// Each one once, and that of the system's region if it is another one. Every language is asked for
+/// on its own.
+fn with_regional(mut languages: Vec<String>) -> Vec<String> {
     let regional = ["LC_ALL", "LC_TIME", "LC_NUMERIC", "LC_MONETARY"]
         .into_iter()
         .filter_map(|name| env::var(name).ok())
         .filter_map(|locale| Some(locale.split_once('_')?.0.to_owned()))
-        .find(|language| *language != system);
-    [Some(system), regional].into_iter().flatten().collect()
+        .find(|language| !languages.contains(language));
+    languages.extend(regional);
+    languages.dedup();
+    languages
 }
 
 impl Forecasts {
@@ -62,8 +68,8 @@ impl Forecasts {
                         place = new;
                         asked = None;
                     }
-                    Ok(Wish::Search { name, language }) => {
-                        let found = peekoro_weather::search(&name, &languages(language));
+                    Ok(Wish::Search { name, languages }) => {
+                        let found = peekoro_weather::search(&name, &with_regional(languages));
                         report(Report::Found(name, found));
                     }
                     Err(RecvTimeoutError::Timeout) => {}
@@ -79,7 +85,7 @@ impl Forecasts {
         let _ = self.0.send(Wish::Place(place));
     }
 
-    pub fn search(&self, name: String, language: String) {
-        let _ = self.0.send(Wish::Search { name, language });
+    pub fn search(&self, name: String, languages: Vec<String>) {
+        let _ = self.0.send(Wish::Search { name, languages });
     }
 }

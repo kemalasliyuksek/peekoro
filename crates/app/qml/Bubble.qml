@@ -48,6 +48,9 @@ Item {
         function onSettingsOpenChanged() {
             turning.restart();
         }
+        function onLanguageChosen() {
+            turning.restart();
+        }
         function onLineChanged() {
             if (!turning.running)
                 bubble.said = bubble.pet.line;
@@ -64,6 +67,7 @@ Item {
         }
         ScriptAction {
             script: {
+                bubble.pet.speak();
                 bubble.settingsShown = bubble.pet.settingsOpen;
                 bubble.said = bubble.pet.line;
             }
@@ -518,12 +522,12 @@ Item {
     function stopTyping() {
         typing = false;
         searching.stop();
-        pet.searchPlace("", "");
+        pet.searchPlace("");
     }
 
     function search() {
         searching.stop();
-        pet.searchPlace(input.text, Qt.locale().name.slice(0, 2));
+        pet.searchPlace(input.text);
     }
 
     Connections {
@@ -786,13 +790,13 @@ Item {
             id: options
 
             /// How many settings the first page has.
-            readonly property int split: 4
+            readonly property int split: 5
             /// The one that stands on the page about the weather.
-            readonly property int rain: 7
+            readonly property int rain: 8
             /// The first one on the page about AI agents.
-            readonly property int agents: 8
+            readonly property int agents: 9
             /// And on the one about exchange rates.
-            readonly property int rates: 12
+            readonly property int rates: 13
             property int page: 0
             property bool sure: false
 
@@ -808,7 +812,8 @@ Item {
             spacing: parent.spacing
 
             Repeater {
-                model: bubble.pet.settingNames
+                // Only the number, so that other words do not make new rows under the pointer
+                model: bubble.pet.settingNames.length
                 Option {
                     visible: options.page === (index < options.split ? 0 : index < options.rain ? 1 : index < options.agents ? -1 : index < options.rates ? 3 : 4)
                         // What to tell matters only while it watches
@@ -927,7 +932,7 @@ Item {
             }
             Item {
                 // All pages are as tall as the longest, so the tabs stay under the pointer
-                readonly property int rows: [1, 2, 1, 1, bubble.pet.ratesShown ? 0 : 1][options.page]
+                readonly property int rows: [0, 2, 1, 1, bubble.pet.ratesShown ? 0 : 1][options.page]
 
                 visible: rows > 0
                 width: 1

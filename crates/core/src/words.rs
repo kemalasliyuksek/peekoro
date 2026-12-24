@@ -7,22 +7,53 @@ use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Language {
     English,
+    Turkish,
 }
 
 impl Language {
-    pub const ALL: [Language; 1] = [Language::English];
+    pub const ALL: [Language; 2] = [Language::English, Language::Turkish];
 
     pub fn code(self) -> &'static str {
         match self {
             Language::English => "en",
+            Language::Turkish => "tr",
         }
+    }
+
+    /// In the language itself, so that its speakers find it in any other.
+    pub fn name(self) -> Text {
+        Text::Exactly(
+            match self {
+                Language::English => "English",
+                Language::Turkish => "Türkçe",
+            }
+            .into(),
+        )
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|l| l.code() == code)
+    }
+
+    /// The first one Peeko speaks of those the user prefers, given as tags like `tr-TR`.
+    pub fn preferred(tags: impl IntoIterator<Item = String>) -> Self {
+        tags.into_iter()
+            .find_map(|tag| Self::from_code(&two_letters(&tag)))
+            .unwrap_or(Language::English)
     }
 
     fn source(self) -> &'static str {
         match self {
             Language::English => include_str!("../words/en.ftl"),
+            Language::Turkish => include_str!("../words/tr.ftl"),
         }
     }
+}
+
+/// The language in a tag like `tr-TR` or `tr_TR`.
+pub fn two_letters(tag: &str) -> String {
+    let language = tag.split(['-', '_', '.']).next();
+    language.unwrap_or_default().to_ascii_lowercase()
 }
 
 /// Something to say or to show.
@@ -386,13 +417,23 @@ mod tests {
 
     #[test]
     fn writes_numbers_the_way_the_language_does() {
-        let mut words = Words::new(Language::English);
+        let words = Words::new(Language::English);
         assert_eq!(words.number("1234567.80"), "1,234,567.80");
         assert_eq!(words.number("-3"), "-3");
         assert_eq!(words.number("-123"), "-123");
-        (words.decimal, words.thousands) = (",".into(), ".".into());
+        let words = Words::new(Language::Turkish);
         assert_eq!(words.number("5466"), "5.466");
         assert_eq!(words.number("0.0194"), "0,0194");
+    }
+
+    #[test]
+    fn speaks_the_first_language_it_knows() {
+        let preferred = |tags: &[&str]| Language::preferred(tags.iter().map(|t| t.to_string()));
+        assert_eq!(preferred(&["tr-TR", "en-US"]), Language::Turkish);
+        assert_eq!(preferred(&["ja-JP", "tr"]), Language::Turkish);
+        assert_eq!(preferred(&["en_US.UTF-8", "tr-TR"]), Language::English);
+        assert_eq!(preferred(&["C"]), Language::English);
+        assert_eq!(preferred(&[]), Language::English);
     }
 
     #[test]

@@ -1,4 +1,6 @@
 #pragma once
+#include <QtCore/QLocale>
+#include <QtCore/QStringList>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QRegion>
 #include <QtQuick/QQuickWindow>
@@ -14,6 +16,12 @@ inline void configureQt()
     QGuiApplication::setQuitOnLastWindowClosed(false);
     // A few small images need no GPU: without it the pet takes about 20 MB instead of 70
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+}
+
+// The languages the user prefers, the best one first.
+inline QStringList systemLanguages()
+{
+    return QLocale::system().uiLanguages();
 }
 
 inline double devicePixelRatio(const QQuickWindow &window)
