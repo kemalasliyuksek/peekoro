@@ -56,6 +56,8 @@ pub struct Presence {
     showing: bool,
     /// It stays a little longer then, to be read.
     whispering: bool,
+    /// Needs an answer, so it stays until there is one.
+    calling: bool,
     /// Time without the pointer, counted once the pet has arrived where it was going.
     alone: Duration,
 }
@@ -70,6 +72,7 @@ impl Presence {
             suppressed: false,
             showing: false,
             whispering: false,
+            calling: false,
             alone: Duration::ZERO,
         }
     }
@@ -110,7 +113,33 @@ impl Presence {
 
     /// There are words to read, until it goes in or comes out all the way.
     pub fn is_whispering(&self) -> bool {
-        self.whispering && self.goal == Goal::Peeking && self.reveal == 1.0
+        let speaks = self.whispering || self.calling;
+        speaks && self.goal == Goal::Peeking && self.reveal == 1.0
+    }
+
+    /// Looks around the edge until somebody answers. Returns whether it does. Only from inside or
+    /// while it is there already: nobody turns around halfway.
+    pub fn call(&mut self) -> bool {
+        if self.goal == Goal::Hidden && self.reveal <= 0.0 {
+            self.wake();
+        }
+        if self.goal == Goal::Peeking {
+            self.showing = false;
+            self.whispering = false;
+            self.calling = true;
+        }
+        self.calling
+    }
+
+    pub fn is_calling(&self) -> bool {
+        self.calling
+    }
+
+    /// It was answered.
+    pub fn hang_up(&mut self) {
+        if std::mem::take(&mut self.calling) {
+            self.alone = Duration::ZERO;
+        }
     }
 
     /// Something else is more important: from now on it only shows that.
@@ -136,6 +165,7 @@ impl Presence {
             self.suppressed = suppressed;
             if suppressed {
                 self.goal = Goal::Hidden;
+                self.calling = false;
             }
         }
     }
@@ -144,6 +174,7 @@ impl Presence {
         if self.goal == Goal::Peeking {
             self.goal = Goal::Out;
             self.whispering = false;
+            self.calling = false;
             self.alone = Duration::ZERO;
         }
     }
@@ -169,7 +200,7 @@ impl Presence {
         } else {
             self.timing.leave_after_peek
         };
-        if self.goal == Goal::Peeking && self.alone >= patience {
+        if self.goal == Goal::Peeking && self.alone >= patience && !self.calling {
             self.goal = Goal::Hidden;
             self.showing = false;
             self.whispering = false;
@@ -221,6 +252,33 @@ mod tests {
         run(&mut pet, 1000);
         assert_eq!((pet.goal(), pet.reveal()), (Goal::Peeking, 1.0));
         pet
+    }
+
+    #[test]
+    fn stays_until_it_is_answered() {
+        let mut pet = Presence::new(Timing::default());
+        assert!(pet.call());
+        run(&mut pet, 1000);
+        assert!(pet.is_whispering());
+        run(&mut pet, 600_000);
+        assert!(pet.is_whispering() && !pet.interrupt());
+        pet.close();
+        assert!(pet.is_calling(), "only an answer sends it away");
+        pet.hang_up();
+        assert!(!pet.is_whispering());
+        run(&mut pet, 2000);
+        assert_eq!(pet.reveal(), 0.0);
+
+        let mut pet = out();
+        assert!(!pet.call(), "the bubble outside does it");
+        pet.close();
+        run(&mut pet, 200);
+        assert!(!pet.call(), "not on the way in");
+        let mut pet = peeking();
+        assert!(pet.call());
+        pet.click();
+        run(&mut pet, 3000);
+        assert!(!pet.is_calling() && pet.reveal() == 2.0);
     }
 
     fn out() -> Presence {

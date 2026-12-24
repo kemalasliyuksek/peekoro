@@ -239,10 +239,11 @@ QtObject {
             visible: opacity > 0
         }
 
-        EdgeTime {
+        EdgeTimes {
             pet: root.pet
-            edge: parent.width
-            y: stage.petTop + (root.pet.ground + 12) * root.pet.pixel
+            all: cards.all
+            width: parent.width
+            y: stage.petTop + (root.pet.ground + 11) * root.pet.pixel
             onPlaceChanged: root.pet.tagPlace = place
             Component.onCompleted: root.pet.tagPlace = place
         }

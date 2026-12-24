@@ -5,6 +5,7 @@ use std::time::Duration;
 use std::{fmt, thread};
 
 use peekoro_core::chat::{Question, Reply, Speaker, Trouble, tidy};
+use peekoro_core::rates::Conversion;
 use peekoro_core::timers::Wish;
 use peekoro_web::Answer;
 use serde::Deserialize;
@@ -181,6 +182,14 @@ fn schema(remembers: bool) -> Value {
         action("resume", &[("timer", &number)]),
         action("lap", &[("timer", &number)]),
         action("remove", &[("timer", &number)]),
+        action(
+            "convert",
+            &[
+                ("amount", &json!({"type": "number"})),
+                ("from", &text),
+                ("to", &text),
+            ],
+        ),
     ];
     let mut fields = json!({
         "actions": {"type": "array", "items": {"anyOf": actions}},
@@ -225,11 +234,16 @@ enum Action {
     Remove {
         timer: i64,
     },
+    Convert {
+        amount: f64,
+        from: String,
+        to: String,
+    },
 }
 
-impl From<Action> for Wish {
-    fn from(action: Action) -> Self {
-        match action {
+impl Action {
+    fn sort_into(self, reply: &mut Reply) {
+        let wish = match self {
             Action::Countdown { seconds, name } => Wish::Countdown { seconds, name },
             Action::Alarm { date, time, name } => Wish::Alarm { date, time, name },
             Action::Stopwatch { name } => Wish::Stopwatch { name },
@@ -238,7 +252,12 @@ impl From<Action> for Wish {
             Action::Resume { timer } => Wish::Resume(timer),
             Action::Lap { timer } => Wish::Lap(timer),
             Action::Remove { timer } => Wish::Remove(timer),
-        }
+            Action::Convert { amount, from, to } => {
+                reply.conversions.push(Conversion { amount, from, to });
+                return;
+            }
+        };
+        reply.wishes.push(wish);
     }
 }
 
@@ -292,12 +311,16 @@ fn read(answer: &Answer, remembers: bool, spent: &mut Spent) -> Result<Reply, Er
     }
     let text = tidy(&form.answer);
     let forget = form.forget.unwrap_or_default().into_iter();
-    Ok(Reply {
+    let mut reply = Reply {
         text: text.ok_or_else(|| Error::new(Trouble::Lost, "an answer without words"))?,
-        wishes: form.actions.into_iter().map(Wish::from).collect(),
         remember: form.remember.unwrap_or_default(),
         forget: forget.filter_map(|n| n.try_into().ok()).collect(),
-    })
+        ..Reply::default()
+    };
+    for action in form.actions {
+        action.sort_into(&mut reply);
+    }
+    Ok(reply)
 }
 
 fn refusal(answer: &Answer) -> Error {
@@ -441,6 +464,7 @@ mod tests {
                 made[name] = match (&field["const"], field["type"].as_str()) {
                     (Value::String(name), _) => json!(name),
                     (_, Some("integer")) => json!(1),
+                    (_, Some("number")) => json!(1.5),
                     _ => json!("x"),
                 };
             }
@@ -459,7 +483,7 @@ mod tests {
                 json!({"content": [{"type": "text", "text": text}], "stop_reason": "end_turn"});
             let body = body.to_string();
             let answer = Answer { status: 200, body };
-            read(&answer, false, &mut Spent::default()).map(|reply| reply.wishes)
+            read(&answer, false, &mut Spent::default())
         };
         let two = r#"[{"do":"countdown","seconds":300,"name":"Çay"},{"do":"pause","timer":2}]"#;
         let expected = [
@@ -469,8 +493,18 @@ mod tests {
             },
             Wish::Pause(2),
         ];
-        assert_eq!(told(two).unwrap(), expected);
-        assert_eq!(told("[]").unwrap(), []);
+        assert_eq!(told(two).unwrap().wishes, expected);
+        assert_eq!(told("[]").unwrap().wishes, []);
+        let three = r#"[{"do":"convert","amount":15,"from":"USD","to":"TRY"},{"do":"pause","timer":2},
+            {"do":"convert","amount":0.5,"from":"XAU","to":"TRY"}]"#;
+        let reply = told(three).unwrap();
+        assert_eq!(reply.wishes, [Wish::Pause(2)]);
+        let amounts: Vec<_> = reply.conversions.iter().map(|c| c.amount).collect();
+        assert_eq!(
+            amounts,
+            [15.0, 0.5],
+            "in the order of their places in the text"
+        );
         // Nothing of an answer is used if a part of it is something else
         for other in [
             r#"[{"do":"countdown","seconds":300,"name":""},{"do":"run","command":"ls"}]"#,

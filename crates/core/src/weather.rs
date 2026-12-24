@@ -3,6 +3,7 @@
 /// Older than this, it says nothing about now any more.
 const FRESH_FOR: u64 = 2 * 60 * 60;
 use crate::acts::Act;
+use crate::timers::written_day;
 use crate::words::Text;
 
 /// How far ahead rain or snow is worth a word, in seconds.
@@ -54,6 +55,40 @@ pub struct Weather {
     pub sky: Sky,
     pub day: bool,
     pub hours: Vec<Hour>,
+    /// From today on.
+    pub days: Vec<Day>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Day {
+    /// Since 1970, on the clock of the place.
+    pub number: i64,
+    pub sky: Sky,
+    pub low: f32,
+    pub high: f32,
+    /// Percent, of rain or snow.
+    pub chance: Option<u8>,
+}
+
+impl Day {
+    /// For an AI, and short, because every word of it is paid for with every question.
+    pub fn describe(&self) -> String {
+        let sky = match self.sky {
+            Sky::Clear => "clear",
+            Sky::Cloudy => "cloudy",
+            Sky::Fog => "fog",
+            Sky::Rain => "rain",
+            Sky::Snow => "snow",
+            Sky::Storm => "storm",
+        };
+        let (low, high) = (self.low.round() as i32, self.high.round() as i32);
+        let chance = self.chance.map(|chance| format!(", {chance}%"));
+        let day = written_day(self.number);
+        format!(
+            "{day}: {low} to {high} °C, {sky}{}",
+            chance.unwrap_or_default()
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -218,6 +253,7 @@ mod tests {
             feels: 10.0,
             sky: Sky::Cloudy,
             day: true,
+            days: Vec::new(),
             hours: hours
                 .iter()
                 .map(|&(minutes, sky, chance)| Hour {
@@ -261,6 +297,20 @@ mod tests {
         weather.taken += QUIET_FOR;
         weather.hours[0].from += QUIET_FOR;
         assert!(herald.is_due(&weather, NOW + QUIET_FOR));
+    }
+
+    #[test]
+    fn tells_a_day_in_a_few_words() {
+        let mut day = Day {
+            number: 20_819,
+            sky: Sky::Snow,
+            low: -3.6,
+            high: -0.4,
+            chance: Some(83),
+        };
+        assert_eq!(day.describe(), "Friday, 2027-01-01: -4 to 0 °C, snow, 83%");
+        day.chance = None;
+        assert_eq!(day.describe(), "Friday, 2027-01-01: -4 to 0 °C, snow");
     }
 
     #[test]

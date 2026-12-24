@@ -290,7 +290,9 @@ mod tests {
                     let mut text = Text::one_of(id, pick);
                     for name in variables(entry) {
                         text = match name {
-                            "idle" | "busy" | "month" | "day" => text.count(leak(name), count),
+                            "idle" | "busy" | "month" | "day" | "minutes" | "seconds" => {
+                                text.count(leak(name), count)
+                            }
                             "limit" => text.name("limit", *limit),
                             "name" if id.contains("-rate-") => text.name("name", "USD"),
                             "name" if id.contains("-limit-") => text.name("name", "a-long-mode..."),

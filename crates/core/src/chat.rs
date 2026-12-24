@@ -2,10 +2,10 @@
 //! answer. The rules and the character are in `persona/`. `tools/persona/compare.py` tries them.
 
 use crate::memory::{Change, Notes};
-use crate::rates::Row;
+use crate::rates::{Conversion, Date, Money, Row, written_day};
 use crate::timers::Wish;
 use crate::vitals::{Gpu, GpuKind, Vitals};
-use crate::weather::{Sky, Weather};
+use crate::weather::{Day, Sky, Weather};
 use crate::words::{Language, Text, Words};
 
 const RULES: &str = include_str!("../persona/rules.md");
@@ -94,6 +94,8 @@ pub struct Sight<'a> {
     pub vitals: Vitals,
     pub weather: Option<&'a Weather>,
     pub rates: &'a [Row],
+    /// The day of the rates and the user's own money, if there are any to work with.
+    pub exchange: Option<(Date, Money)>,
     /// In seconds since 1970.
     pub now: u64,
     /// Day and time on the user's clock.
@@ -152,6 +154,18 @@ impl Sight<'_> {
                 facts.push(format!("{what} likely in about {minutes} minutes"));
             }
             add("Weather in the user's city", facts);
+            let days: Vec<_> = weather.days.iter().map(Day::describe).collect();
+            if !days.is_empty() {
+                let name = "Forecast for the user's city, with the chance of rain or snow";
+                add(name, vec![days.join("; ")]);
+            }
+        }
+        if let Some((day, home)) = self.exchange {
+            let home = format!("the user's own money is {}", home.code());
+            add(
+                "Rates to convert with",
+                vec![format!("of {}", written_day(day)), home],
+            );
         }
         for row in self.rates {
             let name = format!("{}, daily reference rate", words.say(&row.money.name()));
@@ -254,11 +268,13 @@ fn asked(text: &str) -> Option<String> {
 }
 
 /// What an AI has answered.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Reply {
     pub text: String,
     /// What it wants to be done, before anything of it was looked at.
     pub wishes: Vec<Wish>,
+    /// Their results belong where {1}, {2} and so on stand in the text.
+    pub conversions: Vec<Conversion>,
     pub remember: Vec<String>,
     /// Numbers of notes, from 1
     pub forget: Vec<usize>,
@@ -609,6 +625,22 @@ mod tests {
             feels: 1.0,
             sky: Sky::Cloudy,
             day: true,
+            days: vec![
+                Day {
+                    number: 20_811,
+                    sky: Sky::Cloudy,
+                    low: 1.1,
+                    high: 10.7,
+                    chance: Some(10),
+                },
+                Day {
+                    number: 20_812,
+                    sky: Sky::Rain,
+                    low: 4.0,
+                    high: 14.7,
+                    chance: None,
+                },
+            ],
             hours: vec![Hour {
                 from: 2800,
                 sky: Sky::Rain,
@@ -640,6 +672,7 @@ mod tests {
                 }),
             },
             weather: Some(&weather),
+            exchange: Some(((2026, 12, 23), USD)),
             rates: &[row(USD, "1234.50", Some(-2.314)), row(EUR, "50.10", None)],
             now: 1000,
         };
@@ -652,6 +685,9 @@ mod tests {
             "- Weather in the user's city: 4°C, cloudy, feels 1°, rain likely in about 30 minutes",
             "daily reference rate: costs 1,234.50, -2.31% since the day before",
             "daily reference rate: costs 50.10",
+            "- Rates to convert with: of 2026-12-23, the user's own money is USD",
+            "with the chance of rain or snow: Thursday, 2026-12-24: 1 to 11 °C, cloudy, 10%; \
+             Friday, 2026-12-25: 4 to 15 °C, rain",
         ] {
             assert!(text.lines().any(|l| l.ends_with(line)), "{line}\n{text}");
         }
@@ -661,6 +697,7 @@ mod tests {
             ..sight
         };
         assert!(!later.describe().contains("Weather"), "old weather");
+        assert!(!later.describe().contains("Forecast"), "old weather");
     }
 
     #[test]
@@ -736,6 +773,7 @@ mod tests {
             let remember = vec!["Adı Deniz".to_owned()];
             Ok(Reply {
                 wishes: Vec::new(),
+                conversions: Vec::new(),
                 text: "Hey!".into(),
                 remember,
                 forget: vec![1],
@@ -783,6 +821,7 @@ mod tests {
         assert!(chat.is_thinking());
         let reply = Reply {
             wishes: Vec::new(),
+            conversions: Vec::new(),
             text: "Hey!".into(),
             remember: vec!["Adı Deniz".into()],
             forget: Vec::new(),

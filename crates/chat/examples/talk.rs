@@ -75,8 +75,8 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
                     "Peeko: {said} [{time:.1} s, {:.2} cents, {spent:?}]",
                     spent.micros() as f64 / 1e4
                 );
-                if !reply.wishes.is_empty() {
-                    println!("{:?}", reply.wishes);
+                if !reply.wishes.is_empty() || !reply.conversions.is_empty() {
+                    println!("{:?} {:?}", reply.wishes, reply.conversions);
                 }
                 talk.answered(&text, said);
                 if let Some(notes) = &mut notes {

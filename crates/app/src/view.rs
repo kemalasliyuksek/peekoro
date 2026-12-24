@@ -235,10 +235,10 @@ pub mod ffi {
         /// Their cards. Each line has, with tabs in between: number, kind, state, title, clock, tenths
         /// of a second, tenths of a countdown that are left, and a note.
         #[qproperty(QStringList, timer_cards, READ, NOTIFY)]
-        /// The time that stands at the edge while Peeko hides. Keeps it while it goes in.
-        #[qproperty(QString, tag, READ, NOTIFY)]
+        /// Whether there is room for them at the edge, below the paws.
         #[qproperty(bool, tag_shown, READ, NOTIFY)]
-        #[qproperty(bool, tag_rings, READ, NOTIFY)]
+        /// The number of the one that Peeko looks around the edge for. Otherwise empty.
+        #[qproperty(QString, calling, READ, NOTIFY)]
         /// What is known about the key: asking, stored or missing.
         #[qproperty(QString, key_state, READ, NOTIFY)]
         /// What Peeko has to say about the open section of the window, if anything.
@@ -475,9 +475,8 @@ pub struct PetViewRust {
     spent: QString,
     timing: bool,
     timer_cards: QStringList,
-    tag: QString,
     tag_shown: bool,
-    tag_rings: bool,
+    calling: QString,
     key_state: QString,
     notice: QString,
     theme: QString,
@@ -750,9 +749,8 @@ impl Default for PetViewRust {
             spent: QString::default(),
             timing: false,
             timer_cards: QStringList::default(),
-            tag: QString::default(),
             tag_shown: false,
-            tag_rings: false,
+            calling: QString::default(),
             key_state: QString::default(),
             notice: QString::default(),
             theme: theme(&settings),
@@ -1145,14 +1143,26 @@ impl ffi::PetView {
             conversation::Report::Answer(number, mut answer, _) => {
                 if rust.chat.awaits(number)
                     && let Ok(reply) = &mut answer
-                    && !reply.wishes.is_empty()
                 {
-                    let done = rust.timers.fulfil(&reply.wishes, now_millis(), &offset);
-                    match done.map(|()| storage::save_timers(&rust.timers)) {
-                        Ok(Ok(())) => {}
-                        Ok(Err(error)) => eprintln!("peekoro: timers not saved: {error}"),
+                    let known = Rates::default();
+                    let known = rust.settings.rates_in.map_or(&known, |_| &rust.rates);
+                    let filled = known.fill(&reply.text, &reply.conversions, &rust.language);
+                    // All of it is done or nothing
+                    let done = filled.and_then(|filled| {
+                        let done = rust.timers.fulfil(&reply.wishes, now_millis(), &offset);
+                        done.map(|()| filled).map_err(|problem| problem.text())
+                    });
+                    match done {
+                        Ok(filled) => {
+                            reply.text = filled;
+                            if !reply.wishes.is_empty()
+                                && let Err(error) = storage::save_timers(&rust.timers)
+                            {
+                                eprintln!("peekoro: timers not saved: {error}");
+                            }
+                        }
                         // It has said that it was done
-                        Err(problem) => reply.text = rust.language.say(&problem.text()),
+                        Err(line) => reply.text = rust.language.say(&line),
                     }
                 }
                 let length = answer.as_ref().ok().map(|reply| reply.text.chars().count());
@@ -1193,6 +1203,7 @@ impl ffi::PetView {
             vitals: rust.vitals,
             weather: rust.weather.as_ref(),
             rates: rates.as_deref().unwrap_or_default(),
+            exchange: rust.rates.last().zip(settings.rates_in),
             now: now(),
             clock: &clock,
             timers: &running,
@@ -1588,15 +1599,12 @@ impl ffi::PetView {
         }
         let millis = now_millis();
         let ringing = self.timers.line(&offset);
-        let tag = self.timers.tag(millis, &offset);
+        let called = ringing.as_ref().map(|(_, line)| line.clone());
+        let at_edge = self.timers.is_at_edge();
         let mut rust = self.as_mut().rust_mut();
-        rust.pet.set_tagged(tag.is_some());
+        rust.pet.set_tagged(at_edge);
         if ringing.is_none() {
             rust.pet.stop_ringing();
-        }
-        if let Some((time, rings)) = tag {
-            update!(tag, tag_changed, QString::from(&time));
-            update!(tag_rings, tag_rings_changed, rings);
         }
         update!(tag_shown, tag_shown_changed, self.pet.is_tag_shown());
         update!(timing, timing_changed, !self.timers.is_empty());
@@ -1818,7 +1826,15 @@ impl ffi::PetView {
             );
         }
         let whispering = self.pet.is_whispering();
-        if whispering && !self.whispering {
+        let calling = self.pet.is_calling() && whispering;
+        let id = self.timers.ringing().filter(|_| calling);
+        let id = id.map_or_else(String::new, |id| id.to_string());
+        update!(calling, calling_changed, QString::from(&id));
+        if calling {
+            update!(tip_section, tip_section_changed, QString::default());
+            let words = self.said(called.as_ref());
+            update!(whisper, whisper_changed, words);
+        } else if whispering && !self.whispering {
             let section = QString::from(self.tips.section().unwrap_or_default());
             update!(tip_section, tip_section_changed, section);
             let words = self.said(self.tips.line(now()).as_ref());

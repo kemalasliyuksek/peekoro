@@ -475,16 +475,29 @@ impl Pet {
         }
     }
 
-    /// A countdown or an alarm rings: comes out all the way and waves.
+    /// A countdown or an alarm rings: looks around the edge until it is answered, or waves if it is
+    /// outside.
     pub fn ring(&mut self) {
-        self.rings = Some(WAVES);
+        self.rings = Some(if self.is_called_out() { WAVES } else { 0 });
         self.rouse();
-        self.invite();
+        self.look_after_ringing();
+    }
+
+    /// Whether it stands at the edge and waits for an answer.
+    pub fn is_calling(&self) -> bool {
+        self.presence.is_calling()
+    }
+
+    fn look_after_ringing(&mut self) {
+        if self.rings.is_some() && !self.is_calling() && self.presence.call() {
+            self.trigger.disarm();
+        }
     }
 
     /// Nothing rings any more.
     pub fn stop_ringing(&mut self) {
         self.rings = None;
+        self.presence.hang_up();
     }
 
     /// Whether there is a countdown to show below the paws while it hides.
@@ -817,6 +830,7 @@ impl Pet {
         if !self.is_visible() {
             self.trigger.arm();
         }
+        self.look_after_ringing();
     }
 
     fn place(&self) -> Option<Place> {
@@ -1314,9 +1328,45 @@ mod tests {
     }
 
     #[test]
-    fn comes_out_and_waves_when_something_rings() {
+    fn looks_around_the_edge_until_somebody_answers() {
+        let ringing = |mut pet: Pet| {
+            pet.ring();
+            for _ in 0..4000 {
+                pet.tick(FRAME);
+                valid(&pet);
+                assert!(!pet.is_called_out());
+            }
+            assert!(pet.is_whispering() && pet.is_calling());
+            soon(&mut pet, Sheet::PeekTalk);
+            pet
+        };
+        let mut pet = ringing(Pet::default());
+        pet.call(Act::Done);
+        assert!(pet.is_whispering(), "news has to wait");
+        pet.stop_ringing();
+        run(&mut pet, 3000);
+        assert!(!pet.is_visible() && pet.is_trigger_shown() && !pet.needs_ticks());
+
+        // On its way in when it begins
+        let mut pet = out();
+        pet.close();
+        run(&mut pet, 100);
+        let mut pet = ringing(pet);
+        pet.click();
+        run(&mut pet, 4000);
+        assert!(pet.is_out() && !pet.is_playing(Sheet::Act(Act::Wave)));
+
+        let mut hot = Pet::default();
+        hot.feel(Mood::Hot, SECOND);
+        hot.ring();
+        run(&mut hot, 20_000);
+        assert!(hot.is_whispering());
+    }
+
+    #[test]
+    fn waves_when_something_rings_outside() {
         for attentive in [false, true] {
-            let mut pet = Pet::default();
+            let mut pet = out();
             pet.ring();
             pet.set_attentive(attentive);
             let mut waved = 0;
@@ -1339,9 +1389,8 @@ mod tests {
 
     #[test]
     fn waves_no_more_once_it_was_heard() {
-        let mut pet = Pet::default();
+        let mut pet = out();
         pet.ring();
-        run(&mut pet, 2500);
         pet.stop_ringing();
         run(&mut pet, 4000);
         assert!(!pet.is_playing(Sheet::Act(Act::Wave)));
@@ -1735,7 +1784,9 @@ mod tests {
                     next = dice.between(FRAME, Duration::from_millis(2500));
                     match dice
                         .pick(
-                            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+                            &[
+                                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+                            ],
                             None,
                         )
                         .unwrap()
@@ -1754,6 +1805,8 @@ mod tests {
                         14 => pet.hush(),
                         15 => _ = pet.muse(),
                         16 => _ = pet.whisper(),
+                        17 => pet.ring(),
+                        18 => pet.stop_ringing(),
                         _ => pet.rouse(),
                     }
                 }

@@ -91,9 +91,11 @@ In a chat the user has a bubble of their own above Peeko's, in a dark pink nobod
 
 ## Cards and the time at the edge
 
-Countdowns, alarms and stopwatches are cards that hang on two cords below the panel, one below the other. They come only once the panel is there: they fall out from behind it, swing a little and come to rest, and what moves does so in whole pixels. Where the screen ends too soon they hang to the left of the panel, two in a column. A card that rings swings until somebody answers, and Peeko waves up to three times. One that was deleted stays for a few seconds, so that it can be brought back.
+Countdowns, alarms and stopwatches are cards that hang on two cords below the panel, one below the other. They come only once the panel is there: they fall out from behind it, swing a little and come to rest, and what moves does so in whole pixels. Where the screen ends too soon they hang to the left of the panel, two in a column. A card that rings swings until somebody answers. One that was deleted stays for a few seconds, so that it can be brought back.
 
-While Peeko hides, the countdown that ends first, or else a stopwatch, stands below its paws at the edge, without a cord. It goes in before Peeko comes out, never together with it.
+While Peeko hides, all countdowns and stopwatches stand below its paws at the edge, one below the other and without cords. An alarm is there only while it rings. They go in before Peeko comes out all the way, never together with it.
+
+When something rings, Peeko only looks around the edge, with the news and the buttons for it in the small bubble. It stays until somebody answers, and never opens the panel by itself. If it is outside already, it waves up to three times instead.
 
 The sound is three soft wooden notes going up, every four seconds for a minute at most.
 

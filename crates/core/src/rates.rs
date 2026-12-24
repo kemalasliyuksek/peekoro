@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::acts::Act;
-use crate::words::Text;
+use crate::words::{Text, Words};
 
 /// A currency by its code, or gold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -105,6 +105,18 @@ pub struct Row {
     pub graph: Vec<u8>,
 }
 
+/// What an AI wants to have worked out, before anything of it was looked at.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Conversion {
+    pub amount: f64,
+    /// Codes of currencies. Gold is counted in grams.
+    pub from: String,
+    pub to: String,
+}
+
+/// More than all the money there is, in any currency.
+const MOST: f64 = 1e18;
+
 pub fn date(text: &str) -> Option<Date> {
     let mut parts = text.split('-');
     let (year, month, day) = (parts.next()?, parts.next()?, parts.next()?);
@@ -138,6 +150,58 @@ impl Rates {
         let days = self.0.iter();
         days.filter_map(|(&date, day)| Some((date, price(day)?)))
             .collect()
+    }
+
+    /// At the rates of the last day on which both are known.
+    fn convert(&self, wish: &Conversion) -> Option<(Text, Text)> {
+        let money = |code: &str| Money::from_code(&code.trim().to_ascii_uppercase());
+        let (from, to) = (money(&wish.from)?, money(&wish.to)?);
+        let per_ounce = |day: &BTreeMap<Money, f64>, money| {
+            if money == GOLD {
+                Some(GRAMS_PER_OUNCE)
+            } else {
+                day.get(&money).copied()
+            }
+        };
+        let mut days = self.0.values().rev();
+        let rate = days.find_map(|day| Some(per_ounce(day, to)? / per_ounce(day, from)?))?;
+        let sense = wish.amount > 0.0 && wish.amount <= MOST;
+        let amount = |digits: String, money: Money| {
+            let unit = if money == GOLD { "g" } else { money.code() };
+            Text::new("amount").number("n", digits).name("unit", unit)
+        };
+        sense.then(|| {
+            let result = amount(written(wish.amount * rate), to);
+            (amount(wish.amount.to_string(), from), result)
+        })
+    }
+
+    /// Puts the results where an AI has left room for them: {1} for the first, and so on. It never
+    /// works them out by itself. Whatever goes wrong is said in our own words.
+    pub fn fill(&self, answer: &str, wishes: &[Conversion], words: &Words) -> Result<String, Text> {
+        let failed = || Text::new("say-no_conversion");
+        let results: Option<Vec<_>> = wishes.iter().map(|wish| self.convert(wish)).collect();
+        let results = results.ok_or_else(failed)?;
+        let mut filled = answer.to_owned();
+        let mut forgotten = false;
+        for (i, (_, result)) in results.iter().enumerate() {
+            let room = format!("{{{}}}", i + 1);
+            forgotten |= !filled.contains(&room);
+            filled = filled.replace(&room, &words.say(result));
+        }
+        if forgotten {
+            let line = |(given, result): &(Text, Text)| {
+                let line = Text::new("say-converted");
+                words.say(
+                    &line
+                        .text("given", given.clone())
+                        .text("result", result.clone()),
+                )
+            };
+            return Ok(results.iter().map(line).collect::<Vec<_>>().join(" "));
+        }
+        let left = (0..10).any(|i| filled.contains(&format!("{{{i}}}")));
+        if left { Err(failed()) } else { Ok(filled) }
     }
 
     fn row(&self, money: Money, home: Money) -> Option<Row> {
@@ -198,6 +262,10 @@ impl Rates {
             .number("price", written(price))
             .name("home", home.code());
         Some(Jump { day, act, line })
+    }
+
+    pub fn last(&self) -> Option<Date> {
+        self.0.last_key_value().map(|(&date, _)| date)
     }
 
     /// The last day, without the year.
@@ -323,6 +391,75 @@ mod tests {
         );
         let lira = rates().rows(USD, &[Some(TRY)]);
         assert_eq!(said(&lira[0].price), "0.01943");
+    }
+
+    fn wish(amount: f64, from: &str, to: &str) -> Conversion {
+        Conversion {
+            amount,
+            from: from.into(),
+            to: to.into(),
+        }
+    }
+
+    #[test]
+    fn converts_money_and_gold() {
+        let worth = |amount, from, to| {
+            let texts = rates().convert(&wish(amount, from, to))?;
+            Some((said(&texts.0), said(&texts.1)))
+        };
+        let pair = |given: &str, result: &str| Some((given.to_owned(), result.to_owned()));
+        assert_eq!(worth(15.0, "USD", "TRY"), pair("15 USD", "772.18 TRY"));
+        assert_eq!(
+            worth(1500.5, "try", " usd "),
+            pair("1,500.5 TRY", "29.15 USD")
+        );
+        assert_eq!(worth(100.0, "EUR", "USD"), pair("100 EUR", "106.93 USD"));
+        assert_eq!(worth(2.0, "XAU", "TRY"), pair("2 g", "11,908 TRY"));
+        assert_eq!(worth(11_908.0, "TRY", "XAU"), pair("11,908 TRY", "2.00 g"));
+        assert_eq!(worth(7.0, "USD", "USD"), pair("7 USD", "7.00 USD"));
+        for (amount, from, to) in [
+            (0.0, "USD", "TRY"),
+            (-5.0, "USD", "TRY"),
+            (f64::NAN, "USD", "TRY"),
+            (f64::INFINITY, "USD", "TRY"),
+            (1.0, "BTC", "TRY"),
+            (1.0, "USD", ""),
+            (1.0, "GBP", "TRY"),
+        ] {
+            assert_eq!(worth(amount, from, to), None, "{amount} {from} {to}");
+        }
+        // The lira is there first on a new day
+        let mut early = rates();
+        early.add("2026-12-24", TRY, 999_999.0);
+        assert_eq!(
+            early.convert(&wish(15.0, "USD", "TRY")),
+            rates().convert(&wish(15.0, "USD", "TRY")),
+            "never from two different days"
+        );
+    }
+
+    #[test]
+    fn puts_the_results_into_the_answer() {
+        let words = Words::new(Language::Turkish);
+        let fill = |answer: &str, wishes: &[Conversion]| rates().fill(answer, wishes, &words);
+        let (lira, euro) = (wish(1500.0, "USD", "TRY"), wish(15.0, "USD", "EUR"));
+        let both = [lira.clone(), euro];
+        assert_eq!(
+            fill("1500 dolar {1}, 15 dolar {2} ediyor.", &both).as_deref(),
+            Ok("1500 dolar 77.218 TRY, 15 dolar 14,03 EUR ediyor.")
+        );
+        // What it says by itself may be wrong, so it is not shown
+        assert_eq!(
+            fill("60.000 lira eder.", std::slice::from_ref(&lira)).as_deref(),
+            Ok("1.500 USD = 77.218 TRY")
+        );
+        assert_eq!(fill("Selam {ad}!", &[]).as_deref(), Ok("Selam {ad}!"));
+        let failed = Err(Text::new("say-no_conversion"));
+        assert_eq!(fill("{1} eder.", &[]), failed);
+        assert_eq!(fill("{1} ve {2} eder.", &[lira]), failed);
+        assert_eq!(fill("{1} eder.", &[wish(1.0, "BTC", "TRY")]), failed);
+        let none = Rates::default().fill("{1}", &both, &words);
+        assert_eq!(none, failed);
     }
 
     #[test]

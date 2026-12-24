@@ -152,6 +152,11 @@ fn written_minutes(minutes: i64) -> String {
 /// Date, day of the week and time for an AI, which has no clock of its own.
 pub fn written_moment(at: u64, offset: Offset) -> String {
     let (day, minutes) = local(at, offset);
+    format!("{}, {}", written_day(day), written_minutes(minutes))
+}
+
+/// Like Thursday, 2026-12-24. `day` counts from 1970.
+pub(crate) fn written_day(day: i64) -> String {
     let (year, month, date) = civil(day);
     let weekday = [
         "Thursday",
@@ -162,8 +167,7 @@ pub fn written_moment(at: u64, offset: Offset) -> String {
         "Tuesday",
         "Wednesday",
     ][day.rem_euclid(7) as usize];
-    let time = written_minutes(minutes);
-    format!("{weekday}, {year}-{month:02}-{date:02}, {time}")
+    format!("{weekday}, {year}-{month:02}-{date:02}")
 }
 
 /// The month by the user's clock.
@@ -190,6 +194,19 @@ fn span(length: u64) -> Text {
         (hours, minutes) => Text::new("note-hours_minutes")
             .count("hours", hours)
             .count("minutes", minutes),
+    }
+}
+
+/// How long a countdown was, to the second.
+fn whole_length(length: u64) -> Text {
+    let seconds = length.div_ceil(SECOND);
+    match (seconds / 60, seconds % 60) {
+        (0, seconds) => Text::new("note-for_seconds").count("seconds", seconds),
+        (minutes @ 1..60, 0) => Text::new("note-for_minutes").count("minutes", minutes),
+        (minutes @ 1..60, seconds) => Text::new("note-for_both")
+            .count("minutes", minutes)
+            .count("seconds", seconds),
+        _ => span(length),
     }
 }
 
@@ -328,7 +345,9 @@ impl Timer {
                 .name("time", at())
                 .name("name", &self.name),
             (Kind::Alarm, true, _) => Text::new("say-rings-alarm_missed").name("time", at()),
-            (_, false, true) => Text::new("say-rings-countdown").text("length", span(self.total)),
+            (_, false, true) => {
+                Text::new("say-rings-countdown").text("length", whole_length(self.total))
+            }
             (_, false, false) => Text::new("say-rings-countdown_named").name("name", &self.name),
             (_, true, _) => Text::new("say-rings-countdown_missed").name("time", at()),
         }
@@ -523,7 +542,15 @@ impl Timers {
         due
     }
 
-    /// What Peeko says about the last one that rings, and since when it does.
+    /// The last one that rings.
+    pub fn ringing(&self) -> Option<u64> {
+        let ringing = self
+            .there()
+            .filter_map(|timer| Some((timer.rang?, timer.id)));
+        ringing.max().map(|(_, id)| id)
+    }
+
+    /// What Peeko says about that one, and since when it rings.
     pub fn line(&self, offset: Offset) -> Option<(u64, Text)> {
         let ringing = self.there().filter_map(|timer| Some((timer.rang?, timer)));
         let (rang, timer) = ringing.max_by_key(|(rang, timer)| (*rang, timer.id))?;
@@ -549,19 +576,11 @@ impl Timers {
         self.list.iter().map(|t| t.card(now, offset)).collect()
     }
 
-    /// What stands at the edge while Peeko hides, and whether it rings: the countdown that ends
-    /// first, or else a stopwatch.
-    pub fn tag(&self, now: u64, offset: Offset) -> Option<(String, bool)> {
-        let shown = |timer: &&Timer| match timer.state() {
-            State::Ringing => true,
-            State::Running => timer.kind != Kind::Alarm,
-            _ => false,
-        };
-        let timer = self.there().filter(shown).min_by_key(|timer| {
-            let ringing = timer.rang.is_some();
-            (!ringing, timer.kind == Kind::Stopwatch, timer.mark)
-        })?;
-        Some((timer.clock(now, offset), timer.rang.is_some()))
+    /// Whether something stands at the edge while Peeko hides. An alarm only does when it rings:
+    /// it may be days away.
+    pub fn is_at_edge(&self) -> bool {
+        let shown = |timer: &Timer| timer.kind != Kind::Alarm || timer.rang.is_some();
+        self.there().any(shown)
     }
 
     /// One line for each, for an AI.
@@ -775,7 +794,7 @@ mod tests {
             State::Ringing
         );
         let (_, line) = timers.line(&istanbul).unwrap();
-        assert_eq!(said(&line), "Time's up after 5 min!");
+        assert_eq!(said(&line), "Time's up after 5 minutes!");
         assert!(timers.press(1, Button::Done, NOW + 302_000));
         assert!(timers.is_empty());
     }
@@ -937,7 +956,7 @@ mod tests {
         let mut timers = set(&[countdown(300, "")]);
         assert!(timers.press(1, Button::Remove, NOW));
         assert!(!timers.press(1, Button::More, NOW));
-        assert_eq!(timers.tag(NOW, &istanbul), None);
+        assert!(!timers.is_at_edge());
         assert!(timers.describe(NOW, &istanbul).is_empty());
         timers.update(NOW + 5000);
         assert!(timers.press(1, Button::Undo, NOW + 5000));
@@ -1006,20 +1025,45 @@ mod tests {
     }
 
     #[test]
-    fn the_edge_shows_what_ends_first() {
-        let mut timers = set(&[
-            alarm("2026-12-24", "10:42"),
-            Wish::Stopwatch { name: "".into() },
-        ]);
-        let tag = |timers: &Timers, now| timers.tag(now, &istanbul);
-        assert_eq!(tag(&timers, NOW + 5000), Some(("0:05".into(), false)));
-        timers
-            .fulfil(&[countdown(600, ""), countdown(120, "")], NOW, &istanbul)
-            .unwrap();
-        assert_eq!(tag(&timers, NOW), Some(("2:00".into(), false)));
+    fn an_alarm_stands_at_the_edge_only_while_it_rings() {
+        let mut timers = set(&[alarm("2026-12-24", "10:42")]);
+        assert!(!timers.is_at_edge());
         timers.update(NOW + MINUTE);
-        assert_eq!(tag(&timers, NOW + MINUTE), Some(("10:42".into(), true)));
-        assert_eq!(tag(&set(&[alarm("2026-12-25", "10:42")]), NOW), None);
+        assert!(timers.is_at_edge());
+        assert!(set(&[countdown(5, "")]).is_at_edge());
+    }
+
+    #[test]
+    fn says_how_long_it_really_was() {
+        let line = |seconds| {
+            let mut timers = set(&[countdown(seconds, "")]);
+            timers.update(NOW + seconds as u64 * SECOND);
+            said(&timers.line(&istanbul).unwrap().1)
+        };
+        for (seconds, length) in [
+            (1, "1 second"),
+            (10, "10 seconds"),
+            (60, "1 minute"),
+            (90, "1 minute 30 seconds"),
+            (3600, "1 h"),
+            (3900, "1 h 5 min"),
+        ] {
+            assert_eq!(line(seconds), format!("Time's up after {length}!"));
+        }
+    }
+
+    #[test]
+    fn answers_one_after_the_other() {
+        let mut timers = set(&[10, 15, 20].map(|seconds| countdown(seconds, "")));
+        for at in [10, 15, 20] {
+            assert!(timers.update(NOW + at * SECOND));
+        }
+        let mut order = Vec::new();
+        while let Some(id) = timers.ringing() {
+            order.push(id);
+            assert!(timers.press(id, Button::Done, NOW + 30 * SECOND));
+        }
+        assert_eq!(order, [3, 2, 1]);
     }
 
     #[test]

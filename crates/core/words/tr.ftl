@@ -5,6 +5,7 @@
 decimal = ,
 thousands = .
 price = { $n }
+amount = { $n } { $unit }
 percent = %{ $n }
 degrees = { $n }°C
 change = { $sign }%{ $n }
@@ -190,6 +191,9 @@ say-chat-offline = Ulaşamadım. İnternet var mı?
 say-chat-busy = Claude'un işi başından aşkın. Birazdan?
 say-chat-refused = Buna cevap vermesem daha iyi.
 say-chat-lost = Lafın ucunu kaçırdım. Bir daha sorar mısın?
+# Claude sonucu söylemeyi unutursa ve bunun kuru yoksa
+say-converted = { $given } = { $result }
+say-no_conversion = Şu an bunun kurunu bilmiyorum.
 say-chat-spent = Bu ayın bütçesi bitti. Artıralım mı?
 
 say-chat-hello = Buradayım. Ne var ne yok?
@@ -230,6 +234,10 @@ note-alarm_today = bugün, { $left }
 note-alarm_tomorrow = yarın, { $left }
 note-alarm_later = { $days } gün sonra
 note-minutes = { $minutes } dk
+# Yeni biten bir geri sayımın süresi
+note-for_seconds = { $seconds } saniye
+note-for_minutes = { $minutes } dakika
+note-for_both = { $minutes } dakika { $seconds } saniye
 note-hours = { $hours } sa
 note-hours_minutes = { $hours } sa { $minutes } dk
 
@@ -388,11 +396,11 @@ page-about_general = Çoğu zaman kenarda dururum. Fareyi kenara getirince çık
 page-line_computer = Bir şey ısınırsa haber veririm.
 page-about_computer = İşlemciye ve ekran kartına bakarım. Bunun için internete çıkmam.
 page-line_weather = Şemsiyem hazır.
-page-about_weather = Havayı internetten sorarım. Bunun için yalnızca yazdığın şehri ve yerini gönderirim.
+page-about_weather = Havayı internetten sorarım. Bunun için yalnızca yazdığın şehri ve yerini gönderirim. Sohbette önümüzdeki iki haftayı da sorabilirsin.
 page-line_agents = Onlar çalışır, ben gözlerim.
 page-about_agents = Claude'un oturumlarına, limitlerine ve son cevabın soru olup olmadığına bakarım. Hiçbirini saklamam, bir yere göndermem.
 page-line_rates = Yazı mı, tura mı?
-page-about_rates = Merkez bankalarının günlük referans kurlarını internetten sorarım. Bankalar ve dövizciler başka fiyat verir.
+page-about_rates = Merkez bankalarının günlük referans kurlarını internetten sorarım. Bankalar ve dövizciler başka fiyat verir. Sohbette para da çeviririm.
 page-line_chat = Konuşalım mı?
 page-about_chat = Yazdıkların, saat, bilgisayarının durumu, hava, kurlar ve kurduğun alarmlarla sayaçlar Claude'a gider. Hafızam açıksa notlarım da gider. Cevapların ücreti Claude hesabından düşer.
 page-line_personality = Sohbette nasıl biri olayım?

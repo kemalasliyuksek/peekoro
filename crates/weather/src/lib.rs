@@ -3,7 +3,7 @@
 //! Its free service is for non-commercial use, and it asks for a visible link next to its data:
 //! <https://open-meteo.com/en/terms>. The places come from GeoNames.
 
-use peekoro_core::weather::{Hour, Place, Sky, Weather};
+use peekoro_core::weather::{Day, Hour, Place, Sky, Weather};
 pub use peekoro_web::Error;
 use peekoro_web::get;
 use serde::Deserialize;
@@ -35,6 +35,14 @@ pub fn weather(place: &Place) -> Result<Weather, Error> {
             ),
             ("hourly", "precipitation_probability,weather_code"),
             ("forecast_hours", "6"),
+            (
+                "daily",
+                "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+            ),
+            // The most there is
+            ("forecast_days", "16"),
+            // Otherwise a day would begin at midnight in London
+            ("timezone", "auto"),
             ("timeformat", "unixtime"),
         ],
     )?;
@@ -76,6 +84,9 @@ fn read_weather(text: &str) -> Option<Weather> {
     struct Answer {
         current: Current,
         hourly: Hourly,
+        #[serde(default)]
+        utc_offset_seconds: i64,
+        daily: Daily,
     }
     #[derive(Deserialize)]
     struct Current {
@@ -92,7 +103,39 @@ fn read_weather(text: &str) -> Option<Weather> {
         weather_code: Vec<Option<u8>>,
     }
 
-    let Answer { current, hourly } = serde_json::from_str(text).ok()?;
+    #[derive(Deserialize)]
+    struct Daily {
+        time: Vec<i64>,
+        weather_code: Vec<Option<u8>>,
+        temperature_2m_max: Vec<Option<f32>>,
+        temperature_2m_min: Vec<Option<f32>>,
+        precipitation_probability_max: Vec<Option<u8>>,
+    }
+
+    let Answer {
+        current,
+        hourly,
+        utc_offset_seconds,
+        daily,
+    } = serde_json::from_str(text).ok()?;
+    let days = daily.time.iter().enumerate();
+    let days = days
+        .filter_map(|(i, midnight)| {
+            Some(Day {
+                // The offset is that of today, and an hour of summer time more or less would be on
+                // the wrong side of midnight
+                number: (midnight + utc_offset_seconds + 12 * 60 * 60).div_euclid(24 * 60 * 60),
+                sky: Sky::from_wmo((*daily.weather_code.get(i)?)?)?,
+                low: (*daily.temperature_2m_min.get(i)?)?,
+                high: (*daily.temperature_2m_max.get(i)?)?,
+                chance: daily
+                    .precipitation_probability_max
+                    .get(i)
+                    .copied()
+                    .flatten(),
+            })
+        })
+        .collect();
     let hours = hourly
         .time
         .into_iter()
@@ -114,6 +157,7 @@ fn read_weather(text: &str) -> Option<Weather> {
         sky: Sky::from_wmo(current.weather_code)?,
         day: current.is_day != 0,
         hours,
+        days,
     })
 }
 
@@ -161,16 +205,31 @@ mod tests {
 
     #[test]
     fn reads_the_weather_and_skips_unknown_hours() {
-        let text = r#"{"latitude":51.49,"utc_offset_seconds":0,
+        let text = r#"{"latitude":51.49,"utc_offset_seconds":10800,
             "current":{"time":1800000000,"interval":900,"temperature_2m":-3.2,
                 "apparent_temperature":-8.3,"weather_code":3,"is_day":0},
             "hourly":{"time":[1799998200,1800001800,1800005400],
-                "precipitation_probability":[0,null,85],"weather_code":[3,61,73]}}"#;
+                "precipitation_probability":[0,null,85],"weather_code":[3,61,73]},
+            "daily":{"time":[1798059600,1798146000,1798236000,1798318800],
+                "weather_code":[3,80,71,null],"temperature_2m_max":[10.7,14.7,1.0,2.0],
+                "temperature_2m_min":[1.1,4.0,-2.2,1.0],
+                "precipitation_probability_max":[10,83,null,5]}}"#;
         let weather = read_weather(text).unwrap();
         assert_eq!((weather.temp, weather.feels), (-3.2, -8.3));
         assert_eq!((weather.sky, weather.day), (Sky::Cloudy, false));
         assert_eq!(weather.hours.len(), 2);
         assert_eq!(weather.coming(1_800_000_000), Some((Sky::Snow, 90)));
+        let days = weather
+            .days
+            .iter()
+            .map(|day| (day.number, day.sky, day.chance));
+        // 24 December 2026 in Istanbul. The third begins an hour late, as after summer time
+        let expected = [
+            (20_811, Sky::Cloudy, Some(10)),
+            (20_812, Sky::Rain, Some(83)),
+            (20_813, Sky::Snow, None),
+        ];
+        assert_eq!(days.collect::<Vec<_>>(), expected);
     }
 
     #[test]
@@ -223,6 +282,10 @@ mod tests {
     fn the_service_still_answers_like_this() {
         let found = search("Londra", &["en".into(), "tr".into()]).unwrap();
         assert_eq!(found[0].place.latitude(), 51.51);
-        assert!(!weather(&found[0].place).unwrap().hours.is_empty());
+        let weather = weather(&found[0].place).unwrap();
+        assert!(!weather.hours.is_empty());
+        // It knows nothing about the last day of some places yet
+        assert!((15..=16).contains(&weather.days.len()));
+        assert_eq!(weather.days[0].number as u64, weather.taken / 86_400);
     }
 }

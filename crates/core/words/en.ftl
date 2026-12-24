@@ -9,6 +9,7 @@
 decimal = .
 thousands = ,
 price = { $n }
+amount = { $n } { $unit }
 percent = { $n }%
 degrees = { $n }°C
 # $sign is + or - or nothing
@@ -206,6 +207,9 @@ say-chat-offline = I can't get through. Is the internet there?
 say-chat-busy = Claude is swamped. Try again in a bit?
 say-chat-refused = I'd rather not answer that one.
 say-chat-lost = I lost my train of thought. Once more?
+# When Claude forgets to say the result, and when there is no rate for it
+say-converted = { $given } = { $result }
+say-no_conversion = I have no rate for that right now.
 say-chat-spent = That was this month's budget. Raise it?
 
 say-chat-hello = I'm here. What's up?
@@ -248,6 +252,22 @@ note-alarm_today = today, { $left }
 note-alarm_tomorrow = tomorrow, { $left }
 note-alarm_later = in { $days } days
 note-minutes = { $minutes } min
+# How long a countdown was that has just ended
+note-for_seconds = { $seconds ->
+    [one] { $seconds } second
+   *[other] { $seconds } seconds
+}
+note-for_minutes = { $minutes ->
+    [one] { $minutes } minute
+   *[other] { $minutes } minutes
+}
+note-for_both = { $minutes ->
+    [one] { $minutes } minute
+   *[other] { $minutes } minutes
+} { $seconds ->
+    [one] { $seconds } second
+   *[other] { $seconds } seconds
+}
 note-hours = { $hours } h
 note-hours_minutes = { $hours } h { $minutes } min
 
@@ -416,11 +436,11 @@ page-about_general = I spend most of my time behind the edge. Touch it with the 
 page-line_computer = I tell you when something gets hot.
 page-about_computer = I look at the processor and the graphics card. That never needs the internet.
 page-line_weather = My umbrella is ready.
-page-about_weather = I ask for the weather on the internet. All I send is the city you write and where it is.
+page-about_weather = I ask for the weather on the internet. All I send is the city you write and where it is. In a chat you can ask me about the next two weeks.
 page-line_agents = They work, I watch.
 page-about_agents = I look at Claude's sessions, its limits and whether its last reply is a question. I keep and send none of it.
 page-line_rates = Heads or tails?
-page-about_rates = I ask for the daily reference rates of central banks on the internet. Shops and banks ask other prices.
+page-about_rates = I ask for the daily reference rates of central banks on the internet. Shops and banks ask other prices. In a chat I convert money for you.
 page-line_chat = Shall we talk?
 page-about_chat = What you write, the time, how your computer is doing, the weather, the rates and your alarms and timers go to Claude. So do my notes, if I take any. Your Claude account pays for the answers.
 page-line_personality = Who should I be in a chat?
