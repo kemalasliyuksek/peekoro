@@ -330,8 +330,11 @@ Item {
             height: implicitHeight
             text: bubble.words.outside
             target: "https://open-meteo.com/"
+            // Looks like the names of the other rows
+            color: bubble.soft
             font.pixelSize: 13
             font.weight: Font.DemiBold
+            font.underline: false
             anchors.verticalCenter: parent.verticalCenter
             Accessible.description: "Open-Meteo"
         }
