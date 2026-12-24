@@ -279,7 +279,7 @@ page-habits = Huylar
 page-heat = Isı
 page-weather = Hava
 page-reset = Sıfırla
-page-sure = Emin mi?
+page-sure = Onay?
 
 page-close = Kapat
 page-settings = Ayarlar
