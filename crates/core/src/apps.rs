@@ -52,6 +52,10 @@ pub enum Kind {
     Which,
     /// Pages on the web that an answer is based on.
     Sources,
+    /// Who uses the CPU the most,
+    Cpu,
+    /// or the memory.
+    Ram,
 }
 
 impl Kind {
@@ -60,6 +64,8 @@ impl Kind {
             Kind::Open => "open",
             Kind::Which => "which",
             Kind::Sources => "sources",
+            Kind::Cpu => "cpu",
+            Kind::Ram => "ram",
         }
     }
 }
@@ -73,20 +79,25 @@ pub struct Card {
     pub more: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Row {
     pub name: String,
     pub icon: String,
+    /// How much it uses, as the user reads it.
+    pub amount: String,
+    /// The same in percent of the first row.
+    pub share: u8,
     pub press: Press,
 }
 
 /// What a click on a row does.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Press {
     Open(App),
     Raise(String),
     /// An address on the web.
     Visit(String),
+    #[default]
     Nothing,
 }
 
@@ -146,6 +157,7 @@ impl Errand {
                 name: app.name.clone(),
                 icon: app.icon.clone(),
                 press: Press::Open(app.clone()),
+                ..Row::default()
             });
             return Ok(Plan {
                 open: apps,
@@ -174,6 +186,7 @@ impl Errand {
                     name: open.name.clone(),
                     icon: open.icon.clone(),
                     press: open.window.clone().map_or(Press::Nothing, Press::Raise),
+                    ..Row::default()
                 });
                 card = Some(Card::new(Kind::Open, rows.collect()));
             }

@@ -94,6 +94,10 @@ Item {
         property string instead: ""
         /// Stands where the temperature would.
         property string note: temperature >= 0 ? temperature + "°C" : ""
+        /// What a click shows who uses the most of. Nothing if there is nothing to show.
+        property string part: ""
+        readonly property bool pressable: part !== "" && panel.pet.measures
+        readonly property bool lit: pressable && (over.containsMouse || panel.pet.watched === part)
 
         visible: value >= 0 || instead !== ""
         spacing: 8
@@ -103,9 +107,31 @@ Item {
             width: 50
             text: reading.name
             elide: Text.ElideRight
-            color: panel.soft
+            color: reading.lit ? panel.bar : panel.soft
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
+
+            Accessible.role: reading.pressable ? Accessible.Button : Accessible.StaticText
+            Accessible.name: text
+            Accessible.onPressAction: if (reading.pressable) panel.pet.watch(reading.part)
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: 120
+                }
+            }
+            MouseArea {
+                id: over
+
+                // The whole row, up to the ones above and below
+                y: -parent.y - 2
+                width: 299
+                height: reading.height + 5
+                enabled: reading.pressable && panel.pet.talking
+                hoverEnabled: true
+                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: panel.pet.watch(reading.part)
+            }
         }
         Row {
             spacing: 3
@@ -573,6 +599,7 @@ Item {
 
                 Reading {
                     name: "CPU"
+                    part: "cpu"
                     value: panel.pet.cpu
                     temperature: panel.pet.cpuTemp
                     alarming: panel.pet.cpuHot
@@ -591,6 +618,7 @@ Item {
                 }
                 Reading {
                     name: "RAM"
+                    part: "ram"
                     value: panel.pet.ram
                 }
                 Reading {

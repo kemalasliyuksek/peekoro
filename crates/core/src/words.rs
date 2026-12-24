@@ -295,6 +295,9 @@ mod tests {
                             }
                             "limit" => text.name("limit", *limit),
                             "name" if id.contains("-rate-") => text.name("name", "USD"),
+                            "name" if id.contains("-most-") => {
+                                text.name("name", "a-long-app-name...")
+                            }
                             "name" if id.contains("-limit-") => text.name("name", "a-long-mode..."),
                             "change" | "price" | "percent" | "n" | "temp" | "feels" => {
                                 text.number(leak(name), longest(name))

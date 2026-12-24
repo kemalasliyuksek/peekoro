@@ -20,6 +20,7 @@ pub mod startup;
 pub mod timers;
 pub mod tips;
 pub mod trigger;
+pub mod usage;
 pub mod vitals;
 pub mod weather;
 pub mod words;

@@ -2,8 +2,8 @@ import QtQuick
 import dev.peekoro.app
 import "window"
 
-// Countdowns, alarms and stopwatches, and last the apps of an answer: cards that hang on cords below
-// the panel, one below the other. Where the screen ends too soon they hang to the left of it, two
+// Countdowns, alarms and stopwatches, and last the apps of an answer or those that use the computer
+// the most: cards that hang on cords below the panel, one below the other. Where the screen ends too soon they hang to the left of it, two
 // timers in a column. The apps stay below if they fit there.
 Item {
     id: cards
@@ -66,16 +66,21 @@ Item {
         };
     })
     readonly property var apps: {
-        if (!chatting || pet.appCard.length === 0)
+        if (pet.appCard.length === 0)
             return null;
         const [first, ...lines] = pet.appCard;
         const [id, kind, more] = first.split("\t");
+        const measured = kind === "cpu" || kind === "ram";
+        if (!chatting && !measured)
+            return null;
         const rows = lines.map(line => {
-            const [name, picture, usable] = line.split("\t");
+            const [name, picture, usable, amount, share] = line.split("\t");
             return {
                 name,
                 picture,
-                usable: usable === "true"
+                usable: usable === "true",
+                amount,
+                share: Number(share)
             };
         });
         return {
@@ -84,13 +89,16 @@ Item {
             state: "",
             title: ({
                 which: App.words.apps_which,
-                sources: App.words.web_sources
+                sources: App.words.web_sources,
+                cpu: App.words.use_cpu,
+                ram: App.words.use_ram
             })[kind] ?? App.words.apps_open,
             clock: "",
             tenths: "",
             rest: 0,
             note: "",
             rows,
+            measured,
             more
         };
     }
@@ -155,11 +163,20 @@ Item {
         let late = 0;
         for (const card of wanted) {
             let known = false;
-            for (let i = 0; i < shown.count; i++)
-                known = known || shown.get(i).card === card;
+            for (let i = 0; i < shown.count; i++) {
+                if (shown.get(i).card !== card)
+                    continue;
+                known = true;
+                // Who uses the most can become more or fewer
+                const now = tallOf(all.find(one => one.id === card));
+                if (shown.get(i).tall !== now) {
+                    if (now > shown.get(i).tall)
+                        decide();
+                    shown.setProperty(i, "tall", now);
+                }
+            }
             if (!known) {
-                if (shown.count > 0)
-                    decide();
+                decide();
                 shown.append({
                     card: card,
                     tall: tallOf(all.find(one => one.id === card)),
@@ -235,10 +252,12 @@ Item {
                     rest: 0,
                     note: "",
                     rows: null,
+                    measured: false,
                     more: ""
                 })
             readonly property var fresh: cards.all.find(other => other.id === card)
-            onFreshChanged: if (fresh) now = fresh
+            onFreshChanged: renew()
+            onNowChanged: if (now.measured) sort()
             Component.onCompleted: {
                 if (fresh)
                     now = fresh;
@@ -266,14 +285,81 @@ Item {
             property real hang: 0
             property real sway: 0
 
+            /// Follows its rows, so that they are seen to change places.
+            property real grown: tall
+
+            Behavior on grown {
+                enabled: one.hang === 1
+                NumberAnimation {
+                    duration: 250
+                    easing.type: Easing.InOutQuad
+                }
+            }
+
             function press(button) {
                 cards.pet.pressTimer(card, button);
+            }
+
+            /// What is new while it turns has to wait until it has.
+            function renew() {
+                if (!fresh || turning.running)
+                    return;
+                if (fresh.measured && now.measured && fresh.kind !== now.kind)
+                    turning.start();
+                else
+                    now = fresh;
+            }
+
+            ListModel {
+                id: users
+            }
+
+            function sort() {
+                now.rows.forEach((row, place) => {
+                    let from = place;
+                    while (from < users.count && users.get(from).name !== row.name)
+                        from++;
+                    if (from === users.count)
+                        users.insert(place, row);
+                    else if (from !== place)
+                        users.move(from, place, 1);
+                    users.set(place, row);
+                });
+                if (users.count > now.rows.length)
+                    users.remove(now.rows.length, users.count - now.rows.length);
+            }
+
+            // From the CPU to the memory or back
+            SequentialAnimation {
+                id: turning
+
+                onFinished: one.renew()
+
+                NumberAnimation {
+                    target: inside
+                    property: "opacity"
+                    to: 0
+                    duration: 120
+                }
+                ScriptAction {
+                    script: {
+                        users.clear();
+                        if (one.fresh)
+                            one.now = one.fresh;
+                    }
+                }
+                NumberAnimation {
+                    target: inside
+                    property: "opacity"
+                    to: 1
+                    duration: 140
+                }
             }
 
             // The upper ones cover the lower ones that come out behind them
             z: apps && sideways && cards.whole(home.x) === cards.p ? 1 : -index
             width: cards.wide
-            height: tall
+            height: cards.whole(grown)
             x: cards.whole(homeX + (sideways ? (1 - hang) * (cards.wide + cards.gap) : 0) + sway * cards.p)
             y: cards.whole(homeY - (sideways ? 0 : (1 - hang) * (tall + cards.gap)))
             visible: hang > 0.02
@@ -466,6 +552,8 @@ Item {
                                     "open": ["#########", "#.......#", "#########", "#.......#", "#.......#", "#.......#", "#.......#", "#.......#", "#########"],
                                     "which": ["#########", "#.......#", "#########", "#.......#", "#.......#", "#.......#", "#.......#", "#.......#", "#########"],
                                     "sources": ["#########", "#.......#", "#########", "#.......#", "#.......#", "#.......#", "#.......#", "#.......#", "#########"],
+                                    "cpu": ["......###", "......#.#", "...####.#", "...#..#.#", "...#..#.#", "####..#.#", "#..#..#.#", "#..#..#.#", "#########"],
+                                    "ram": ["......###", "......#.#", "...####.#", "...#..#.#", "...#..#.#", "####..#.#", "#..#..#.#", "#..#..#.#", "#########"],
                                     "stopwatch": ["...###...", "....#..#.", "..#####..", ".#..o..#.", "#...o...#", "#...oo..#", "#.......#", ".#.....#.", "..#####.."]
                                 })[one.now.kind]
                         }
@@ -474,6 +562,7 @@ Item {
                             y: 3 * cards.p + Math.round((9 * cards.fine - height) / 2)
                             width: (one.ringing ? 79 : 63) * cards.p - x
                             elide: Text.ElideRight
+                            opacity: one.now.measured ? inside.opacity : 1
                             text: one.now.title
                         }
                         Sign {
@@ -490,8 +579,123 @@ Item {
                             picture: ["##.....##", "###...###", ".###.###.", "..#####..", "...###...", "..#####..", ".###.###.", "###...###", "##.....##"]
                             onClicked: one.apps ? cards.pet.pressApp(-1) : one.press("remove")
                         }
+                        ListView {
+                            id: inside
+
+                            visible: one.now.measured ?? false
+                            x: 3 * cards.p
+                            y: 11 * cards.p
+                            width: 77 * cards.p
+                            height: Math.max(0, one.height - 14 * cards.p)
+                            clip: true
+                            interactive: false
+                            model: users
+                            move: Transition {
+                                NumberAnimation {
+                                    property: "y"
+                                    duration: 250
+                                    easing.type: Easing.InOutQuad
+                                }
+                            }
+                            // One that was still fading in when it had to move must not stay pale
+                            displaced: Transition {
+                                NumberAnimation {
+                                    property: "y"
+                                    duration: 250
+                                    easing.type: Easing.InOutQuad
+                                }
+                                NumberAnimation {
+                                    property: "opacity"
+                                    to: 1
+                                    duration: 200
+                                }
+                            }
+                            add: Transition {
+                                enabled: !turning.running
+                                NumberAnimation {
+                                    property: "opacity"
+                                    from: 0
+                                    to: 1
+                                    duration: 200
+                                }
+                            }
+                            remove: Transition {
+                                enabled: !turning.running
+                                NumberAnimation {
+                                    property: "opacity"
+                                    to: 0
+                                    duration: 200
+                                }
+                            }
+
+                            delegate: Item {
+                                id: user
+
+                                required property string name
+                                required property string picture
+                                required property string amount
+                                required property real share
+
+                                width: 77 * cards.p
+                                height: 8 * cards.p
+
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: name + " " + amount
+
+                                Rectangle {
+                                    property real part: user.share
+
+                                    y: cards.p
+                                    width: Math.max(cards.p, cards.whole(parent.width * part / 100))
+                                    height: 6 * cards.p
+                                    color: App.empty
+                                    opacity: 0.75
+
+                                    Behavior on part {
+                                        NumberAnimation {
+                                            duration: 250
+                                            easing.type: Easing.InOutQuad
+                                        }
+                                    }
+                                }
+                                Image {
+                                    x: 2 * cards.p
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 18
+                                    height: 18
+                                    source: user.picture
+                                }
+                                PixelPicture {
+                                    visible: user.picture === ""
+                                    x: 2 * cards.p + Math.round((18 - width) / 2 * cards.ratio) / cards.ratio
+                                    y: Math.round((parent.height - height) / 2 * cards.ratio) / cards.ratio
+                                    cell: cards.fine
+                                    picture: ["...###...", ".#.###.#.", ".#######.", "###...###", "###...###", "###...###", ".#######.", ".#.###.#.", "...###..."]
+                                }
+                                Caption {
+                                    x: 2 * cards.p + 26
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: much.x - x - 2 * cards.p
+                                    elide: Text.ElideRight
+                                    color: App.ink
+                                    text: user.name
+                                }
+                                Caption {
+                                    id: much
+
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 2 * cards.p
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: App.ink
+                                    font.features: ({
+                                            "tnum": 1
+                                        })
+                                    text: user.amount
+                                }
+                            }
+                        }
                         Repeater {
-                            model: one.now.rows ?? []
+                            model: one.now.measured ? [] : one.now.rows ?? []
 
                             MouseArea {
                                 id: app

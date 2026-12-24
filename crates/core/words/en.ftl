@@ -126,6 +126,10 @@ say-low_battery =
 say-hot_cpu =
     .a = Phew. The CPU is really hot.
     .b = The CPU is boiling. I'd open a window.
+# Who makes it hot, and who is first on the card
+say-most-hot = CPU at { $temp }°C. Mostly { $name }.
+say-most-cpu = { $name } works the hardest.
+say-most-ram = { $name } takes the most room.
 say-hot_gpu =
     .a = Phew. The GPU is really hot.
     .b = The GPU is boiling. I prefer cool water.
@@ -423,6 +427,12 @@ page-add_minute = +1 min
 page-apps_open = Open apps
 page-apps_which = Which one?
 page-web_sources = Where I looked
+page-use_cpu = Who uses the CPU
+page-use_ram = Who uses the memory
+# What runs in a login without a desktop
+use-session = Login session
+use-megabytes = { $n } MB
+use-gigabytes = { $n } GB
 page-snooze = +5 min
 page-done = OK
 page-lap = Lap

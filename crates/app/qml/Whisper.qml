@@ -121,10 +121,11 @@ Item {
         y: Math.round((whisper.faceY - whisper.y) / p) * p
         p: whisper.p
     }
-    // Clicks beside the buttons are not meant for Peeko
+    // Clicks beside the buttons are not meant for Peeko, all others bring it out
     MouseArea {
         anchors.fill: parent
-        visible: whisper.asks
+        acceptedButtons: whisper.asks ? Qt.LeftButton : Qt.NoButton
+        cursorShape: whisper.asks ? Qt.ArrowCursor : Qt.PointingHandCursor
     }
     Item {
         id: content

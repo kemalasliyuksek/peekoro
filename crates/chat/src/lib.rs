@@ -8,6 +8,7 @@ use peekoro_core::chat::{Question, Reply, Speaker, Trouble, tidy};
 use peekoro_core::rates::Conversion;
 use peekoro_core::research::{Finding, Inquiry, MOST_SEARCHES, Source};
 use peekoro_core::timers::Wish;
+use peekoro_core::usage::Part;
 use peekoro_web::Answer;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -324,6 +325,10 @@ fn schema(remembers: bool) -> Value {
         ),
         action("open", &[("app", &text)]),
         action("apps", &[]),
+        action(
+            "usage",
+            &[("of", &json!({"type": "string", "enum": ["cpu", "ram"]}))],
+        ),
         action("search", &[("question", &text)]),
     ];
     let mut fields = json!({
@@ -378,6 +383,9 @@ enum Action {
         app: String,
     },
     Apps {},
+    Usage {
+        of: String,
+    },
     Search {
         question: String,
     },
@@ -404,6 +412,10 @@ impl Action {
             }
             Action::Apps {} => {
                 reply.apps.list = true;
+                return;
+            }
+            Action::Usage { of } => {
+                reply.usage = Part::from_name(&of);
                 return;
             }
             Action::Search { question } => {
@@ -668,6 +680,8 @@ mod tests {
         ];
         assert_eq!(told(two).unwrap().wishes, expected);
         assert_eq!(told("[]").unwrap().wishes, []);
+        let most = told(r#"[{"action":"usage","of":"ram"}]"#).unwrap();
+        assert_eq!(most.usage, Some(Part::Ram));
         let three = r#"[{"action":"convert","amount":15,"from":"USD","to":"TRY"},{"action":"pause","timer":2},
             {"action":"convert","amount":0.5,"from":"XAU","to":"TRY"}]"#;
         let reply = told(three).unwrap();

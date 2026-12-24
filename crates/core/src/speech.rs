@@ -90,6 +90,10 @@ pub struct Speech {
     told: bool,
     /// For when there is nothing else.
     tip: Option<Text>,
+    /// Who uses the most of what the user looks at.
+    most: Option<Text>,
+    /// It has said who makes the CPU hot.
+    explained: bool,
 }
 
 impl Speech {
@@ -122,6 +126,23 @@ impl Speech {
         self.tip = tip;
     }
 
+    pub fn set_most(&mut self, most: Option<Text>) {
+        self.most = most;
+    }
+
+    /// Whether the user should still hear who makes the CPU hot. Once is enough for each time:
+    /// the temperature in it would change all the time.
+    pub fn wants_reason(&self) -> bool {
+        self.subject() == Some(Subject::HotCpu) && !self.explained
+    }
+
+    pub fn explain(&mut self, reason: Text) {
+        if self.wants_reason() {
+            self.current = Some((Subject::HotCpu, reason));
+            self.explained = true;
+        }
+    }
+
     /// Whether nothing is new, neither about agents or rates nor about the weather.
     pub fn is_quiet(&self) -> bool {
         (self.news.is_none() || self.told) && self.outlook.is_none()
@@ -129,7 +150,7 @@ impl Speech {
 
     /// Whether there is nothing to say but how calm it is.
     pub fn is_free(&self) -> bool {
-        self.subject() == Some(Subject::Calm) && self.is_quiet()
+        self.subject() == Some(Subject::Calm) && self.is_quiet() && self.most.is_none()
     }
 
     /// Whether there is room for news besides the computer's own troubles.
@@ -138,8 +159,8 @@ impl Speech {
     }
 
     /// `aside` is what goes with something Peeko is doing. What is wrong with the computer comes
-    /// first, then news about agents, then how busy the computer is, then the weather,
-    /// and a tip last.
+    /// first, then news about agents, then what the user has clicked on, then how busy the
+    /// computer is, then the weather, and a tip last.
     pub fn line<'a>(&'a self, aside: Option<&'a Text>) -> &'a Text {
         let Some((subject, line)) = &self.current else {
             return &LOOKING;
@@ -147,6 +168,11 @@ impl Speech {
         let news = self.news.as_ref().filter(|_| self.tells_news());
         let tipping = self.tip.is_some() && self.is_free();
         let news = news.filter(|_| !tipping);
+        // Who fills the memory says more than that it is full
+        let asked = !subject.is_warning() || *subject == Subject::FullRam;
+        if let Some(most) = self.most.as_ref().filter(|_| asked && news.is_none()) {
+            return most;
+        }
         match (aside, news) {
             (Some(aside), _) if !self.has_news() => aside,
             (_, Some(news)) => news,
@@ -174,6 +200,7 @@ impl Speech {
                 self.current = Some((subject, Text::one_of(subject.words(), self.turn)));
                 self.turn = self.turn.wrapping_add(1);
                 self.other = 0;
+                self.explained = false;
             }
         }
     }
@@ -239,6 +266,51 @@ mod tests {
         assert_eq!(Subject::of(&vitals, gpu), Subject::HotGpu);
         assert_eq!(Subject::of(&vitals, COOL), Subject::FullRam);
         assert_eq!(Subject::of(&Vitals::default(), COOL), Subject::Calm);
+    }
+
+    #[test]
+    fn says_once_who_makes_it_hot() {
+        let hot = Vitals {
+            cpu_temp: Some(95.0),
+            ..Vitals::default()
+        };
+        let mut speech = Speech::default();
+        speech.explain(text("Steam"));
+        speech.update(&Vitals::default(), COOL);
+        assert!(!speech.wants_reason());
+        speech.update(&hot, CPU);
+        assert!(speech.wants_reason());
+        speech.explain(text("Steam"));
+        speech.explain(text("Firefox"));
+        speech.update(&hot, CPU);
+        assert_eq!(speech.line(None), &text("Steam"));
+        speech.update(&Vitals::default(), COOL);
+        assert!(says(&speech, Subject::Cooled));
+        speech.update(&hot, CPU);
+        assert!(speech.wants_reason(), "the next time");
+    }
+
+    #[test]
+    fn answers_a_click_unless_something_is_wrong() {
+        let mut speech = Speech::default();
+        speech.update(&busy(), COOL);
+        speech.set_most(Some(text("Firefox")));
+        assert_eq!(speech.line(Some(&text("aside"))), &text("Firefox"));
+        assert!(!speech.is_free(), "no tip in between");
+        speech.set_news(Some(text("news")), false);
+        assert_eq!(speech.line(None), &text("news"));
+        speech.set_news(None, false);
+        let full = Vitals {
+            ram: Some(95.0),
+            ..Vitals::default()
+        };
+        speech.begin();
+        speech.update(&full, COOL);
+        assert_eq!(speech.line(None), &text("Firefox"));
+        speech.begin();
+        speech.update(&full, CPU);
+        assert!(says(&speech, Subject::HotCpu));
+        speech.set_most(None);
     }
 
     #[test]

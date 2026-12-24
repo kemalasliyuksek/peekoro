@@ -6,6 +6,7 @@ use crate::memory::{Change, Notes};
 use crate::rates::{Conversion, Date, Money, Row, written_day};
 use crate::research::Finding;
 use crate::timers::Wish;
+use crate::usage::Part;
 use crate::vitals::{Gpu, GpuKind, Vitals};
 use crate::weather::{Day, Sky, Weather};
 use crate::words::{Language, Text, Words};
@@ -112,6 +113,8 @@ pub struct Sight<'a> {
     pub apps: bool,
     /// Whether it may look things up on the web.
     pub web: bool,
+    /// Whether it may show who uses the computer the most. That is not for an AI either.
+    pub usage: bool,
 }
 
 impl Sight<'_> {
@@ -191,6 +194,9 @@ impl Sight<'_> {
         }
         if self.web {
             lines.push("Web: you may look things up".into());
+        }
+        if self.usage {
+            lines.push("Usage: you may show what uses the CPU or the memory the most".into());
         }
         format!("# What you see right now\n\n- {}", lines.join("\n- "))
     }
@@ -294,6 +300,8 @@ pub struct Reply {
     pub apps: Errand,
     /// What to look up on the web. The answer to that takes the place of the text.
     pub search: Option<String>,
+    /// To show who uses this the most.
+    pub usage: Option<Part>,
     /// Stands for the text in the next questions, if that has something in it that is only for the
     /// user.
     pub instead: Option<String>,
@@ -766,6 +774,7 @@ mod tests {
             timers: &["timer 1, countdown: 5:00 left".into()],
             apps: false,
             web: false,
+            usage: false,
             vitals: Vitals {
                 cpu: Some(87.6),
                 cpu_temp: Some(91.0),
@@ -1020,6 +1029,7 @@ mod tests {
                 name: "Firefox".into(),
                 icon: String::new(),
                 press: Press::Raise("{1}".into()),
+                ..Row::default()
             };
             let card = Card {
                 kind,

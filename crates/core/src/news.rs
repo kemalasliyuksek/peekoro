@@ -95,7 +95,7 @@ fn stage(percent: u8) -> usize {
     STAGES.iter().filter(|&&stage| percent >= stage).count()
 }
 
-fn short(name: &str, most: usize) -> String {
+pub(crate) fn short(name: &str, most: usize) -> String {
     if name.chars().count() <= most {
         return name.into();
     }

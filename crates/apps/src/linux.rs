@@ -31,7 +31,7 @@ pub fn open(installed: &[App]) -> Option<Vec<Open>> {
     Some(names(&running, &entries, installed))
 }
 
-fn entries(language: &str) -> Vec<Entry> {
+pub fn entries(language: &str) -> Vec<Entry> {
     read_all(&folders(), language, &desktops())
 }
 
@@ -155,7 +155,18 @@ fn services() -> Option<Vec<Running>> {
 }
 
 fn service(unit: &str) -> Option<Running> {
+    let (names, autostart) = app_names(unit)?;
+    // Those are mostly something in the background
+    (!autostart).then_some(Running {
+        names,
+        window: None,
+    })
+}
+
+/// What an app may be called in the menu, and whether it started together with the desktop.
+pub fn app_names(unit: &str) -> Option<(Vec<String>, bool)> {
     let name = unit.strip_prefix("app-")?;
+    let mut autostart = false;
     let name = if let Some(scope) = name.strip_suffix(".scope") {
         scope.rsplit_once('-')?.0
     } else {
@@ -163,23 +174,17 @@ fn service(unit: &str) -> Option<Running> {
             .strip_suffix(".service")?
             .split_once('@')
             .unwrap_or((name.strip_suffix(".service")?, ""));
-        if instance == "autostart" {
-            // Mostly something in the background
-            return None;
-        }
+        autostart = instance == "autostart";
         name
     };
     let mut names = vec![unescape(name)];
     // The one who has started it may stand in front
     names.extend(name.split_once('-').map(|(_, app)| unescape(app)));
-    Some(Running {
-        names,
-        window: None,
-    })
+    Some((names, autostart))
 }
 
 /// systemd writes \x2d for a hyphen inside a name.
-fn unescape(name: &str) -> String {
+pub fn unescape(name: &str) -> String {
     let mut parts = name.split("\\x");
     let mut bytes = parts.next().unwrap_or_default().as_bytes().to_vec();
     for part in parts {

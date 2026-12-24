@@ -1,12 +1,15 @@
 //! Takes readings in the background: temperatures all the time, everything while Peeko talks, and
-//! in between a look at the memory and the battery.
+//! in between a look at the memory and the battery. Who uses the most only when somebody asks.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
+use peekoro_apps::Meter;
+use peekoro_core::usage::Usage;
 use peekoro_core::vitals::Vitals;
+use peekoro_core::words::Language;
 use peekoro_system::Sampler;
 
 /// The first full reading needs a moment to compare the CPU load with.
@@ -23,10 +26,14 @@ pub struct Reading {
     pub full: bool,
     /// Time since the reading before.
     pub elapsed: Duration,
+    /// Only while it is wanted, and not the first time.
+    pub usage: Option<Usage>,
 }
 
 pub struct Readings {
     talking: Arc<AtomicBool>,
+    /// The language for the names, while it is wanted who uses the most.
+    measured: Arc<Mutex<Option<Language>>>,
     stopped: Arc<AtomicBool>,
     thread: Thread,
 }
@@ -35,12 +42,15 @@ impl Readings {
     pub fn start(report: impl Fn(Reading) + Send + 'static) -> Self {
         let talking = Arc::new(AtomicBool::new(false));
         let stopped = Arc::new(AtomicBool::new(false));
+        let measured = Arc::new(Mutex::new(None));
         let (talk, stop) = (talking.clone(), stopped.clone());
+        let measure = measured.clone();
         let handle = thread::spawn(move || {
             let mut sampler = Sampler::default();
             let mut full = false;
             let mut last = Instant::now();
             let mut supplies: Option<Instant> = None;
+            let mut meter: Option<Meter> = None;
             while !stop.load(Ordering::Acquire) {
                 if talk.load(Ordering::Acquire) != full {
                     full = !full;
@@ -68,16 +78,27 @@ impl Readings {
                 // Time in which the computer slept says nothing about heat
                 let elapsed = last.elapsed().min(pause);
                 last = Instant::now();
+                let language = *measure.lock().unwrap_or_else(PoisonError::into_inner);
+                let language = language.filter(|_| full);
+                meter = language.map(|language| {
+                    let same = meter.take().filter(|meter| meter.language() == language);
+                    same.unwrap_or_else(|| Meter::new(language))
+                });
+                let usage = meter.as_mut().and_then(Meter::look);
+                // Somebody waits for the second look
+                let first = meter.is_some() && usage.is_none();
                 report(Reading {
                     vitals,
                     full,
                     elapsed,
+                    usage,
                 });
-                thread::park_timeout(pause);
+                thread::park_timeout(if first { FIRST } else { pause });
             }
         });
         Self {
             talking,
+            measured,
             stopped,
             thread: handle.thread().clone(),
         }
@@ -86,6 +107,17 @@ impl Readings {
     /// Starts or stops reading everything.
     pub fn set_talking(&self, talking: bool) {
         if self.talking.swap(talking, Ordering::AcqRel) != talking {
+            self.thread.unpark();
+        }
+    }
+
+    /// Starts or stops looking at who uses the most, with the names in this language.
+    pub fn set_measured(&self, language: Option<Language>) {
+        let mut measured = self.measured.lock().unwrap_or_else(PoisonError::into_inner);
+        let starts = measured.is_none() && language.is_some();
+        *measured = language;
+        drop(measured);
+        if starts {
             self.thread.unpark();
         }
     }

@@ -114,6 +114,10 @@ say-low_battery =
 say-hot_cpu =
     .a = Öff. CPU çok ısındı.
     .b = CPU kaynıyor. Bir cam mı açsak?
+# Who makes it hot, and who is first on the card
+say-most-hot = CPU { $temp }°C. En çok { $name } çalışıyor.
+say-most-cpu = En çok { $name } çalışıyor.
+say-most-ram = En çok yeri { $name } kaplıyor.
 say-hot_gpu =
     .a = Öff. GPU çok ısındı.
     .b = GPU kaynıyor. Ben serin su severim.
@@ -385,6 +389,12 @@ page-add_minute = +1 dk
 page-apps_open = Açık uygulamalar
 page-apps_which = Hangisi açılsın?
 page-web_sources = Baktığım yerler
+page-use_cpu = CPU'yu kullananlar
+page-use_ram = Belleği kullananlar
+# What runs in a login without a desktop
+use-session = Oturum
+use-megabytes = { $n } MB
+use-gigabytes = { $n } GB
 page-snooze = +5 dk
 page-done = Tamam
 page-lap = Tur

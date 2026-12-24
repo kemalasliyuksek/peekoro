@@ -1,5 +1,6 @@
 //! Exposes the pet to QML.
 
+use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::pin::Pin;
@@ -12,7 +13,7 @@ use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QRectF, QString, QStringList, 
 use peekoro_chat::Key;
 use peekoro_core::acts::Act;
 use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
-use peekoro_core::apps::{App, Card, Desk, Kind, Plan, Press, more, opening};
+use peekoro_core::apps::{App, Card, Desk, Kind, Plan, Press, Row, more, opening};
 use peekoro_core::budget::{Month, Purse};
 use peekoro_core::chat::{Access, Chat, Offer, Reply, Sight, Trouble};
 use peekoro_core::memory::{Change, Notes};
@@ -25,6 +26,7 @@ use peekoro_core::settings::{Closing, Setting, Settings, Theme};
 use peekoro_core::speech::Speech;
 use peekoro_core::timers::{self, Button, Timers};
 use peekoro_core::tips::{Scene, Tipster};
+use peekoro_core::usage::{self, Part, Usage};
 use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
 use peekoro_core::weather::{Herald, Place, Sky, Weather};
 use peekoro_core::words::{Language, Text, Words, two_letters};
@@ -256,10 +258,15 @@ pub mod ffi {
         /// Their cards. Each line has, with tabs in between: number, kind, state, title, clock, tenths
         /// of a second, tenths of a countdown that are left, and a note.
         #[qproperty(QStringList, timer_cards, READ, NOTIFY)]
-        /// The card with apps that belongs to the answer. First its number, its kind (open or which)
-        /// and how many are missing on it, then a line for each app: name, picture and whether a
-        /// click does something.
+        /// The card with apps that belongs to the answer, or the one with who uses the most. First
+        /// its number, its kind and how many are missing on it, then a line for each row: name,
+        /// picture, whether a click does something, how much it uses, and that in percent of the
+        /// first one.
         #[qproperty(QStringList, app_card, READ, NOTIFY)]
+        /// Whether this system tells who uses the most.
+        #[qproperty(bool, measures, READ, CONSTANT)]
+        /// What that card is about: cpu, ram or nothing.
+        #[qproperty(QString, watched, READ, NOTIFY)]
         /// Whether there is room for them at the edge, below the paws.
         #[qproperty(bool, tag_shown, READ, NOTIFY)]
         /// The number of the one that Peeko looks around the edge for. Otherwise empty.
@@ -389,6 +396,10 @@ pub mod ffi {
         #[qinvokable]
         fn press_timer(self: Pin<&mut Self>, id: &QString, button: &QString);
 
+        /// Shows who uses the most of this, cpu or ram. The same once more takes it away.
+        #[qinvokable]
+        fn watch(self: Pin<&mut Self>, part: &QString);
+
         /// Clicks on a row of the card with apps. -1 takes it away.
         #[qinvokable]
         fn press_app(self: Pin<&mut Self>, row: i32);
@@ -507,6 +518,8 @@ pub struct PetViewRust {
     timing: bool,
     timer_cards: QStringList,
     app_card: QStringList,
+    measures: bool,
+    watched: QString,
     tag_shown: bool,
     calling: QString,
     key_state: QString,
@@ -524,6 +537,16 @@ pub struct PetViewRust {
 
     /// `app_card` as it was when it came. Finding the pictures takes too long to do it every time.
     hung: QStringList,
+    /// The user wants to see who uses the most of it.
+    watching: Option<Part>,
+    /// Who does. Nothing until it was measured.
+    usage: Option<Usage>,
+    /// The first one on the card, as Peeko says it.
+    leader: Option<String>,
+    /// The card about it, for QML.
+    using: QStringList,
+    /// Pictures of apps by the names of their icons.
+    pictures: HashMap<String, QString>,
     language: Words,
     spoken: Language,
     settings: Settings,
@@ -605,6 +628,55 @@ impl PetViewRust {
         }
     }
 
+    /// Puts who uses the most on the card and into Peeko's mouth.
+    fn show_usage(&mut self) {
+        let shown = self.watching.zip(self.usage.as_ref());
+        let shown = shown.and_then(|(part, usage)| {
+            let card = usage.card(part, &self.language)?;
+            let leader = usage.leader(part, self.leader.as_deref())?;
+            Some((card, usage::most(part, leader, &self.language), leader))
+        });
+        let Some((card, line, leader)) = shown else {
+            self.using = QStringList::default();
+            self.leader = None;
+            self.speech.set_most(None);
+            return;
+        };
+        self.leader = Some(leader.name.clone());
+        self.speech.set_most(Some(line));
+        let pictures = &mut self.pictures;
+        self.using = lines("app-usage", &card, "", |icon| {
+            let known = pictures.entry(icon.to_owned());
+            known.or_insert_with(|| picture(icon)).clone()
+        });
+    }
+
+    fn watch_part(&mut self, part: Option<Part>) {
+        if self.watching != part {
+            self.watching = part;
+            self.leader = None;
+        }
+        if part.is_some() {
+            // There is only one place for a card
+            self.chat.drop_card();
+            self.pet.rouse();
+        }
+        self.show_usage();
+        self.measure();
+    }
+
+    /// Looks at who uses the most only while somebody wants to know or it is hot.
+    fn measure(&mut self) {
+        let wanted = self.watching.is_some() || self.speech.wants_reason();
+        let wanted = wanted && self.measures;
+        if !wanted {
+            self.usage = None;
+        }
+        if let Some(readings) = &self.readings {
+            readings.set_measured(wanted.then_some(self.spoken));
+        }
+    }
+
     /// What has to be looked up on the web before there is an answer. If that is not possible, the
     /// answer says so.
     fn look_further(
@@ -615,8 +687,10 @@ impl PetViewRust {
     ) -> Option<Inquiry> {
         let reply = answer.as_mut().ok().filter(|_| self.chat.awaits(number))?;
         let question = reply.search.take()?;
-        let alone =
-            reply.wishes.is_empty() && reply.conversions.is_empty() && reply.apps.is_empty();
+        let alone = reply.wishes.is_empty()
+            && reply.conversions.is_empty()
+            && reply.apps.is_empty()
+            && reply.usage.is_none();
         if !self.settings.searches_web || !alone {
             let line = if alone {
                 "say-web-off"
@@ -686,7 +760,12 @@ impl PetViewRust {
                     };
                     reply.instead = (!errand.is_empty()).then_some(said);
                     hung = plan.card.as_ref().map(|card| rows(card, &self.language));
+                    let part = reply.usage.filter(|_| plan.card.is_none() && self.measures);
+                    let hides = plan.card.is_some();
                     reply.card = plan.card;
+                    if part.is_some() || hides {
+                        self.watch_part(part);
+                    }
                     opening = Some((number, plan.open)).filter(|(_, apps)| !apps.is_empty());
                     if !reply.wishes.is_empty()
                         && let Err(error) = storage::save_timers(&self.timers)
@@ -900,6 +979,8 @@ impl Default for PetViewRust {
             timing: false,
             timer_cards: QStringList::default(),
             app_card: QStringList::default(),
+            measures: peekoro_apps::measures(),
+            watched: QString::default(),
             tag_shown: false,
             calling: QString::default(),
             key_state: QString::default(),
@@ -915,6 +996,11 @@ impl Default for PetViewRust {
             tag_place: QRectF::default(),
             stage_top: 0.0,
             hung: QStringList::default(),
+            watching: None,
+            usage: None,
+            leader: None,
+            using: QStringList::default(),
+            pictures: HashMap::new(),
             language,
             spoken,
             settings,
@@ -1319,6 +1405,9 @@ impl ffi::PetView {
                     rust.save_notes();
                 }
                 hung = rust.chat.card().map(|card| rows(card, &rust.language));
+                if hung.is_some() {
+                    rust.watch_part(None);
+                }
                 rust.pet.answer(length);
             }
             conversation::Report::Answer(number, mut answer, _, desk) => {
@@ -1340,7 +1429,22 @@ impl ffi::PetView {
         self.publish();
     }
 
+    fn watch(mut self: Pin<&mut Self>, part: &QString) {
+        let part = Part::from_name(&part.to_string()).filter(|_| self.measures);
+        let part = part.filter(|part| self.watching != Some(*part));
+        self.as_mut().rust_mut().watch_part(part);
+        self.publish();
+    }
+
     fn press_app(mut self: Pin<&mut Self>, row: i32) {
+        if self.watching.is_some() {
+            // Its rows only show something
+            if row < 0 {
+                self.as_mut().rust_mut().watch_part(None);
+                self.publish();
+            }
+            return;
+        }
         let Some(row) = usize::try_from(row).ok() else {
             self.as_mut().rust_mut().chat.drop_card();
             self.publish();
@@ -1397,6 +1501,7 @@ impl ffi::PetView {
             timers: &running,
             apps: settings.opens_apps && peekoro_apps::SUPPORTED,
             web: settings.searches_web,
+            usage: rust.measures,
         };
         let apps = sight.apps.then_some(rust.spoken);
         let notes = settings.remembers.then_some(&rust.memory);
@@ -1691,6 +1796,9 @@ impl ffi::PetView {
             // The page itself stays until the bubble has faded out
             self.as_mut().rust_mut().pet.set_attentive(false);
         }
+        if !out && self.watching.is_some() {
+            self.as_mut().rust_mut().watch_part(None);
+        }
         self.as_mut().rust_mut().preparing = out;
         if let Some(readings) = &self.readings {
             readings.set_talking(out);
@@ -1713,8 +1821,18 @@ impl ffi::PetView {
                 rust.pet.rouse();
             }
         }
-        let now = now();
         let rust = &mut *rust;
+        if let Some(usage) = reading.usage {
+            let reason = usage.culprit().zip(reading.vitals.cpu_temp);
+            if let Some((user, temp)) = reason {
+                let reason = usage::reason(user, temp, &rust.language);
+                rust.speech.explain(reason);
+            }
+            rust.usage = Some(usage);
+            rust.show_usage();
+        }
+        rust.measure();
+        let now = now();
         let weather = rust.weather.as_ref();
         let act = weather.and_then(|weather| weather.act(now));
         rust.pet.notice(act);
@@ -1825,8 +1943,13 @@ impl ffi::PetView {
             && self.chat.card().is_some_and(|card| match card.kind {
                 Kind::Sources => self.settings.searches_web,
                 Kind::Open | Kind::Which => self.settings.opens_apps,
+                Kind::Cpu | Kind::Ram => false,
             });
-        let card = if hangs {
+        let watched = self.watching.map_or("", Part::name);
+        update!(watched, watched_changed, QString::from(watched));
+        let card = if self.watching.is_some() {
+            self.using.clone()
+        } else if hangs {
             self.hung.clone()
         } else {
             QStringList::default()
@@ -2056,18 +2179,36 @@ impl ffi::PetView {
 fn rows(card: &Card, words: &Words) -> QStringList {
     static NUMBER: AtomicU64 = AtomicU64::new(0);
     let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-    let kind = card.kind.name();
     let missing = match card.more {
         0 => String::new(),
         left => words.say(&more(left)),
     };
+    lines(&format!("app-{number}"), card, &missing, picture)
+}
+
+fn picture(icon: &str) -> QString {
+    ffi::icon_of(&QString::from(icon), ICON)
+}
+
+fn lines(
+    id: &str,
+    card: &Card,
+    missing: &str,
+    mut picture: impl FnMut(&str) -> QString,
+) -> QStringList {
     let rows = card.rows.iter().map(|row| {
-        let picture = ffi::icon_of(&QString::from(&row.icon), ICON);
+        // A service has none
+        let picture = if row.icon.is_empty() && !row.amount.is_empty() {
+            QString::default()
+        } else {
+            picture(&row.icon)
+        };
         let usable = row.press != Press::Nothing;
         // A window can call itself anything
         let name = row.name.replace(char::is_control, " ");
-        format!("{name}\t{picture}\t{usable}")
+        let Row { amount, share, .. } = row;
+        format!("{name}\t{picture}\t{usable}\t{amount}\t{share}")
     });
-    let first = format!("app-{number}\t{kind}\t{missing}");
+    let first = format!("{id}\t{}\t{missing}", card.kind.name());
     list(std::iter::once(first).chain(rows))
 }

@@ -95,6 +95,7 @@ impl Finding {
                     name: source.name().to_owned(),
                     icon: ICON.to_owned(),
                     press: Press::Visit(source.address.clone()),
+                    ..Row::default()
                 });
             }
         }

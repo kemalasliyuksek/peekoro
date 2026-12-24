@@ -93,6 +93,8 @@ In a chat the user has a bubble of their own above Peeko's, in a dark pink nobod
 
 Countdowns, alarms and stopwatches are cards that hang on two cords below the panel, one below the other. They come only once the panel is there: they fall out from behind it, swing a little and come to rest, and what moves does so in whole pixels. Where the screen ends too soon they hang to the left of the panel, two in a column. A card that rings swings until somebody answers. One that was deleted stays for a few seconds, so that it can be brought back.
 
+A click on the CPU or the RAM in the panel hangs up a card with who uses the most of it, six at most. Behind each name lies a bar, as long as its share of the first one. An app has its own icon, a service a small cog, and the card a small chart. While it hangs, rows slide to their new places and the card grows or shrinks with them. The same click again pulls it up, a click on the other row fades its contents over in place.
+
 While Peeko hides, all countdowns and stopwatches stand below its paws at the edge, one below the other and without cords. An alarm is there only while it rings. They go in before Peeko comes out all the way, never together with it.
 
 When something rings, Peeko only looks around the edge, with the news and the buttons for it in the small bubble. It stays until somebody answers, and never opens the panel by itself. If it is outside already, it waves up to three times instead.

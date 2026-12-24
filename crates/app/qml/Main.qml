@@ -375,6 +375,15 @@ QtObject {
             width: root.pet.spriteWidth * pixel
             height: root.pet.spriteHeight * pixel
             clip: true
+
+            // Only for the pointer: the click goes on to what is below
+            MouseArea {
+                width: parent.width
+                // The panel begins at its feet
+                height: root.pet.talking ? Math.min(parent.height, panel.y - parent.y) : parent.height
+                acceptedButtons: Qt.NoButton
+                cursorShape: Qt.PointingHandCursor
+            }
             transform: Scale {
                 origin.x: sprite.width / 2
                 xScale: root.pet.mirrored ? -1 : 1
