@@ -205,6 +205,7 @@ say-chat-no_credit = The Claude account has no credit left.
 say-chat-too_fast = Questions are piling up. Give me a minute.
 say-chat-offline = I can't get through. Is the internet there?
 say-chat-busy = Claude is swamped. Try again in a bit?
+say-chat-no_web = Web search is off in the Claude account.
 say-chat-refused = I'd rather not answer that one.
 say-chat-lost = I lost my train of thought. Once more?
 # When Claude forgets to say the result, and when there is no rate for it
@@ -224,9 +225,12 @@ say-app-unseen = I can't see here what is open.
 say-app-off = Apps are switched off in my settings.
 say-app-failed = { $name } did not open.
 say-app-gone = { $name } is closed by now.
+say-web-off = Looking on the web is off in my settings.
+say-web-alone = One at a time. Ask me to look it up next.
 
 say-chat-hello = I'm here. What's up?
 say-chat-thinking = Let me think...
+say-chat-searching = Looking on the web...
 # On the page with its notes about the user: may it take any, there are some that it does not use,
 # there are none, there are some
 say-memory-ask = Shall I remember you?
@@ -352,6 +356,7 @@ set-tips = Tips
 set-sounds = Sound
 set-budget = Budget a month
 set-opens_apps = Open and list apps
+set-searches_web = Look on the web
 
 value-button = the button
 value-outside = a click elsewhere
@@ -417,6 +422,7 @@ page-forgotten = forgotten
 page-add_minute = +1 min
 page-apps_open = Open apps
 page-apps_which = Which one?
+page-web_sources = Where I looked
 page-snooze = +5 min
 page-done = OK
 page-lap = Lap
@@ -477,6 +483,7 @@ page-more_sleep = When I am out and you leave me alone
 page-more_tips = When all is calm, every two hours at most
 page-more_sounds = When an alarm or a countdown ends
 page-more_opens_apps = If you ask. Claude never sees the list.
+page-more_searches_web = If you ask. A question costs about 5 cents.
 page-more_shows_heat = I look out from the edge when a limit is passed
 page-more_limits = Some laptops hold themselves at 93 to 94°C under any load. A higher limit is never reached there.
 page-more_shows_rain = When rain or snow is likely within two hours

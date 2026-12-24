@@ -9,6 +9,8 @@ use ureq::typestate::AgentScope;
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// The answers have a few kilobytes.
 const LONGEST: u64 = 256 * 1024;
+/// Unless whole pages from the web are in them.
+const LONGEST_POST: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug)]
 pub enum Error {
@@ -82,7 +84,7 @@ fn send(
     }
     let mut response = request.send(json).map_err(unreachable)?;
     let status = response.status().as_u16();
-    let body = response.body_mut().with_config().limit(LONGEST);
+    let body = response.body_mut().with_config().limit(LONGEST_POST);
     let body = body.read_to_string().map_err(unreachable)?;
     Ok(Answer { status, body })
 }

@@ -9,10 +9,11 @@ use std::io::{self, BufRead, Write};
 use std::time::{Duration, Instant};
 use std::{env, thread};
 
-use peekoro_chat::{Key, answer, key};
+use peekoro_chat::{Key, answer, key, look_up};
 use peekoro_core::chat::{Personality, Sight, Talk, Trouble};
 use peekoro_core::memory::Notes;
 use peekoro_core::rates::Money;
+use peekoro_core::research::Inquiry;
 use peekoro_core::words::{Language, Words};
 use peekoro_system::Sampler;
 
@@ -65,6 +66,7 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
             exchange: Money::from_code("TRY").map(|own| ((2026, 12, 24), own)),
             clock: "Thursday, 2026-12-24, 21:00",
             apps: true,
+            web: true,
             ..Sight::default()
         };
         let Some(question) = talk.ask(&text, Personality::default(), &sight, notes.as_ref()) else {
@@ -82,6 +84,23 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
                 let (wishes, conversions, apps) = (&reply.wishes, &reply.conversions, &reply.apps);
                 if !(wishes.is_empty() && conversions.is_empty() && apps.is_empty()) {
                     println!("{wishes:?} {conversions:?} {apps:?}");
+                }
+                let inquiry = reply.search.as_deref();
+                if let Some(inquiry) = inquiry.and_then(|q| Inquiry::new(q, sight.clock)) {
+                    println!("Looking up: {}", inquiry.question);
+                    let begun = Instant::now();
+                    let (finding, spent) = look_up(&key, &inquiry);
+                    let time = begun.elapsed().as_secs_f32();
+                    println!(
+                        "[{time:.1} s, {:.2} cents, {spent:?}]",
+                        spent.micros() as f64 / 1e4
+                    );
+                    match finding {
+                        Ok(finding) => println!("Peeko: {}\n{:#?}", finding.said, finding.sources),
+                        Err(error) => {
+                            complain(error);
+                        }
+                    }
                 }
                 talk.answered(&text, said);
                 if let Some(notes) = &mut notes {

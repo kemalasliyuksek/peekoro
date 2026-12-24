@@ -12,6 +12,7 @@ pub mod pet;
 pub mod placement;
 pub mod presence;
 pub mod rates;
+pub mod research;
 pub mod settings;
 mod shapes;
 pub mod speech;

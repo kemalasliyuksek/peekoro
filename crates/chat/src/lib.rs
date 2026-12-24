@@ -6,6 +6,7 @@ use std::{fmt, thread};
 
 use peekoro_core::chat::{Question, Reply, Speaker, Trouble, tidy};
 use peekoro_core::rates::Conversion;
+use peekoro_core::research::{Finding, Inquiry, MOST_SEARCHES, Source};
 use peekoro_core::timers::Wish;
 use peekoro_web::Answer;
 use serde::Deserialize;
@@ -24,6 +25,8 @@ const FALLBACK: &str = "server-side-fallback-2026-07-01";
 const MOST_TOKENS: u32 = 4000;
 /// It normally takes one to three seconds.
 const PATIENCE: Duration = Duration::from_secs(30);
+/// Each search takes a few seconds more.
+const LONG_PATIENCE: Duration = Duration::from_secs(60);
 const BREATH: Duration = Duration::from_secs(1);
 
 #[derive(Debug)]
@@ -62,6 +65,13 @@ pub struct Spent {
     pub cache_creation_input_tokens: u64,
     pub cache_read_input_tokens: u64,
     pub output_tokens: u64,
+    server_tool_use: Option<Searches>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+struct Searches {
+    web_search_requests: u64,
 }
 
 impl Spent {
@@ -75,7 +85,13 @@ impl Spent {
             (self.output_tokens, 100),
         ];
         let tenths = kinds.map(|(tokens, price)| tokens.saturating_mul(price));
-        tenths.into_iter().fold(0, u64::saturating_add).div_ceil(10)
+        let tokens = tenths.into_iter().fold(0, u64::saturating_add).div_ceil(10);
+        // Ten dollars for a thousand searches
+        tokens.saturating_add(self.searches().saturating_mul(10_000))
+    }
+
+    pub fn searches(&self) -> u64 {
+        self.server_tool_use.unwrap_or_default().web_search_requests
     }
 
     fn add(&mut self, other: Spent) {
@@ -83,6 +99,9 @@ impl Spent {
         self.cache_creation_input_tokens += other.cache_creation_input_tokens;
         self.cache_read_input_tokens += other.cache_read_input_tokens;
         self.output_tokens += other.output_tokens;
+        self.server_tool_use = Some(Searches {
+            web_search_requests: self.searches() + other.searches(),
+        });
     }
 }
 
@@ -102,6 +121,111 @@ pub fn answer(key: &Key, question: &Question) -> (Result<Reply, Error>, Spent) {
         read(&answer, remembers, &mut spent)
     });
     (reply, spent)
+}
+
+/// Searches the web and answers from what it found. Blocks until then. Has nothing in it of the
+/// chat, of the user or of what the computer can do, so that a page can neither learn nor bring
+/// about anything.
+pub fn look_up(key: &Key, inquiry: &Inquiry) -> (Result<Finding, Error>, Spent) {
+    let headers = [("x-api-key", key.secret()), ("anthropic-version", VERSION)];
+    let request = search(inquiry);
+    let mut spent = Spent::default();
+    let finding = patiently(BREATH, || {
+        let answer = peekoro_web::post(MESSAGES, &headers, &request, LONG_PATIENCE);
+        let answer = answer.map_err(|error| Error::new(Trouble::Offline, error.to_string()))?;
+        found(&answer, &mut spent)
+    });
+    (finding, spent)
+}
+
+/// Another model does not take over here when this one refuses: it could search all over again.
+fn search(inquiry: &Inquiry) -> String {
+    json!({
+        "model": MODEL,
+        "max_tokens": MOST_TOKENS,
+        "output_config": {"effort": "low"},
+        "system": inquiry.rules,
+        "messages": [{"role": "user", "content": inquiry.question}],
+        "tools": [{
+            "type": "web_search_20260318",
+            "name": "web_search",
+            "max_uses": MOST_SEARCHES,
+            // Without this it runs code to sort the results, which takes longer
+            "allowed_callers": ["direct"],
+        }],
+    })
+    .to_string()
+}
+
+/// Adds to `spent` whatever becomes of it.
+fn found(answer: &Answer, spent: &mut Spent) -> Result<Finding, Error> {
+    #[derive(Deserialize)]
+    struct Message {
+        content: Vec<Block>,
+        stop_reason: Option<String>,
+        #[serde(default)]
+        usage: Spent,
+    }
+    #[derive(Deserialize)]
+    struct Block {
+        r#type: String,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        content: Value,
+        citations: Option<Vec<Place>>,
+    }
+    #[derive(Deserialize)]
+    struct Place {
+        #[serde(default)]
+        url: String,
+    }
+
+    if answer.status == 400 && answer.body.to_lowercase().contains("web search") {
+        return Err(Error::new(Trouble::NoWeb, "no web search for this account"));
+    }
+    if answer.status != 200 {
+        return Err(refusal(answer));
+    }
+    let message: Message = serde_json::from_str(&answer.body)
+        .map_err(|_| Error::new(Trouble::Lost, "unexpected answer"))?;
+    spent.add(message.usage);
+    match message.stop_reason.as_deref() {
+        Some("end_turn") => {}
+        Some("refusal") => return Err(Error::new(Trouble::Refused, "the model refused")),
+        _ => return Err(Error::new(Trouble::Lost, "half an answer")),
+    }
+    let mut seen: Vec<String> = Vec::new();
+    let mut searched = false;
+    let mut finding = Finding::default();
+    for block in message.content {
+        match block.r#type.as_str() {
+            "web_search_tool_result" => {
+                // An error is not a list
+                for page in block.content.as_array().into_iter().flatten() {
+                    seen.extend(page["url"].as_str().map(str::to_owned));
+                }
+                searched |= block.content.is_array();
+                // What stands before a search only announces it
+                finding = Finding::default();
+            }
+            "text" => {
+                finding.said.push_str(&block.text);
+                let places = block.citations.into_iter().flatten();
+                // Never an address that did not come from the search itself
+                let known = places.filter(|place| seen.contains(&place.url));
+                let sources = known.filter_map(|place| Source::new(&place.url));
+                finding.sources.extend(sources);
+            }
+            _ => {}
+        }
+    }
+    if !searched {
+        return Err(Error::new(Trouble::Lost, "an answer without a search"));
+    }
+    finding.said =
+        tidy(&finding.said).ok_or_else(|| Error::new(Trouble::Lost, "an answer without words"))?;
+    Ok(finding)
 }
 
 /// Tries once more when the service has a problem, which is often over a moment later, or when the
@@ -200,6 +324,7 @@ fn schema(remembers: bool) -> Value {
         ),
         action("open", &[("app", &text)]),
         action("apps", &[]),
+        action("search", &[("question", &text)]),
     ];
     let mut fields = json!({
         "actions": {"type": "array", "items": {"anyOf": actions}},
@@ -253,6 +378,9 @@ enum Action {
         app: String,
     },
     Apps {},
+    Search {
+        question: String,
+    },
 }
 
 impl Action {
@@ -276,6 +404,10 @@ impl Action {
             }
             Action::Apps {} => {
                 reply.apps.list = true;
+                return;
+            }
+            Action::Search { question } => {
+                reply.search = Some(question);
                 return;
             }
         };
@@ -564,6 +696,7 @@ mod tests {
             cache_creation_input_tokens: 100,
             cache_read_input_tokens: 2000,
             output_tokens: 50,
+            server_tool_use: None,
         };
         assert_eq!(spent.micros(), 2000 + 250 + 200 + 500);
         let once = Spent {
@@ -576,6 +709,78 @@ mod tests {
         let mut all = spent;
         assert!(read(&Answer { status: 200, body }, false, &mut all).is_err());
         assert_eq!(all.output_tokens, 55, "a useless one has its price too");
+    }
+
+    fn page(url: &str) -> Value {
+        json!({"type": "web_search_result", "url": url, "title": "x", "encrypted_content": "x"})
+    }
+
+    fn looked_up(content: Value, stop: &str) -> (Result<Finding, Trouble>, Spent) {
+        let usage = json!({"input_tokens": 9000, "output_tokens": 100,
+            "server_tool_use": {"web_search_requests": 2, "web_fetch_requests": 0}});
+        let body = json!({"content": content, "stop_reason": stop, "usage": usage}).to_string();
+        let mut spent = Spent::default();
+        let finding = found(&Answer { status: 200, body }, &mut spent);
+        (finding.map_err(|error| error.trouble), spent)
+    }
+
+    #[test]
+    fn a_search_knows_nothing_and_can_do_nothing_else() {
+        let inquiry = Inquiry::new("Maç kaç kaç bitti?", "Thursday").unwrap();
+        let request: Value = serde_json::from_str(&search(&inquiry)).unwrap();
+        let expected = json!([{"role": "user", "content": "Maç kaç kaç bitti?"}]);
+        assert_eq!(request["messages"], expected);
+        assert_eq!(request["tools"].as_array().unwrap().len(), 1);
+        assert_eq!(request["tools"][0]["max_uses"], 2);
+        assert!(request.get("fallbacks").is_none());
+        assert!(request["output_config"].get("format").is_none());
+    }
+
+    #[test]
+    fn keeps_what_was_found_and_where() {
+        let result = |pages: Value| json!({"type": "web_search_tool_result", "content": pages});
+        let cited = |text: &str, url: &str| {
+            json!({"type": "text", "text": text,
+                "citations": [{"type": "web_search_result_location", "url": url}]})
+        };
+        let content = json!([
+            {"type": "text", "text": "Bakıyorum."},
+            {"type": "server_tool_use", "name": "web_search", "input": {"query": "maç"}},
+            result(json!([page("https://a.com/1"), page("http://b.com/")])),
+            {"type": "thinking", "thinking": ""},
+            result(json!({"type": "web_search_tool_result_error", "error_code": "unavailable"})),
+            {"type": "text", "text": "Maç ", "citations": null},
+            cited("2-1 bitti", "https://a.com/1"),
+            cited(" dün", "https://made-up.com/"),
+            cited(".", "http://b.com/"),
+        ]);
+        let (finding, spent) = looked_up(content.clone(), "end_turn");
+        let finding = finding.unwrap();
+        assert_eq!(finding.said, "Maç 2-1 bitti dün.");
+        assert_eq!(finding.sources, [Source::new("https://a.com/1").unwrap()]);
+        assert_eq!(spent.micros(), 18_000 + 1000 + 20_000, "searches cost too");
+
+        assert_eq!(
+            looked_up(content.clone(), "refusal").0,
+            Err(Trouble::Refused)
+        );
+        assert_eq!(looked_up(content, "pause_turn").0, Err(Trouble::Lost));
+        let from_memory = json!([{"type": "text", "text": "Sanırım 2-1."}]);
+        assert_eq!(looked_up(from_memory, "end_turn").0, Err(Trouble::Lost));
+    }
+
+    #[test]
+    fn says_when_the_account_may_not_search() {
+        let told = |status, body: &str| {
+            let body = body.to_owned();
+            let finding = found(&Answer { status, body }, &mut Spent::default());
+            finding.unwrap_err().trouble
+        };
+        let off =
+            r#"{"error":{"type":"invalid_request_error","message":"Web search is not enabled"}}"#;
+        assert_eq!(told(400, off), Trouble::NoWeb);
+        assert_eq!(told(400, "{}"), Trouble::Lost);
+        assert_eq!(told(529, "{}"), Trouble::Busy);
     }
 
     #[test]

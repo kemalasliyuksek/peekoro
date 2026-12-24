@@ -12,14 +12,15 @@ use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QRectF, QString, QStringList, 
 use peekoro_chat::Key;
 use peekoro_core::acts::Act;
 use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
-use peekoro_core::apps::{Card, Plan, Press, more, opening};
-use peekoro_core::budget::Purse;
-use peekoro_core::chat::{Access, Chat, Offer, Sight, Trouble};
+use peekoro_core::apps::{App, Card, Desk, Kind, Plan, Press, more, opening};
+use peekoro_core::budget::{Month, Purse};
+use peekoro_core::chat::{Access, Chat, Offer, Reply, Sight, Trouble};
 use peekoro_core::memory::{Change, Notes};
 use peekoro_core::news::Reporter;
 use peekoro_core::pet::{GROUND, Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet, peek_reach};
 use peekoro_core::placement::top_margin;
 use peekoro_core::rates::{self, Rates, written_change};
+use peekoro_core::research::Inquiry;
 use peekoro_core::settings::{Closing, Setting, Settings, Theme};
 use peekoro_core::speech::Speech;
 use peekoro_core::timers::{self, Button, Timers};
@@ -110,6 +111,9 @@ pub mod ffi {
         #[namespace = "peekoro"]
         #[cxx_name = "iconOf"]
         fn icon_of(name: &QString, size: i32) -> QString;
+
+        #[namespace = "peekoro"]
+        fn visit(address: &QString) -> bool;
 
         #[namespace = "peekoro"]
         #[cxx_name = "hourNow"]
@@ -592,6 +596,120 @@ impl PetViewRust {
         if let Err(error) = storage::save_tips(&self.tips) {
             eprintln!("peekoro: tips not remembered: {error}");
         }
+    }
+
+    fn save_notes(&mut self) {
+        if let Err(error) = storage::save_notes(&self.memory) {
+            eprintln!("peekoro: notes not saved: {error}");
+            self.chat.take_back_change();
+        }
+    }
+
+    /// What has to be looked up on the web before there is an answer. If that is not possible, the
+    /// answer says so.
+    fn look_further(
+        &mut self,
+        number: u64,
+        answer: &mut Result<Reply, Trouble>,
+        month: Month,
+    ) -> Option<Inquiry> {
+        let reply = answer.as_mut().ok().filter(|_| self.chat.awaits(number))?;
+        let question = reply.search.take()?;
+        let alone =
+            reply.wishes.is_empty() && reply.conversions.is_empty() && reply.apps.is_empty();
+        if !self.settings.searches_web || !alone {
+            let line = if alone {
+                "say-web-off"
+            } else {
+                "say-web-alone"
+            };
+            *reply = Reply {
+                instead: Some(NOT_DONE.to_owned()),
+                ..Reply::from(self.language.say(&Text::new(line)))
+            };
+            return None;
+        }
+        // The question before may have used up the rest
+        if self.purse.is_empty(self.settings.budget, month) {
+            *answer = Err(Trouble::Spent);
+            return None;
+        }
+        let clock = timers::written_moment(now_millis(), &offset);
+        let Some(inquiry) = Inquiry::new(&question, &clock) else {
+            *answer = Err(Trouble::Lost);
+            return None;
+        };
+        let reply = reply.clone();
+        self.chat.search(number, reply);
+        Some(inquiry)
+    }
+
+    /// Does what the answer is about. Returns the apps to open and the card to show.
+    fn take(
+        &mut self,
+        number: u64,
+        mut answer: Result<Reply, Trouble>,
+        desk: Option<Desk>,
+    ) -> (Option<(u64, Vec<App>)>, Option<QStringList>) {
+        let mut opening = None;
+        let mut hung = None;
+        if self.chat.awaits(number)
+            && let Ok(reply) = &mut answer
+        {
+            let known = Rates::default();
+            let known = self.settings.rates_in.map_or(&known, |_| &self.rates);
+            let filled = known.fill(&reply.text, &reply.conversions, &self.language);
+            let errand = &reply.apps;
+            // All of it is done or nothing
+            let done = filled.and_then(|filled| {
+                if errand.is_empty() {
+                    return Ok(Plan {
+                        said: filled,
+                        ..Plan::default()
+                    });
+                }
+                let desk = desk.filter(|_| self.settings.opens_apps);
+                let desk = desk.ok_or(Text::new("say-app-off"))?;
+                errand.plan(&filled, &desk, &self.language)
+            });
+            let done = done.and_then(|done| {
+                let kept = self.timers.fulfil(&reply.wishes, now_millis(), &offset);
+                kept.map(|()| done).map_err(|problem| problem.text())
+            });
+            match done {
+                Ok(plan) => {
+                    // Claude gets back what it has said itself, without the names
+                    let said = std::mem::replace(&mut reply.text, plan.said);
+                    let said = match &plan.card {
+                        Some(card) if card.kind == Kind::Which => ASKED.to_owned(),
+                        _ => said,
+                    };
+                    reply.instead = (!errand.is_empty()).then_some(said);
+                    hung = plan.card.as_ref().map(|card| rows(card, &self.language));
+                    reply.card = plan.card;
+                    opening = Some((number, plan.open)).filter(|(_, apps)| !apps.is_empty());
+                    if !reply.wishes.is_empty()
+                        && let Err(error) = storage::save_timers(&self.timers)
+                    {
+                        eprintln!("peekoro: timers not saved: {error}");
+                    }
+                }
+                // It has said that it was done
+                Err(line) => {
+                    reply.text = self.language.say(&line);
+                    reply.instead = (!errand.is_empty()).then(|| NOT_DONE.to_owned());
+                }
+            }
+        }
+        let length = answer.as_ref().ok().map(|reply| reply.text.chars().count());
+        let notes = self.settings.remembers.then_some(&mut self.memory);
+        if self.chat.answer(number, answer, now(), notes) {
+            self.save_notes();
+        }
+        if !self.chat.is_thinking() {
+            self.pet.answer(length);
+        }
+        (opening, hung)
     }
 }
 
@@ -1158,10 +1276,11 @@ impl ffi::PetView {
     }
 
     fn listen(mut self: Pin<&mut Self>, report: conversation::Report) {
-        if let conversation::Report::Answer(_, _, spent, _) = &report
+        let month = timers::month(now_millis(), &offset);
+        if let conversation::Report::Answer(_, _, spent, _)
+        | conversation::Report::Found(_, _, spent) = &report
             && spent.micros() > 0
         {
-            let month = timers::month(now_millis(), &offset);
             self.as_mut().rust_mut().purse.spend(spent.micros(), month);
             if let Err(error) = storage::save_purse(&self.purse) {
                 eprintln!("peekoro: costs not saved: {error}");
@@ -1172,6 +1291,7 @@ impl ffi::PetView {
             return;
         }
         let mut opening = None;
+        let mut inquiry = None;
         let mut hung = None;
         let mut rust = self.as_mut().rust_mut();
         let rust = &mut *rust;
@@ -1188,66 +1308,23 @@ impl ffi::PetView {
                     .say(&Text::new("say-app-gone").name("name", name));
                 rust.chat.correct(number, line, OUTDATED);
             }
-            conversation::Report::Answer(number, mut answer, _, desk) => {
-                if rust.chat.awaits(number)
-                    && let Ok(reply) = &mut answer
-                {
-                    let known = Rates::default();
-                    let known = rust.settings.rates_in.map_or(&known, |_| &rust.rates);
-                    let filled = known.fill(&reply.text, &reply.conversions, &rust.language);
-                    let errand = &reply.apps;
-                    // All of it is done or nothing
-                    let done = filled.and_then(|filled| {
-                        if errand.is_empty() {
-                            return Ok(Plan {
-                                said: filled,
-                                ..Plan::default()
-                            });
-                        }
-                        let desk = desk.filter(|_| rust.settings.opens_apps);
-                        let desk = desk.ok_or(Text::new("say-app-off"))?;
-                        errand.plan(&filled, &desk, &rust.language)
-                    });
-                    let done = done.and_then(|done| {
-                        let kept = rust.timers.fulfil(&reply.wishes, now_millis(), &offset);
-                        kept.map(|()| done).map_err(|problem| problem.text())
-                    });
-                    match done {
-                        Ok(plan) => {
-                            // Claude gets back what it has said itself, without the names
-                            let said = std::mem::replace(&mut reply.text, plan.said);
-                            let said = match &plan.card {
-                                Some(card) if card.asks => ASKED.to_owned(),
-                                _ => said,
-                            };
-                            reply.instead = (!errand.is_empty()).then_some(said);
-                            hung = plan.card.as_ref().map(|card| rows(card, &rust.language));
-                            reply.card = plan.card;
-                            opening =
-                                Some((number, plan.open)).filter(|(_, apps)| !apps.is_empty());
-                            if !reply.wishes.is_empty()
-                                && let Err(error) = storage::save_timers(&rust.timers)
-                            {
-                                eprintln!("peekoro: timers not saved: {error}");
-                            }
-                        }
-                        // It has said that it was done
-                        Err(line) => {
-                            reply.text = rust.language.say(&line);
-                            reply.instead = (!errand.is_empty()).then(|| NOT_DONE.to_owned());
-                        }
-                    }
-                }
-                let length = answer.as_ref().ok().map(|reply| reply.text.chars().count());
+            conversation::Report::Found(number, finding, _) => {
+                let length = finding.as_ref().ok();
+                let length = length.map(|finding| finding.said.chars().count());
                 let notes = rust.settings.remembers.then_some(&mut rust.memory);
-                if rust.chat.answer(number, answer, now(), notes)
-                    && let Err(error) = storage::save_notes(&rust.memory)
-                {
-                    eprintln!("peekoro: notes not saved: {error}");
-                    rust.chat.take_back_change();
+                if !rust.chat.awaits(number) {
+                    return;
                 }
-                if !rust.chat.is_thinking() {
-                    rust.pet.answer(length);
+                if rust.chat.found(number, finding, now(), notes) {
+                    rust.save_notes();
+                }
+                hung = rust.chat.card().map(|card| rows(card, &rust.language));
+                rust.pet.answer(length);
+            }
+            conversation::Report::Answer(number, mut answer, _, desk) => {
+                match rust.look_further(number, &mut answer, month) {
+                    Some(further) => inquiry = Some((number, further)),
+                    None => (opening, hung) = rust.take(number, answer, desk),
                 }
             }
         }
@@ -1256,6 +1333,9 @@ impl ffi::PetView {
         }
         if let Some((number, apps)) = opening {
             self.as_mut().tell(|to| to.open(number, apps));
+        }
+        if let Some((number, inquiry)) = inquiry {
+            self.as_mut().tell(|to| to.look_up(number, inquiry));
         }
         self.publish();
     }
@@ -1267,10 +1347,14 @@ impl ffi::PetView {
             return;
         };
         let pressed = self.as_mut().rust_mut().chat.press(row);
-        if !self.settings.opens_apps {
-            return;
-        }
+        let settings = self.settings;
         match pressed {
+            Some((_, _, Press::Visit(address))) if settings.searches_web => {
+                if !ffi::visit(&QString::from(&address)) {
+                    eprintln!("peekoro: the browser did not open");
+                }
+            }
+            _ if !settings.opens_apps => {}
             Some((number, name, Press::Open(app))) => {
                 let mut rust = self.as_mut().rust_mut();
                 let line = rust.language.say(&opening(&name));
@@ -1312,6 +1396,7 @@ impl ffi::PetView {
             clock: &clock,
             timers: &running,
             apps: settings.opens_apps && peekoro_apps::SUPPORTED,
+            web: settings.searches_web,
         };
         let apps = sight.apps.then_some(rust.spoken);
         let notes = settings.remembers.then_some(&rust.memory);
@@ -1736,7 +1821,11 @@ impl ffi::PetView {
         });
         let cards = list(cards);
         update!(timer_cards, timer_cards_changed, cards);
-        let hangs = self.settings.chats && self.settings.opens_apps && self.chat.card().is_some();
+        let hangs = self.settings.chats
+            && self.chat.card().is_some_and(|card| match card.kind {
+                Kind::Sources => self.settings.searches_web,
+                Kind::Open | Kind::Which => self.settings.opens_apps,
+            });
         let card = if hangs {
             self.hung.clone()
         } else {
@@ -1967,7 +2056,7 @@ impl ffi::PetView {
 fn rows(card: &Card, words: &Words) -> QStringList {
     static NUMBER: AtomicU64 = AtomicU64::new(0);
     let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-    let kind = if card.asks { "which" } else { "open" };
+    let kind = card.kind.name();
     let missing = match card.more {
         0 => String::new(),
         left => words.say(&more(left)),

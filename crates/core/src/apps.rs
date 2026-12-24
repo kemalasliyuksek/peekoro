@@ -44,11 +44,30 @@ pub struct Desk {
     pub open: Option<Vec<Open>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Apps that are open.
+    Open,
+    /// Apps of which one is to be chosen.
+    Which,
+    /// Pages on the web that an answer is based on.
+    Sources,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Open => "open",
+            Kind::Which => "which",
+            Kind::Sources => "sources",
+        }
+    }
+}
+
 /// Hangs below the panel for as long as the answer is there. Only for the user, never for an AI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
-    /// Whether one of them is to be chosen, instead of all being open.
-    pub asks: bool,
+    pub kind: Kind,
     pub rows: Vec<Row>,
     /// How many did not fit.
     pub more: usize,
@@ -66,14 +85,16 @@ pub struct Row {
 pub enum Press {
     Open(App),
     Raise(String),
+    /// An address on the web.
+    Visit(String),
     Nothing,
 }
 
 impl Card {
-    fn new(asks: bool, mut rows: Vec<Row>) -> Self {
+    pub fn new(kind: Kind, mut rows: Vec<Row>) -> Self {
         let more = rows.len().saturating_sub(LISTED);
         rows.truncate(LISTED);
-        Self { asks, rows, more }
+        Self { kind, rows, more }
     }
 }
 
@@ -129,7 +150,7 @@ impl Errand {
             return Ok(Plan {
                 open: apps,
                 said: words.say(&Text::new("say-app-which")),
-                card: Some(Card::new(true, rows.collect())),
+                card: Some(Card::new(Kind::Which, rows.collect())),
             });
         }
         // It may have been found by something else than the name that the answer has
@@ -154,7 +175,7 @@ impl Errand {
                     icon: open.icon.clone(),
                     press: open.window.clone().map_or(Press::Nothing, Press::Raise),
                 });
-                card = Some(Card::new(false, rows.collect()));
+                card = Some(Card::new(Kind::Open, rows.collect()));
             }
         }
         Ok(Plan {
@@ -375,7 +396,7 @@ mod tests {
         assert_eq!(plan.open.len(), 1, "what is clear is opened");
         assert_eq!(plan.said, "More than one fits. Which one?");
         let card = plan.card.unwrap();
-        assert!(card.asks);
+        assert_eq!(card.kind, Kind::Which);
         assert_eq!(names(&card), ["Firefox", "Google Chrome"]);
         let Press::Open(app) = &card.rows[1].press else {
             panic!("{card:?}");
@@ -396,7 +417,7 @@ mod tests {
         let plan = list(&desk).unwrap();
         assert_eq!(plan.said, "Aşağıda.");
         let card = plan.card.unwrap();
-        assert!(!card.asks);
+        assert_eq!(card.kind, Kind::Open);
         assert_eq!((names(&card), card.more), (vec!["Firefox", "Konsole"], 0));
         assert_eq!(card.rows[0].press, Press::Raise("{1}".into()));
         assert_eq!(card.rows[1].press, Press::Nothing);

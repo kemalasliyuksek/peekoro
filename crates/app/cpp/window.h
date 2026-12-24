@@ -7,6 +7,7 @@
 #include <QtCore/QStandardPaths>
 #include <QtCore/QStringList>
 #include <QtCore/QTime>
+#include <QtGui/QDesktopServices>
 #include <QtGui/QIcon>
 #include <QtGui/QRegion>
 #include <QtNetwork/QLocalServer>
@@ -60,6 +61,13 @@ inline void setIcon()
     for (const int size : {16, 22, 32, 44, 48, 64, 128, 256})
         icon.addFile(QStringLiteral(":/qt/qml/dev/peekoro/app/assets/icon-%1.png").arg(size));
     QGuiApplication::setWindowIcon(icon);
+}
+
+// Shows a page in the user's browser.
+inline bool visit(const QString &address)
+{
+    const QUrl url(address, QUrl::StrictMode);
+    return url.isValid() && url.scheme() == QLatin1String("https") && QDesktopServices::openUrl(url);
 }
 
 inline QString iconOf(const QString &name, int size)

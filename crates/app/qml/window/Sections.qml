@@ -281,6 +281,12 @@ Item {
                 live: App.pet.chatShown
                 about: App.words.more_opens_apps
             }
+            OptionLine {
+                key: "searches_web"
+                kind: "toggle"
+                live: App.pet.chatShown
+                about: App.words.more_searches_web
+            }
             Key {}
         }
         Sources {

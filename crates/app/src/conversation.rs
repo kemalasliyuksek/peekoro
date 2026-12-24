@@ -3,9 +3,10 @@
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 
-use peekoro_chat::{Error, Key, Spent, answer, key};
+use peekoro_chat::{Error, Key, Spent, answer, key, look_up};
 use peekoro_core::apps::{App, Desk};
 use peekoro_core::chat::{Question, Reply, Trouble};
+use peekoro_core::research::{Finding, Inquiry};
 use peekoro_core::words::Language;
 
 enum Job {
@@ -14,16 +15,21 @@ enum Job {
     Forget,
     /// With the language for the names of apps, if it may look at them.
     Ask(u64, Question, Option<Language>),
+    LookUp(u64, Inquiry),
     Open(u64, Vec<App>),
     /// A window, and the name of its app.
     Raise(u64, String, String),
 }
 
+/// One at a time, so its size does not matter.
+#[expect(clippy::large_enum_variant)]
 pub enum Report {
     /// Whether there is a key.
     Key(Result<bool, Trouble>),
     /// With the number of the question, what was paid for it, and the apps if it is about them.
     Answer(u64, Result<Reply, Trouble>, Spent, Option<Desk>),
+    /// The same for what it has looked up on the web.
+    Found(u64, Result<Finding, Trouble>, Spent),
     /// This app did not open, which the question with that number was about.
     NotOpened(u64, App),
     /// The window of this app is closed by now.
@@ -75,6 +81,13 @@ impl Conversation {
                         }
                         Report::Key(forgotten.map(|()| false))
                     }
+                    Job::LookUp(number, inquiry) => match find(&mut known) {
+                        Ok(key) => {
+                            let (finding, spent) = look_up(&key, &inquiry);
+                            Report::Found(number, finding.map_err(told), spent)
+                        }
+                        Err(trouble) => Report::Found(number, Err(trouble), Spent::default()),
+                    },
                     Job::Ask(number, question, apps) => {
                         let (reply, spent) = match find(&mut known) {
                             Ok(key) => {
@@ -120,6 +133,10 @@ impl Conversation {
 
     pub fn ask(&self, number: u64, question: Question, apps: Option<Language>) {
         self.send(Job::Ask(number, question, apps));
+    }
+
+    pub fn look_up(&self, number: u64, inquiry: Inquiry) {
+        self.send(Job::LookUp(number, inquiry));
     }
 
     pub fn open(&self, number: u64, apps: Vec<App>) {
