@@ -11,6 +11,7 @@ use peekoro_chat::Key;
 use peekoro_core::acts::Act;
 use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
 use peekoro_core::chat::{Access, Chat, Offer, Sight, Trouble};
+use peekoro_core::memory::{Change, Notes};
 use peekoro_core::news::Reporter;
 use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
 use peekoro_core::placement::top_margin;
@@ -164,6 +165,12 @@ pub mod ffi {
         /// What there is to click on: hints, retry, add_key, new_key or nothing.
         #[qproperty(QString, chat_offer, READ, NOTIFY)]
         #[qproperty(bool, thinking, READ, NOTIFY)]
+        /// What the last answer has done to the notes: noted, forgotten or nothing.
+        #[qproperty(QString, chat_change, READ, NOTIFY)]
+        /// What Peeko remembers about the user.
+        #[qproperty(QStringList, notes, READ, NOTIFY)]
+        /// Whether it takes notes and sends them along.
+        #[qproperty(bool, notes_used, READ, NOTIFY)]
         /// What is known about the key: asking, stored or missing.
         #[qproperty(QString, key_state, READ, NOTIFY)]
         /// Percent, in the order of the settings.
@@ -221,7 +228,7 @@ pub mod ffi {
         #[qinvokable]
         fn look_at_agents(&self);
 
-        /// The page with words of its own that is open: chat, key, personality or none.
+        /// The page with words of its own that is open: chat, key, personality, memory or none.
         #[qinvokable]
         fn look_at(self: Pin<&mut Self>, page: &QString);
 
@@ -238,6 +245,12 @@ pub mod ffi {
 
         #[qinvokable]
         fn forget_key(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn forget_note(self: Pin<&mut Self>, note: &QString);
+
+        #[qinvokable]
+        fn forget_notes(self: Pin<&mut Self>);
 
         #[qinvokable]
         fn tap(self: Pin<&mut Self>);
@@ -268,6 +281,7 @@ enum Page {
     Chat,
     Key,
     Personality,
+    Memory,
 }
 
 pub struct PetViewRust {
@@ -331,6 +345,9 @@ pub struct PetViewRust {
     chat_question: QString,
     chat_offer: QString,
     thinking: bool,
+    chat_change: QString,
+    notes: QStringList,
+    notes_used: bool,
     key_state: QString,
     traits: QStringList,
     anchor: f64,
@@ -362,6 +379,7 @@ pub struct PetViewRust {
     reporter: Reporter,
     page: Page,
     chat: Chat,
+    memory: Notes,
     conversation: Option<Conversation>,
     /// The last change could not be written down.
     not_saved: bool,
@@ -447,6 +465,7 @@ fn sheet_name(mood: Mood, sheet: Sheet) -> QString {
 impl Default for PetViewRust {
     fn default() -> Self {
         let (settings, place) = storage::load();
+        let memory = storage::load_notes();
         let spoken = settings.language.unwrap_or_else(system_language);
         let language = Words::new(spoken);
         let mut reporter = Reporter::default();
@@ -517,6 +536,9 @@ impl Default for PetViewRust {
             chat_question: QString::default(),
             chat_offer: QString::default(),
             thinking: false,
+            chat_change: QString::default(),
+            notes: list(memory.list().iter().cloned()),
+            notes_used: settings.chats && settings.remembers,
             key_state: QString::default(),
             traits: traits(&settings),
             anchor: settings.anchor(),
@@ -543,6 +565,7 @@ impl Default for PetViewRust {
             reporter,
             page: Page::Usual,
             chat: Chat::default(),
+            memory,
             conversation: None,
             not_saved: false,
             pet,
@@ -741,6 +764,7 @@ impl ffi::PetView {
             "chat" => Page::Chat,
             "key" => Page::Key,
             "personality" => Page::Personality,
+            "memory" => Page::Memory,
             _ => Page::Usual,
         };
         let mut rust = self.as_mut().rust_mut();
@@ -782,11 +806,18 @@ impl ffi::PetView {
             return;
         }
         let mut rust = self.as_mut().rust_mut();
+        let rust = &mut *rust;
         match report {
             conversation::Report::Key(key) => rust.chat.learn_access(key),
             conversation::Report::Answer(number, answer) => {
                 let length = answer.as_ref().ok().map(|reply| reply.text.chars().count());
-                rust.chat.answer(number, answer, now(), None);
+                let notes = rust.settings.remembers.then_some(&mut rust.memory);
+                if rust.chat.answer(number, answer, now(), notes)
+                    && let Err(error) = storage::save_notes(&rust.memory)
+                {
+                    eprintln!("peekoro: notes not saved: {error}");
+                    rust.chat.take_back_change();
+                }
                 if !rust.chat.is_thinking() {
                     rust.pet.answer(length);
                 }
@@ -810,9 +841,10 @@ impl ffi::PetView {
             rates: rates.as_deref().unwrap_or_default(),
             now: now(),
         };
+        let notes = settings.remembers.then_some(&rust.memory);
         let asked = rust
             .chat
-            .ask(&text.to_string(), settings.personality, &sight, None);
+            .ask(&text.to_string(), settings.personality, &sight, notes);
         let Some((number, question)) = asked else {
             return false;
         };
@@ -853,6 +885,42 @@ impl ffi::PetView {
             self.as_mut().tell(Conversation::forget);
             self.publish();
         }
+    }
+
+    fn forget_note(mut self: Pin<&mut Self>, note: &QString) {
+        let mut memory = self.memory.clone();
+        if memory.remove(&note.to_string()) {
+            self.as_mut().set_memory(memory);
+        }
+    }
+
+    fn forget_notes(self: Pin<&mut Self>) {
+        self.set_memory(Notes::default());
+    }
+
+    fn set_memory(mut self: Pin<&mut Self>, memory: Notes) {
+        let saved = storage::save_notes(&memory);
+        if let Err(error) = &saved {
+            eprintln!("peekoro: notes not saved: {error}");
+        }
+        let mut rust = self.as_mut().rust_mut();
+        rust.not_saved = saved.is_err();
+        // What is still in the file has to stay in the list
+        if saved.is_ok() {
+            rust.memory = memory;
+        }
+        rust.chat.start_over();
+        self.publish();
+    }
+
+    fn memory_line(&self) -> Text {
+        let used = self.settings.chats && self.settings.remembers;
+        Text::new(match (used, self.memory.list().is_empty()) {
+            (false, true) => "say-memory-ask",
+            (false, false) => "say-memory-kept",
+            (true, true) => "say-memory-empty",
+            (true, false) => "say-memory-some",
+        })
     }
 
     fn apply(mut self: Pin<&mut Self>, settings: Settings) {
@@ -1235,6 +1303,16 @@ impl ffi::PetView {
         };
         update!(chat_offer, chat_offer_changed, QString::from(offer));
         update!(thinking, thinking_changed, self.chat.is_thinking());
+        let change = match self.chat.change() {
+            Some(Change::Noted) => "noted",
+            Some(Change::Forgotten) => "forgotten",
+            None => "",
+        };
+        update!(chat_change, chat_change_changed, QString::from(change));
+        let used = settings.chats && settings.remembers;
+        update!(notes_used, notes_used_changed, used);
+        let notes = list(self.memory.list().iter().cloned());
+        update!(notes, notes_changed, notes);
         let key = match self.chat.access() {
             Access::Unknown => "asking",
             Access::Stored => "stored",
@@ -1263,6 +1341,7 @@ impl ffi::PetView {
                 Page::Chat => Some(self.chat.line()),
                 Page::Key => self.chat.key_line(),
                 Page::Personality => Some(PERSONALITY.clone()),
+                Page::Memory => Some(self.memory_line()),
             };
             let line = if self.not_saved {
                 &NOT_SAVED

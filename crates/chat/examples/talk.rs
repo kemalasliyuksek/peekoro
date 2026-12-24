@@ -94,7 +94,8 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
                 talk.answered(&text, said);
                 if let Some(notes) = &mut notes {
                     let sent = notes.clone();
-                    if notes.update(&sent, &reply.remember, &reply.forget) {
+                    let change = notes.update(&sent, &reply.remember, &reply.forget);
+                    if change.is_some() {
                         println!("{}", notes.describe());
                     }
                 }

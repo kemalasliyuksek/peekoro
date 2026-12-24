@@ -1,8 +1,10 @@
-//! Keeps the settings in the user's configuration folder.
+//! Keeps the settings in the user's configuration folder, and what Peeko remembers in another one.
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::{env, fs, io};
 
+use peekoro_core::memory::Notes;
 use peekoro_core::rates::{Date, date, written_day};
 use peekoro_core::settings::Settings;
 use peekoro_core::weather::Place;
@@ -45,6 +47,37 @@ pub fn save_rate_day(day: Date) -> io::Result<()> {
     let folder = memory().ok_or(io::ErrorKind::NotFound)?;
     fs::create_dir_all(&folder)?;
     fs::write(folder.join(RATE_DAY), written_day(day))
+}
+
+const NOTES: &str = "notes";
+
+pub fn load_notes() -> Notes {
+    let text = memory().and_then(|folder| fs::read(folder.join(NOTES)).ok());
+    Notes::parse(&String::from_utf8_lossy(&text.unwrap_or_default()))
+}
+
+/// Nobody else may read them. Without notes there is no file.
+pub fn save_notes(notes: &Notes) -> io::Result<()> {
+    let folder = memory().ok_or(io::ErrorKind::NotFound)?;
+    let remove = |file: &PathBuf| match fs::remove_file(file) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    };
+    let (file, draft) = (folder.join(NOTES), folder.join("notes.new"));
+    // One that was left behind would keep its permissions
+    remove(&draft)?;
+    if notes.list().is_empty() {
+        return remove(&file);
+    }
+    fs::create_dir_all(&folder)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
+        .open(&draft)?
+        .write_all(notes.to_text().as_bytes())?;
+    fs::rename(draft, file)
 }
 
 pub fn load() -> (Settings, Option<Place>) {

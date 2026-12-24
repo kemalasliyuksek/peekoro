@@ -2,7 +2,7 @@
 # Runs Peeko in a hidden, throwaway KWin session with a fake pointer: run.sh <out dir> <name> <steps>
 #
 # Steps, separated by spaces:
-#   wait:<ms>  move:<from the right edge>,<y>  click  key  type:<text>  shot:<name>
+#   wait:<ms>  move:<from the right edge>,<y>  click  wheel:<down>  key  type:<text>  shot:<name>
 # The screen has 1280x800 pixels. Screenshots end up in <out dir> as <name>-<shot>.png, what the
 # app and KWin print as <name>.log.
 #

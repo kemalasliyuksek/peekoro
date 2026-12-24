@@ -211,6 +211,12 @@ say-chat-hello = I'm here. What's up?
 say-chat-thinking = Let me think...
 # On the page with the five traits
 say-chat-personality = Who should I be in a chat?
+# On the page with its notes about the user: may it take any, there are some that it does not use,
+# there are none, there are some
+say-memory-ask = Shall I remember you?
+say-memory-kept = Kept, but not sent.
+say-memory-empty = My head is empty.
+say-memory-some = Here's what I know.
 
 ## Small lines on the pages
 
@@ -274,6 +280,7 @@ set-humor = Humor
 set-seriousness = Seriousness
 set-warmth = Warmth
 set-curiosity = Curiosity
+set-remembers = Remember me
 
 value-button = the button
 value-outside = any click
@@ -339,6 +346,17 @@ page-forget_key = Delete key
 page-chat_about = What you write, how your computer is doing, the weather and the rates go to Claude. Your account pays for the answers.
 # A link follows
 page-get_key = Get a key at
+
+# What Peeko remembers about the user
+page-memory = Memory
+page-memory_about = I note a few things I learn in a chat: your name, what you work on, what you like. The notes stay on this computer and go to Claude with every question. You can delete them here.
+page-memory_empty = No notes yet. When I learn something, I write it here. Notes go to Claude with every question.
+page-memory_sent = Sent with every question.
+page-forget_note = Forget this
+page-forget_notes = Forget all
+# Next to an answer that has added or deleted a note
+page-noted = noted
+page-forgotten = forgotten
 
 # Tabs. Those of the settings fill two rows, with room for about 34 characters each.
 page-computer = Computer

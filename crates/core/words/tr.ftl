@@ -194,6 +194,10 @@ say-chat-lost = Lafın ucunu kaçırdım. Bir daha sorar mısın?
 say-chat-hello = Buradayım. Ne var ne yok?
 say-chat-thinking = Düşünüyorum...
 say-chat-personality = Sohbette nasıl biri olayım?
+say-memory-ask = Seni hatırlayayım mı?
+say-memory-kept = Duruyorlar ama göndermiyorum.
+say-memory-empty = Aklım bomboş.
+say-memory-some = Aklımda bunlar var.
 
 ## Small lines on the pages
 
@@ -254,6 +258,7 @@ set-humor = Mizah
 set-seriousness = Ciddiyet
 set-warmth = Samimiyet
 set-curiosity = Merak
+set-remembers = Beni hatırla
 
 value-button = düğmeyle
 value-outside = her tıkla
@@ -313,6 +318,15 @@ page-key_asking = Bakıyorum...
 page-forget_key = Anahtarı sil
 page-chat_about = Yazdıkların, bilgisayarının durumu, hava ve kurlar Claude'a gider. Cevapların ücreti hesabından düşer.
 page-get_key = Anahtar almak için:
+
+page-memory = Hafıza
+page-memory_about = Sohbette öğrendiğim birkaç şeyi not ederim: adın, neyle uğraştığın, neyi sevdiğin. Notlar bu bilgisayarda durur, her soruyla birlikte Claude'a gider. İstediğini buradan silersin.
+page-memory_empty = Henüz not almadım. Öğrendikçe buraya yazarım. Notlar her soruyla birlikte Claude'a gider.
+page-memory_sent = Her soruyla Claude'a gider.
+page-forget_note = Bunu unut
+page-forget_notes = Hepsini unut
+page-noted = aklımda
+page-forgotten = unuttum
 
 page-computer = Bilgisayar
 page-agents = Agent'lar

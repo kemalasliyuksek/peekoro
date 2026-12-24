@@ -215,10 +215,11 @@ pub enum Setting {
     Seriousness,
     Warmth,
     Curiosity,
+    Remembers,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 24] = [
+    pub const ALL: [Setting; 25] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -243,6 +244,7 @@ impl Setting {
         Setting::Seriousness,
         Setting::Warmth,
         Setting::Curiosity,
+        Setting::Remembers,
     ];
 
     fn key(self) -> &'static str {
@@ -271,6 +273,7 @@ impl Setting {
             Setting::Seriousness => "seriousness",
             Setting::Warmth => "warmth",
             Setting::Curiosity => "curiosity",
+            Setting::Remembers => "remembers",
         }
     }
 
@@ -300,6 +303,7 @@ impl Setting {
             Setting::Seriousness => "set-seriousness",
             Setting::Warmth => "set-warmth",
             Setting::Curiosity => "set-curiosity",
+            Setting::Remembers => "set-remembers",
         })
     }
 }
@@ -336,6 +340,8 @@ pub struct Settings {
     pub chats: bool,
     /// How it is in a chat.
     pub personality: Personality,
+    /// Whether it takes notes about the user in a chat and sends them along.
+    pub remembers: bool,
 }
 
 impl Default for Settings {
@@ -361,6 +367,7 @@ impl Default for Settings {
             tells_rates: true,
             chats: false,
             personality: Personality::default(),
+            remembers: false,
         }
     }
 }
@@ -414,6 +421,7 @@ impl Settings {
             Setting::Seriousness => shown_percent(self.personality.seriousness),
             Setting::Warmth => shown_percent(self.personality.warmth),
             Setting::Curiosity => shown_percent(self.personality.curiosity),
+            Setting::Remembers => Text::new(SWITCH[find(SWITCH, self.remembers)].2),
         }
     }
 
@@ -444,6 +452,7 @@ impl Settings {
             Setting::Seriousness => step_trait(&mut self.personality.seriousness, up),
             Setting::Warmth => step_trait(&mut self.personality.warmth, up),
             Setting::Curiosity => step_trait(&mut self.personality.curiosity, up),
+            Setting::Remembers => self.remembers = turn(SWITCH, self.remembers, up),
         }
     }
 
@@ -495,6 +504,7 @@ impl Settings {
             Setting::Seriousness => put(&mut self.personality.seriousness, read_trait(value)),
             Setting::Warmth => put(&mut self.personality.warmth, read_trait(value)),
             Setting::Curiosity => put(&mut self.personality.curiosity, read_trait(value)),
+            Setting::Remembers => put(&mut self.remembers, read(SWITCH, value)),
         }
     }
 
@@ -529,6 +539,7 @@ impl Settings {
                     Setting::Seriousness => self.personality.seriousness.to_string(),
                     Setting::Warmth => self.personality.warmth.to_string(),
                     Setting::Curiosity => self.personality.curiosity.to_string(),
+                    Setting::Remembers => self.remembers.to_string(),
                 };
                 format!("{} = {value}\n", setting.key())
             })
@@ -593,7 +604,11 @@ mod tests {
             settings.step(Setting::Humor, false);
         }
         assert_eq!(settings.personality.humor, 0);
-        assert!(!Settings::default().chats, "off until the user wants it");
+        let usual = Settings::default();
+        assert!(
+            !usual.chats && !usual.remembers,
+            "off until the user wants it"
+        );
     }
 
     #[test]

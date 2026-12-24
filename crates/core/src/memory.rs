@@ -8,6 +8,14 @@ const LONGEST: usize = 80;
 /// Characters of all notes, because they are sent along with every question.
 const ROOM: usize = 800;
 
+/// What an answer has done to the notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// There is something new, perhaps in place of something old.
+    Noted,
+    Forgotten,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Notes(Vec<String>);
 
@@ -51,8 +59,13 @@ impl Notes {
     }
 
     /// The numbers in `forget` are from the list that was sent, which the user may have changed
-    /// since. Returns whether anything is different now.
-    pub fn update(&mut self, sent: &Notes, remember: &[String], forget: &[usize]) -> bool {
+    /// since.
+    pub fn update(
+        &mut self,
+        sent: &Notes,
+        remember: &[String],
+        forget: &[usize],
+    ) -> Option<Change> {
         let before = self.clone();
         for number in forget {
             if let Some(note) = number.checked_sub(1).and_then(|at| sent.0.get(at)) {
@@ -62,7 +75,11 @@ impl Notes {
         for note in remember {
             self.add(note);
         }
-        *self != before
+        if self.0.iter().any(|note| !before.0.contains(note)) {
+            Some(Change::Noted)
+        } else {
+            (self.0.len() < before.0.len()).then_some(Change::Forgotten)
+        }
     }
 
     /// For the AI.
@@ -137,8 +154,9 @@ mod tests {
         let list: Vec<_> = (1..=MOST).map(|i| format!("note {i}")).collect();
         let mut full = Notes::parse(&list.join("\n"));
         let sent = full.clone();
-        assert!(!full.update(&sent, &["more".into()], &[]));
-        assert!(full.update(&sent, &["more".into()], &[2]));
+        assert_eq!(full.update(&sent, &["more".into()], &[]), None);
+        let change = full.update(&sent, &["more".into()], &[2]);
+        assert_eq!(change, Some(Change::Noted));
         assert_eq!(full.list().len(), MOST);
         assert!(!full.list().contains(&"note 2".into()));
         assert_eq!(full.list().last().unwrap(), "more");
@@ -150,8 +168,10 @@ mod tests {
         let mut now = sent.clone();
         // Deleted by the user while Peeko was thinking
         now.remove("one");
-        assert!(!now.update(&sent, &[], &[1, 0, 4, usize::MAX]));
-        assert!(now.update(&sent, &[], &[2, 2]));
+        assert_eq!(now.update(&sent, &[], &[1, 0, 4, usize::MAX]), None);
+        // Forgotten and noted again in the same breath
+        assert_eq!(now.update(&sent, &["two".into()], &[2]), None);
+        assert_eq!(now.update(&sent, &[], &[2, 2]), Some(Change::Forgotten));
         assert_eq!(now, notes(&["three"]));
     }
 

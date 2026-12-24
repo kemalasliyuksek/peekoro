@@ -94,13 +94,14 @@ int main(int argc, char **argv)
     });
     move(50, middle, height); click(50); key(50);
     if (app.arguments().size() > 1) {
-        // Custom run: wait:ms  move:right,y (distance from the right edge)  click  key  type:text  enter  full  max  say:text  shot:file
+        // Custom run: wait:ms  move:right,y (distance from the right edge)  click  wheel:down  key  type:text  enter  full  max  say:text  shot:file
         for (const QString &step : app.arguments().mid(1)) {
             const QString verb = step.section(':', 0, 0), rest = step.section(':', 1);
             if (verb == "wait") then(rest.toInt(), [] {});
             else if (verb == "move") move(5, screen.width() - 0.5 - rest.section(',', 0, 0).toDouble(), rest.section(',', 1).toDouble());
             else if (verb == "click") click(5);
             else if (verb == "key") key(5);
+            else if (verb == "wheel") then(5, [&, rest] { input.axis(0, wl_fixed_from_double(rest.toDouble())); });
             else if (verb == "type") {  // lower case letters
                 for (const QChar letter : rest) {
                     static const QString order = "qwertyuiop\n\n\n\nasdfghjkl\n\n\n\n\nzxcvbnm";  // key codes follow the rows

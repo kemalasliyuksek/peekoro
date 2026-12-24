@@ -1,7 +1,7 @@
 //! Talking with Peeko: what an AI is told before it speaks as Peeko, and what becomes of its
 //! answer. The rules and the character are in `persona/`. `tools/persona/compare.py` tries them.
 
-use crate::memory::Notes;
+use crate::memory::{Change, Notes};
 use crate::rates::Row;
 use crate::vitals::{Gpu, GpuKind, Vitals};
 use crate::weather::{Sky, Weather};
@@ -346,6 +346,8 @@ pub struct Chat {
     asked: String,
     /// The notes that went with the question.
     sent: Option<Notes>,
+    /// What the last answer has done to the notes.
+    change: Option<Change>,
     access: Access,
     /// Tells an answer from one to an older question.
     number: u64,
@@ -368,6 +370,7 @@ impl Chat {
         self.expire(sight.now);
         let question = self.talk.ask(text, personality, sight, notes)?;
         self.sent = notes.cloned();
+        self.change = None;
         self.asked = asked(text)?;
         self.state = State::Thinking;
         self.last = sight.now;
@@ -387,9 +390,8 @@ impl Chat {
         if number != self.number || !self.is_thinking() {
             return false;
         }
-        let mut noted = false;
         if let (Ok(reply), Some(notes), Some(sent)) = (&answer, notes, self.sent.take()) {
-            noted = notes.update(&sent, &reply.remember, &reply.forget);
+            self.change = notes.update(&sent, &reply.remember, &reply.forget);
         }
         self.last = now;
         self.state = match answer {
@@ -409,7 +411,27 @@ impl Chat {
                 State::Failed(trouble)
             }
         };
-        noted
+        self.change.is_some()
+    }
+
+    pub fn change(&self) -> Option<Change> {
+        self.change
+    }
+
+    /// The notes could not be written down, so it must not look as if they were.
+    pub fn take_back_change(&mut self) {
+        self.change = None;
+    }
+
+    /// The user has deleted notes by hand. What was said before would bring them back.
+    pub fn start_over(&mut self) {
+        self.talk = Talk::default();
+        self.sent = None;
+        self.change = None;
+        if !self.is_thinking() {
+            self.state = State::Quiet;
+            self.asked.clear();
+        }
     }
 
     /// What the system's password store has said: whether there is a key.
@@ -444,6 +466,7 @@ impl Chat {
             self.talk = Talk::default();
             self.state = State::Quiet;
             self.asked.clear();
+            self.change = None;
         }
     }
 
@@ -687,6 +710,7 @@ mod tests {
         assert!(!chat.answer(number + 1, reply(), 0, Some(&mut notes)));
         assert!(chat.answer(number, reply(), 0, Some(&mut notes)));
         assert_eq!(notes, Notes::parse("Adı Deniz"));
+        assert_eq!(chat.change(), Some(Change::Noted));
         assert!(!chat.answer(number, reply(), 0, Some(&mut notes)), "twice");
 
         // Switched off, or on, while it was thinking
@@ -695,6 +719,37 @@ mod tests {
         let (number, mut notes) = (ask(&mut chat, None), old.clone());
         assert!(!chat.answer(number, reply(), 0, Some(&mut notes)));
         assert_eq!(notes, old);
+        assert_eq!(chat.change(), None);
+    }
+
+    #[test]
+    fn what_the_user_deletes_does_not_come_back() {
+        let mut chat = Chat::default();
+        let mut notes = Notes::parse("Adı Deniz");
+        let ask = |chat: &mut Chat, notes: &Notes| {
+            let sight = Sight::default();
+            let asked = chat.ask("Hi", Personality::default(), &sight, Some(notes));
+            asked.unwrap()
+        };
+        let (number, _) = ask(&mut chat, &notes);
+        chat.answer(number, said("Hey, Deniz!"), 0, Some(&mut notes));
+
+        // While it thinks about the next question
+        let (number, _) = ask(&mut chat, &notes);
+        notes = Notes::default();
+        chat.start_over();
+        assert!(chat.is_thinking());
+        let reply = Reply {
+            text: "Hey!".into(),
+            remember: vec!["Adı Deniz".into()],
+            forget: Vec::new(),
+        };
+        assert!(!chat.answer(number, Ok(reply), 0, Some(&mut notes)));
+        assert_eq!(notes, Notes::default());
+
+        chat.start_over();
+        assert_eq!((chat.asked(), chat.offer()), ("", Offer::Hints));
+        assert_eq!(ask(&mut chat, &notes).1.messages.len(), 1);
     }
 
     #[test]
