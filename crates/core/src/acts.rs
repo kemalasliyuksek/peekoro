@@ -52,6 +52,18 @@ pub enum Act {
     Rise,
     /// One fell a lot.
     Sink,
+    /// These belong to a chat. A thought cloud grows. `Think` follows.
+    Ponder,
+    /// Loops until there is an answer.
+    Think,
+    /// Has the answer.
+    Found,
+    /// There is none.
+    GiveUp,
+    /// Says one sentence.
+    Talk,
+    /// The same, helped by a paw.
+    TalkPaw,
 }
 
 impl Act {
@@ -86,6 +98,12 @@ impl Act {
             Act::Toss => "toss",
             Act::Rise => "rise",
             Act::Sink => "sink",
+            Act::Ponder => "ponder",
+            Act::Think => "think",
+            Act::Found => "found",
+            Act::GiveUp => "give_up",
+            Act::Talk => "talk",
+            Act::TalkPaw => "talk_paw",
         }
     }
 
@@ -120,6 +138,10 @@ impl Act {
             // The heat has the word
             Act::Puff => return None,
             Act::Look | Act::Flick => return None,
+            // The chat has the word
+            Act::Ponder | Act::Think | Act::Found | Act::GiveUp | Act::Talk | Act::TalkPaw => {
+                return None;
+            }
         })
     }
 }

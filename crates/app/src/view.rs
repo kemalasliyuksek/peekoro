@@ -747,6 +747,9 @@ impl ffi::PetView {
         rust.page = page;
         let busy = rust.settings_open || page == Page::Chat;
         rust.pet.set_attentive(busy);
+        if page != Page::Chat {
+            rust.pet.hush();
+        }
         self.as_mut().look_for_key();
         self.publish();
     }
@@ -781,7 +784,13 @@ impl ffi::PetView {
         let mut rust = self.as_mut().rust_mut();
         match report {
             conversation::Report::Key(key) => rust.chat.learn_access(key),
-            conversation::Report::Answer(number, answer) => rust.chat.answer(number, answer, now()),
+            conversation::Report::Answer(number, answer) => {
+                let length = answer.as_ref().ok().map(|answer| answer.chars().count());
+                rust.chat.answer(number, answer, now());
+                if !rust.chat.is_thinking() {
+                    rust.pet.answer(length);
+                }
+            }
         }
         self.publish();
     }
@@ -944,6 +953,8 @@ impl ffi::PetView {
         let mut rust = self.as_mut().rust_mut();
         let elapsed = rust.last_tick.map_or(Duration::ZERO, |last| now - last);
         rust.last_tick = Some(now);
+        let thinking = rust.chat.is_thinking() && rust.page == Page::Chat && rust.pet.is_out();
+        rust.pet.set_thinking(thinking);
         rust.pet.tick(elapsed.min(LONGEST_TICK));
         // SAFETY: guaranteed by the caller.
         unsafe { self.as_mut().update_shape(window) };

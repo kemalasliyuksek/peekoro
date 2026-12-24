@@ -48,6 +48,9 @@ const DREAM_EVERY: (Duration, Duration) = (Duration::from_secs(20), Duration::fr
 static SNORE: Text = Text::new("act-snore");
 /// This many clicks, each soon after the one before, make it dizzy.
 const DIZZY_CLICKS: u8 = 6;
+/// Characters of an answer for which it says one more sentence, and the most it says.
+const SENTENCE: usize = 80;
+const SENTENCES: usize = 3;
 const SOON: Duration = Duration::from_millis(900);
 /// Long enough to read a few words.
 const SAY_FOR: Duration = Duration::from_millis(2500);
@@ -178,7 +181,13 @@ impl Sheet {
                 | Act::Fed
                 | Act::Toss
                 | Act::Rise
-                | Act::Sink,
+                | Act::Sink
+                | Act::Ponder
+                | Act::Think
+                | Act::Found
+                | Act::GiveUp
+                | Act::Talk
+                | Act::TalkPaw,
             ) => (STAGE_WIDTH - OUT_X, 46),
             _ => (POSE_WIDTH, 46),
         }
@@ -251,6 +260,18 @@ enum Place {
     Outside,
 }
 
+/// How far it is with a question from the chat.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Chatting {
+    #[default]
+    Quiet,
+    Thinking,
+    /// Has an answer and so many sentences left to say.
+    Answered(usize),
+    /// There is no answer.
+    Lost,
+}
+
 #[derive(Debug)]
 pub struct Pet {
     trigger: Trigger,
@@ -294,6 +315,9 @@ pub struct Pet {
     herald: Option<Sheet>,
     /// Someone is busy with it, so it does nothing on its own.
     attentive: bool,
+    chatting: Chatting,
+    /// The thought cloud is there. Like sleep, it is left only through an animation.
+    in_thought: bool,
     /// Clicks in a row and the time since the last one.
     clicks: (u8, Duration),
     dice: Dice,
@@ -329,6 +353,8 @@ impl Default for Pet {
             promised: None,
             herald: None,
             attentive: false,
+            chatting: Chatting::Quiet,
+            in_thought: false,
             clicks: (0, Duration::ZERO),
             dice: Dice::new(0),
             since_shown: SHOW_PAUSE,
@@ -405,6 +431,45 @@ impl Pet {
             self.rouse();
         }
         self.attentive = attentive;
+    }
+
+    /// Whether a question from the chat is open. Until it is answered, Peeko thinks.
+    pub fn set_thinking(&mut self, thinking: bool) {
+        if thinking && self.chatting != Chatting::Thinking {
+            self.rouse();
+            self.chatting = Chatting::Thinking;
+        } else if !thinking && self.chatting == Chatting::Thinking {
+            self.chatting = Chatting::Quiet;
+        }
+    }
+
+    /// What it thought about is over: how many characters it has to say, or none without an answer.
+    pub fn answer(&mut self, length: Option<usize>) {
+        if self.chatting == Chatting::Thinking {
+            self.chatting = length.map_or(Chatting::Lost, |length| {
+                Chatting::Answered((1 + length / SENTENCE).min(SENTENCES))
+            });
+        }
+    }
+
+    /// Nobody listens to the answer any more.
+    pub fn hush(&mut self) {
+        self.chatting = Chatting::Quiet;
+    }
+
+    /// What a question from the chat makes it do next, standing outside.
+    fn chat_idea(&self) -> Option<Act> {
+        match (self.chatting, self.in_thought) {
+            (Chatting::Thinking | Chatting::Lost, false) => Some(Act::Ponder),
+            (Chatting::Answered(_), true) => Some(Act::Found),
+            (Chatting::Lost, true) => Some(Act::GiveUp),
+            (Chatting::Answered(1..), false) => Some(if self.last_act == Some(Act::TalkPaw) {
+                Act::Talk
+            } else {
+                Act::TalkPaw
+            }),
+            _ => None,
+        }
     }
 
     /// The more energy, the shorter the rest between two things it does by itself.
@@ -498,7 +563,14 @@ impl Pet {
             || self.playing.is_some_and(|p| {
                 matches!(p.sheet, Sheet::Enter | Sheet::Leave)
                     || matches!(p.sheet, Sheet::Act(Act::Dizzy | Act::Wake))
-            });
+                    || matches!(p.sheet, Sheet::Act(Act::Found | Act::GiveUp))
+            })
+            || self.in_thought
+            || matches!(self.chatting, Chatting::Thinking | Chatting::Lost);
+        if !busy {
+            // A click cuts it short
+            self.hush();
+        }
         if busy {
             self.clicks.0 = 0;
         } else if count >= DIZZY_CLICKS && self.mood == Mood::Calm {
@@ -528,6 +600,14 @@ impl Pet {
             (line, SAY_FOR.max(playing.length()))
         });
         self.asleep &= act == Act::Dream;
+        self.in_thought = false;
+        self.chatting = match (act, self.chatting) {
+            (Act::GiveUp, Chatting::Lost) => Chatting::Quiet,
+            (Act::Talk | Act::TalkPaw, Chatting::Answered(left)) => {
+                Chatting::Answered(left.saturating_sub(1))
+            }
+            (_, same) => same,
+        };
         if act == Act::Wake {
             // Nobody plays right after getting up
             self.next_game = self.between(GAME_EVERY);
@@ -594,6 +674,7 @@ impl Pet {
         } else {
             self.undisturbed = Duration::ZERO;
             self.wanted = None;
+            self.hush();
         }
         if !self.is_visible() || self.is_out() {
             self.herald = None;
@@ -647,16 +728,20 @@ impl Pet {
         let turning = leaving && place == Place::Outside && !self.turned;
         let idea = if place != Place::Outside || leaving {
             None
+        } else if self.wanted.is_some() || self.chatting != Chatting::Quiet || self.in_thought {
+            self.wanted.or_else(|| self.chat_idea())
         } else if self.is_settled(place) {
-            self.wanted.or_else(|| self.idea())
+            self.idea()
         } else {
-            self.wanted
+            None
         };
+        // Nobody waits for the thought any more
+        let dropped = self.in_thought && self.chatting == Chatting::Quiet;
         // Not every mood has the drawings
         let herald = self
             .herald
             .filter(|&sheet| place == Place::Peeking && !frames(self.shown, sheet).is_empty());
-        if !(leaving || changing || idea.is_some() || herald.is_some()) {
+        if !(leaving || changing || dropped || idea.is_some() || herald.is_some()) {
             self.resting = self.resting.saturating_add(elapsed);
             return false;
         }
@@ -668,6 +753,12 @@ impl Pet {
         }
         if self.asleep && (leaving || changing) {
             self.act(Act::Wake);
+        } else if self.in_thought && (leaving || changing || dropped) {
+            // The cloud shrinks the way it grew
+            self.in_thought = false;
+            let mut ponder = Playing::new(self.shown, Sheet::Act(Act::Ponder));
+            ponder.time = ponder.length() - FRAME_TIME;
+            self.playing = Some(ponder);
         } else if turning {
             self.playing = Some(Playing::new(self.shown, Sheet::Turn));
         } else if leaving {
@@ -733,6 +824,7 @@ impl Pet {
             Place::Hidden => Sheet::Hint,
             Place::Peeking => Sheet::Peek,
             Place::Outside if self.asleep => Sheet::Sleep,
+            Place::Outside if self.in_thought => Sheet::Act(Act::Think),
             Place::Outside => Sheet::Idle,
         }
     }
@@ -754,14 +846,23 @@ impl Pet {
                 (leaving || wrong, wrong)
             }
             Sheet::Turn | Sheet::Arrive => (false, false),
+            Sheet::Act(Act::Ponder) => {
+                let dropped = leaving || changing || self.chatting == Chatting::Quiet;
+                (dropped || self.chatting != Chatting::Thinking, dropped)
+            }
             sheet => {
                 // Nobody falls asleep in a hurry, and waking up cannot be taken back
                 let back = match sheet {
                     Sheet::Act(Act::Doze) => true,
-                    Sheet::Act(Act::Wake) => false,
+                    // The cloud of these is there only at the beginning
+                    Sheet::Act(Act::Wake | Act::Found | Act::GiveUp) => false,
                     _ => playing.time < length / 2,
                 };
-                (leaving || changing || self.wanted.is_some(), back)
+                let asked = self.chatting == Chatting::Thinking;
+                let hushed = self.chatting == Chatting::Quiet
+                    && matches!(sheet, Sheet::Act(Act::Talk | Act::TalkPaw));
+                let waiting = self.wanted.is_some() || asked || hushed;
+                (leaving || changing || waiting, back)
             }
         };
         let before = playing.frame();
@@ -819,6 +920,10 @@ impl Pet {
                 self.asleep = true;
                 self.rest();
             }
+            Sheet::Act(Act::Ponder) => self.in_thought = true,
+            Sheet::Act(Act::Talk | Act::TalkPaw) if self.chatting == Chatting::Answered(0) => {
+                self.hush();
+            }
             _ => {}
         }
     }
@@ -868,7 +973,8 @@ impl Pet {
     /// Something moves too fast for the slow pace that is enough for standing still.
     pub fn is_lively(&self) -> bool {
         let turning = self.is_playing(Sheet::Arrive) || self.is_playing(Sheet::Turn);
-        turning || self.wanted.is_some() || self.shown != self.mood || !self.is_out()
+        let hurried = (self.chatting == Chatting::Thinking) != self.in_thought;
+        turning || hurried || self.wanted.is_some() || self.shown != self.mood || !self.is_out()
     }
 
     pub fn is_trigger_shown(&self) -> bool {
@@ -1216,6 +1322,125 @@ mod tests {
         }
     }
 
+    fn has_cloud(sprite: Sprite) -> bool {
+        match sprite.sheet {
+            Sheet::Act(Act::Think) => true,
+            Sheet::Act(Act::Ponder) => sprite.frame >= 4,
+            Sheet::Act(Act::Found) => sprite.frame < 2,
+            Sheet::Act(Act::GiveUp) => sprite.frame < 7,
+            _ => false,
+        }
+    }
+
+    /// The acts it goes through until it stands still, or for the given time.
+    fn acts(pet: &mut Pet, ms: u64) -> Vec<Act> {
+        let mut seen = Vec::new();
+        for _ in 0..ms / 16 {
+            pet.tick(FRAME);
+            if let Sheet::Act(act) = pet.sprite().sheet
+                && seen.last() != Some(&act)
+            {
+                seen.push(act);
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn thinks_until_there_is_an_answer_and_then_says_it() {
+        for mood in [Mood::Calm, Mood::Hot] {
+            let mut pet = out();
+            pet.set_attentive(true);
+            pet.feel(mood, SECOND);
+            run(&mut pet, 3000);
+            pet.set_thinking(true);
+            assert_eq!(acts(&mut pet, 30_000), [Act::Ponder, Act::Think]);
+            // Clicks do not make it forget the question
+            pet.click();
+            run(&mut pet, 500);
+            assert_eq!(pet.sprite().sheet, Sheet::Act(Act::Think));
+            pet.answer(Some(200));
+            let said = [
+                Act::Think,
+                Act::Found,
+                Act::TalkPaw,
+                Act::Talk,
+                Act::TalkPaw,
+            ];
+            assert_eq!(acts(&mut pet, 12_000), said);
+            assert_eq!(pet.sprite().sheet, Sheet::Idle);
+
+            // A short answer is one sentence
+            pet.set_thinking(true);
+            run(&mut pet, 2000);
+            pet.answer(Some(20));
+            assert_eq!(acts(&mut pet, 6000), [Act::Think, Act::Found, Act::TalkPaw]);
+        }
+    }
+
+    #[test]
+    fn gives_up_without_an_answer_even_if_it_had_no_time_to_think() {
+        let mut pet = out();
+        pet.set_attentive(true);
+        pet.set_thinking(true);
+        pet.answer(None);
+        let seen = acts(&mut pet, 6000);
+        assert!(
+            seen.ends_with(&[Act::Ponder, Act::Think, Act::GiveUp])
+                || seen.ends_with(&[Act::Ponder, Act::GiveUp]),
+            "{seen:?}"
+        );
+        assert_eq!(pet.sprite().sheet, Sheet::Idle);
+        // An answer to nothing is none
+        pet.answer(Some(100));
+        assert_eq!(acts(&mut pet, 3000), []);
+    }
+
+    #[test]
+    fn a_thought_or_an_answer_nobody_waits_for_ends_soon() {
+        let thinking = || {
+            let mut pet = out();
+            pet.set_attentive(true);
+            pet.set_thinking(true);
+            run(&mut pet, 2500);
+            pet
+        };
+        let mut pet = thinking();
+        pet.set_thinking(false);
+        soon(&mut pet, Sheet::Idle);
+
+        let mut pet = thinking();
+        pet.answer(Some(200));
+        run(&mut pet, 2500);
+        pet.hush();
+        soon(&mut pet, Sheet::Idle);
+        assert_eq!(acts(&mut pet, 3000), []);
+
+        let mut pet = thinking();
+        pet.close();
+        soon(&mut pet, Sheet::Walk);
+        run(&mut pet, 3000);
+        assert!(!pet.is_visible() && !pet.needs_ticks());
+
+        // The heat comes in between, and then it goes on thinking
+        let mut pet = thinking();
+        pet.feel(Mood::Hot, SECOND);
+        run(&mut pet, 5000);
+        let sprite = pet.sprite();
+        assert_eq!(
+            (sprite.mood, sprite.sheet),
+            (Mood::Hot, Sheet::Act(Act::Think))
+        );
+
+        // A new question cuts the old answer short
+        let mut pet = thinking();
+        pet.answer(Some(200));
+        run(&mut pet, 2500);
+        pet.set_thinking(true);
+        run(&mut pet, 1700);
+        assert_eq!(pet.sprite().sheet, Sheet::Act(Act::Think));
+    }
+
     #[test]
     fn nothing_ever_changes_at_once() {
         for seed in 0..40 {
@@ -1227,7 +1452,10 @@ mod tests {
                 next = next.saturating_sub(FRAME);
                 if next.is_zero() {
                     next = dice.between(FRAME, Duration::from_millis(2500));
-                    match dice.pick(&[0, 1, 2, 3, 4, 5, 6, 7, 8], None).unwrap() {
+                    match dice
+                        .pick(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], None)
+                        .unwrap()
+                    {
                         0 | 1 => pet.click(),
                         2 => pet.close(),
                         3 => pet.feel(Mood::Hot, Duration::from_secs(60)),
@@ -1235,6 +1463,11 @@ mod tests {
                         5 => pet.touch_edge(),
                         6 => pet.set_hovered(true),
                         7 => pet.undisturbed += Duration::from_secs(150),
+                        9 | 10 => pet.set_thinking(pet.is_out()),
+                        11 => pet.set_thinking(false),
+                        12 => pet.answer(Some(200)),
+                        13 => pet.answer(None),
+                        14 => pet.hush(),
                         _ => pet.rouse(),
                     }
                 }
@@ -1244,6 +1477,7 @@ mod tests {
                 let place = format!("seed {seed}: {last:?} -> {now:?}");
                 if (now.mood, now.sheet) != (last.mood, last.sheet) {
                     assert!(is_joint(last) && is_joint(now), "{place}");
+                    assert_eq!(has_cloud(last), has_cloud(now), "{place}");
                 }
                 if now.mood != last.mood {
                     use Sheet::*;

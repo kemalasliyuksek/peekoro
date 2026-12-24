@@ -5,6 +5,7 @@ from pathlib import Path
 from PIL import Image
 import agents
 import blocks
+import chat
 import money
 import weather
 from edge_peek import E, EH, edge
@@ -62,6 +63,11 @@ SCENES = {**agents.ACTS, **money.ACTS}
 def on_the_wide_stage(name, alone=False):
     agents.Scene.alone = alone
     return [on_ground(frame, ground) for frame, ground in SCENES[name](MORPHS[0], KEY, KEY)]
+
+
+def chatting(name, hot=False, alone=False):
+    agents.Scene.alone = alone
+    return [on_ground(frame, ground) for frame, ground in chat.ACTS[name](MORPHS[0], KEY, KEY, hot)]
 
 
 def walking(f, hot=False):
@@ -248,6 +254,7 @@ MOODS = {
         "wake": [standing(28, f) for f in range(28)],
         **{name: about_the_weather(name) for name in weather.ACTS},
         **{name: on_the_wide_stage(name) for name in SCENES},
+        **{name: chatting(name) for name in chat.ACTS},
         **{f"peek_{kind}": weather.clouded(looking(), kind) for kind in ("rain", "snow")},
         **{f"peek_{kind}": agents.heralded(looking(agents.HERALDS[kind], True), kind) for kind in agents.HERALDS},
         **{f"peek_{kind}": money.heralded(looking(money.HERALDS[kind], True), kind) for kind in money.HERALDS},
@@ -266,6 +273,7 @@ MOODS = {
         "hint_enter": [paws_changing(f, 14, True) for f in range(14)],
         "hint_leave": [paws_changing(f, 14, False) for f in range(14)],
         "puff": [standing(24, f) for f in range(12)],
+        **{name: chatting(name, hot=True) for name in chat.ACTS},
     },
 }
 
@@ -274,6 +282,7 @@ MOODS = {
 SHAPES = {
     **{("calm", name): about_the_weather(name, air=False) for name in weather.ACTS},
     **{("calm", name): on_the_wide_stage(name, alone=True) for name in SCENES},
+    **{(mood, name): chatting(name, mood == "hot", alone=True) for mood in MOODS for name in chat.ACTS},
     **{("calm", f"peek_{kind}"): looking() for kind in ("rain", "snow", *agents.HERALDS, *money.HERALDS)},
 }
 

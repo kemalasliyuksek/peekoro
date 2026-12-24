@@ -9,6 +9,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `weather.py`: umbrella, snow, scarf and sunglasses, and the cloud at the edge
 - `agents.py`: the robot fish that stands for AI agents, and the bowl that stands for their limits
 - `money.py`: the coin that stands for exchange rates, tossed, on a wave or sinking
+- `chat.py`: thinking about a question, having an answer or none, and talking
 - `export_sprites.py`: writes the images and click shapes the app uses
 - `render.sh`: renders everything into `gifs/`
 
@@ -74,6 +75,12 @@ Each kind of agent gets its own robot sea animal. The mascots of other companies
 A coin stands for the exchange rates the user has chosen. On a calm day Peeko tosses it (`toss`). When one of them moved at least 2% since the day before, a wave from the edge carries the coin up (`rise`) or the coin sinks through the water (`sink`). Peeko watches both with the same curiosity: a rise is good news for one user and bad news for another. The coin has no currency sign, and it and the water take no clicks.
 
 After such a change Peeko also comes out, once for the rates of one day, with the coin on a little wave above it (`peek_rise`, `peek_sink`), and then says what changed. It only says what happened, never what to do about it. Rates come last: trouble with the computer, agents and the weather speak first.
+
+## Chat
+
+While a question from the chat is open, Peeko thinks: a cloud grows (`ponder`) and stays with three hopping dots (`think`, loops). With an answer the cloud bursts (`found`) and Peeko talks, one sentence for every 80 characters and three at most, by turns with a paw (`talk_paw`) and without (`talk`). Without an answer the cloud turns grey and shrinks (`give_up`). Every mood has all of them.
+
+The cloud never comes or goes at once. When nobody waits for the thought any more, or something else is more urgent, it shrinks the way it grew. A click does not disturb the thinking, but it cuts the talking short. The cloud takes no clicks.
 
 ## Acts
 

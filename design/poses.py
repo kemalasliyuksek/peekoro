@@ -127,7 +127,7 @@ def walk(q,f,bg,gr,typ=False,hot=False):
         limb(bx+6,by+2,29,GY-9+ta,q["c"],q["l"],q["d"])
     return im
 def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
-    # sit: how it sits (pose 31), a dict: down, dx, hb, jump, look, mouth, perk, lean, eyes, left, right (paws), feet   # turn: how far the face looks to the right, 0 to 2; tail: its length
+    # sit: how it sits (pose 31), a dict: down, dx, hb, jump, look, mouth, perk, lean, eyes, left, right (paws), feet, heat, soft (gills sink instead of flipping down)   # turn: how far the face looks to the right, 0 to 2; tail: its length
     if st==15: return walk(q,f,bg,gr)
     if st==16: return walk(q,f,bg,gr,True)   # desk typing, kept for later
     puff=st==24; im=Image.new("RGB",(W,H),bg); clip=[W]
@@ -185,7 +185,7 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
     if st==30: hb=1; perk=.12+.1*f   # the arms start to lift
     down=0; eyes="open"
     if st==31:
-        g=dict(down=3,dx=0,hb=0,jump=0,look=(0,0),mouth="smile",perk=0,lean=0,eyes="open",left=None,right=None,feet=(0,0)); g.update(sit)
+        g=dict(down=3,dx=0,hb=0,jump=0,look=(0,0),mouth="smile",perk=0,lean=0,eyes="open",left=None,right=None,feet=(0,0),heat=0,soft=False); g.update(sit)
         down,hb,jump,look,mouth,perk,lean,eyes=(g[k] for k in("down","hb","jump","look","mouth","perk","lean","eyes")); x0+=g["dx"]; blink=eyes=="shut"; half=eyes=="half"
     if st>18: ph=0 if st not in(21,25,29) else ph if st==21 else f/BREATH*2*math.pi
     top=GY-21-jump+down; hy=top+hb+sink; by=top+12; hx=x0-lean; cx=hx+11; bx=x0
@@ -206,9 +206,10 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
             a+=((.55,.2,-.05)[j]+.05*math.sin(ph)-a)*lie; oy+=((1,4,7)[j]-oy)*lie; ln-=lie>.6 and j==2
             sx=hx+(1 if sd<0 else 20); sy=hy+oy
             if st==2 and THINK=='none': perk=perk_
-            nx,ny=sd*math.sin(a),math.cos(a); pts=[]
+            nx,ny=sd*math.sin(a),math.cos(a); pts=[]; curl=1.5 if perk>-.5 else -2.5
+            if st==31 and g["soft"]: curl=1.5-4*max(0,min(1,(-.3-perk)/.4))
             for i in range(ln):
-                pts.append((sx+sd*i*math.cos(a),sy-i*math.sin(a)-(i/ln)**2*((1.5 if perk>-.5 else -2.5)*(1-lie)-2*lie)))
+                pts.append((sx+sd*i*math.cos(a),sy-i*math.sin(a)-(i/ln)**2*(curl*(1-lie)-2*lie)))
             for i in (3,5,7):
                 if i<ln:
                     gx,gy=pts[i]
@@ -253,6 +254,7 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
                 if k=="c" and x>=19: c=tuple((a+b)//2 for a,b in zip(q["c"],q["d"]))
                 if k=="c" and q["spot"] and any(0<=x-a<2 and 0<=y-b<1+(a%2) for a,b in sp): c=q["spot"]
                 if st in(9,17,18) and m is HEAD and y<6: t=(.8-.13*y)*(.85+.15*math.sin(ph*2) if st==9 else .85*(1 if puff else (HEAT if st==17 else WARM)[f])); c=tuple(int(a*(1-t)+b*t) for a,b in zip(c,(232,70,66)))
+                if st==31 and g["heat"] and m is HEAD and y<6: c=flush(c,(.8-.13*y)*g["heat"])
                 p(X+x,Y+y,c)
     blit(BODY,bx,by,SPB); blit(HEAD,hx,hy,SPH)
     flop=sink>2   # lies on its belly, paws tucked under the chin
