@@ -114,6 +114,7 @@ fn read(
             name,
             also,
             kinds,
+            icon: get("Icon").unwrap_or_default().to_owned(),
         },
         path,
     })
@@ -158,7 +159,7 @@ mod tests {
 
     const FILES: &str = "[Desktop Entry]\nType=Application\nName=Files\nName[tr]=Dosyalar\n\
         Name[de]=Dateien\nGenericName=File Manager\nKeywords=folder;disk;\nKeywords[tr]=klasör;\n\
-        Exec=files %U\nStartupWMClass=Org.Files\n\n[Desktop Action new]\nName=New Window\n\
+        Exec=files %U\nIcon=folder\nStartupWMClass=Org.Files\n\n[Desktop Action new]\nName=New Window\n\
         NoDisplay=true\n";
 
     fn entry(text: &str) -> Option<Entry> {
@@ -175,6 +176,7 @@ mod tests {
     fn reads_what_the_menu_shows() {
         let files = entry(FILES).unwrap();
         assert_eq!(files.app.name, "Dosyalar");
+        assert_eq!(files.app.icon, "folder");
         assert_eq!(files.app.also, ["Files", "Files"]);
         assert_eq!(
             files.app.kinds,

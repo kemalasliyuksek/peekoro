@@ -13,9 +13,10 @@ QtObject {
     readonly property int above: 100
     /// The longest line in a chat.
     readonly property int widest: 190
-    /// The room for cards below the panel, or in two columns to the left of it.
-    readonly property int hanging: 4 * 29
-    readonly property int across: 113 + 2 * 90 + 4
+    /// The room for four timers and a long list of apps below the panel, or in three columns to the
+    /// left of it.
+    readonly property int hanging: 4 * 29 + 77
+    readonly property int across: 113 + 3 * 90 + 4
     // Peeko's place on the edge. Follows the setting once nobody presses its arrows any more:
     // they move along, away from under the pointer.
     property real anchor: 0
@@ -235,13 +236,14 @@ QtObject {
             board: Qt.rect(panel.x, panel.y, panel.width, panel.height)
             floor: stage.height
             open: panel.opacity === 1 && root.pet.talking
+            chatting: asking.shown
             opacity: panel.opacity
             visible: opacity > 0
         }
 
         EdgeTimes {
             pet: root.pet
-            all: cards.all
+            all: cards.timers
             width: parent.width
             y: stage.petTop + (root.pet.ground + 11) * root.pet.pixel
             onPlaceChanged: root.pet.tagPlace = place
@@ -318,6 +320,11 @@ QtObject {
             target: root.pet
             property: "cards"
             value: cards.place
+        }
+        Binding {
+            target: root.pet
+            property: "appPlace"
+            value: cards.appPlace
         }
         Binding {
             target: root.pet

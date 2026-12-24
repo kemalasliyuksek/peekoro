@@ -5,14 +5,12 @@ use crate::words::{Text, Words};
 
 /// At once. More would hardly be what somebody means.
 const MOST: usize = 3;
-/// Names of open apps in the bubble.
-const LISTED: usize = 8;
-/// Names to choose from, if several fit.
+/// Rows of a card.
+const LISTED: usize = 6;
+/// Names in the bubble, if several fit and there is no card for them.
 const OFFERED: usize = 4;
 /// Characters of a name that the user has made up.
 const LONGEST_NAME: usize = 18;
-/// Where an answer leaves room for the open apps.
-const ROOM: &str = "{apps}";
 
 /// An app from the menu of the desktop.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -25,14 +23,67 @@ pub struct App {
     pub also: Vec<String>,
     /// What it is, such as "Web Browser", and what else the menu finds it by.
     pub kinds: Vec<String>,
+    /// A name in the icon theme or a path.
+    pub icon: String,
+}
+
+/// An app with a window.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Open {
+    pub name: String,
+    pub icon: String,
+    /// What the desktop calls its window, if it lets us bring that to the front.
+    pub window: Option<String>,
 }
 
 /// What is on this computer, looked up only when an answer needs it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Desk {
     pub installed: Vec<App>,
-    /// Names of apps with a window. Nothing if the desktop does not tell.
-    pub open: Option<Vec<String>>,
+    /// Nothing if the desktop does not tell.
+    pub open: Option<Vec<Open>>,
+}
+
+/// Hangs below the panel for as long as the answer is there. Only for the user, never for an AI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Card {
+    /// Whether one of them is to be chosen, instead of all being open.
+    pub asks: bool,
+    pub rows: Vec<Row>,
+    /// How many did not fit.
+    pub more: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub name: String,
+    pub icon: String,
+    pub press: Press,
+}
+
+/// What a click on a row does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Press {
+    Open(App),
+    Raise(String),
+    Nothing,
+}
+
+impl Card {
+    fn new(asks: bool, mut rows: Vec<Row>) -> Self {
+        let more = rows.len().saturating_sub(LISTED);
+        rows.truncate(LISTED);
+        Self { asks, rows, more }
+    }
+}
+
+/// What comes of an errand.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Plan {
+    pub open: Vec<App>,
+    /// What the user reads. Names from this computer may be in it.
+    pub said: String,
+    pub card: Option<Card>,
 }
 
 /// What an AI has asked for, before anything of it was looked at.
@@ -49,62 +100,94 @@ impl Errand {
         self.open.is_empty() && !self.list
     }
 
-    /// The apps to open, and the answer with the names filled in. It is only for the user: the names
-    /// must not get into the next question. Whatever goes wrong is said in our own words.
-    pub fn plan(
-        &self,
-        answer: &str,
-        desk: &Desk,
-        words: &Words,
-    ) -> Result<(Vec<App>, String), Text> {
+    /// Whatever goes wrong is said in our own words.
+    pub fn plan(&self, answer: &str, desk: &Desk, words: &Words) -> Result<Plan, Text> {
         if self.open.len() > MOST {
             return Err(Text::new("say-app-too_many").number("n", MOST));
         }
         let mut apps: Vec<App> = Vec::new();
+        let mut choice = None;
         for name in &self.open {
-            let app = desk.find(name, words)?;
-            if !apps.contains(app) {
-                apps.push(app.clone());
+            let found = desk.find(name)?;
+            if let [app] = found[..] {
+                if !apps.contains(app) {
+                    apps.push(app.clone());
+                }
+            } else if choice.is_some() || self.list {
+                // There is only one card
+                return Err(several(&found, words));
+            } else {
+                choice = Some(found);
             }
         }
-        let mut said = answer.to_owned();
+        if let Some(found) = choice {
+            let rows = found.into_iter().map(|app| Row {
+                name: app.name.clone(),
+                icon: app.icon.clone(),
+                press: Press::Open(app.clone()),
+            });
+            return Ok(Plan {
+                open: apps,
+                said: words.say(&Text::new("say-app-which")),
+                card: Some(Card::new(true, rows.collect())),
+            });
+        }
         // It may have been found by something else than the name that the answer has
         let told = |app: &App| {
             let answer = format!(" {} ", plain(answer));
             let mut names = app.also.iter().chain([&app.name]).map(|name| plain(name));
             names.any(|name| !name.is_empty() && answer.contains(&format!(" {name}")))
         };
+        let mut said = answer.to_owned();
         if !apps.iter().all(told) {
             let names: Vec<_> = apps.iter().map(|app| app.name.as_str()).collect();
-            said = words.say(&Text::new("say-app-opening").name("names", names.join(", ")));
-            if self.list {
-                said = format!("{said} {ROOM}");
-            }
+            said = words.say(&opening(&names.join(", ")));
         }
+        let mut card = None;
         if self.list {
             let open = desk.open.as_ref().ok_or(Text::new("say-app-unseen"))?;
             if open.is_empty() {
-                return Ok((apps, words.say(&Text::new("say-app-none_open"))));
-            }
-            let mut names = open[..open.len().min(LISTED)].join(", ");
-            if open.len() > LISTED {
-                let more = Text::new("say-app-more").number("n", open.len() - LISTED);
-                names = format!("{names} {}", words.say(&more));
-            }
-            said = if said.contains(ROOM) {
-                said.replace(ROOM, &names)
+                said = words.say(&Text::new("say-app-none_open"));
             } else {
-                words.say(&Text::new("say-app-running").name("names", names))
-            };
+                let rows = open.iter().map(|open| Row {
+                    name: open.name.clone(),
+                    icon: open.icon.clone(),
+                    press: open.window.clone().map_or(Press::Nothing, Press::Raise),
+                });
+                card = Some(Card::new(false, rows.collect()));
+            }
         }
-        Ok((apps, said))
+        Ok(Plan {
+            open: apps,
+            said,
+            card,
+        })
     }
 }
 
+/// Says that an app is about to open.
+pub fn opening(names: &str) -> Text {
+    Text::new("say-app-opening").name("names", names)
+}
+
+fn several(found: &[&App], words: &Words) -> Text {
+    let names: Vec<_> = found.iter().map(|app| app.name.as_str()).collect();
+    let left = names.len().saturating_sub(OFFERED);
+    let mut names = names[..names.len() - left].join(", ");
+    if left > 0 {
+        names = format!("{names} {}", words.say(&more(left)));
+    }
+    Text::new("say-app-several").name("names", names)
+}
+
+pub fn more(left: usize) -> Text {
+    Text::new("say-app-more").number("n", left)
+}
+
 impl Desk {
-    /// The one app that is meant. The best kind of match counts: "code" is Code and not a tool that
+    /// The app that is meant, or several that fit equally well. The best kind of match counts: "code" is Code and not a tool that
     /// has the word in its description.
-    fn find(&self, wanted: &str, words: &Words) -> Result<&App, Text> {
+    fn find(&self, wanted: &str) -> Result<Vec<&App>, Text> {
         let name = plain(wanted);
         let parts: Vec<_> = name.split(' ').filter(|part| !part.is_empty()).collect();
         let short: String = wanted.trim().chars().take(LONGEST_NAME).collect();
@@ -138,21 +221,7 @@ impl Desk {
             }
             (!found.is_empty()).then_some(found)
         });
-        match found.as_deref() {
-            None => Err(nothing()),
-            Some([app]) => Ok(app),
-            Some(several) => {
-                let mut names: Vec<_> = several.iter().map(|app| app.name.as_str()).collect();
-                let left = names.len().saturating_sub(OFFERED);
-                names.truncate(OFFERED);
-                let mut names = names.join(", ");
-                if left > 0 {
-                    let more = Text::new("say-app-more").number("n", left);
-                    names = format!("{names} {}", words.say(&more));
-                }
-                Err(Text::new("say-app-several").name("names", names))
-            }
-        }
+        found.ok_or_else(nothing)
     }
 }
 
@@ -196,6 +265,15 @@ mod tests {
             name: name.into(),
             also: all(also),
             kinds: all(kinds),
+            icon: String::new(),
+        }
+    }
+
+    fn open(name: &str, window: Option<&str>) -> Open {
+        Open {
+            name: name.into(),
+            icon: String::new(),
+            window: window.map(Into::into),
         }
     }
 
@@ -211,14 +289,17 @@ mod tests {
                 app("Steam", &[], &[]),
                 app("Steam", &["steam-runtime"], &[]),
             ],
-            open: Some(vec!["Firefox".into(), "Konsole".into()]),
+            open: Some(vec![open("Firefox", Some("{1}")), open("Konsole", None)]),
         }
     }
 
     fn found(wanted: &str) -> Result<String, String> {
         let words = Words::new(Language::English);
         let desk = desk();
-        let found = desk.find(wanted, &words).map(|app| app.name.clone());
+        let found = desk.find(wanted).map(|found| {
+            let names: Vec<_> = found.iter().map(|app| app.name.as_str()).collect();
+            names.join(", ")
+        });
         found.map_err(|text| words.say(&text))
     }
 
@@ -245,8 +326,8 @@ mod tests {
 
     #[test]
     fn asks_instead_of_guessing() {
-        let both = Err("Which one? Firefox, Google Chrome".to_owned());
-        assert_eq!(found("web browser"), both);
+        let both = "Firefox, Google Chrome";
+        assert_eq!(found("web browser").as_deref(), Ok(both));
         assert_eq!(
             found("Photoshop"),
             Err("I can't find Photoshop here.".into())
@@ -257,20 +338,26 @@ mod tests {
         }
     }
 
-    fn plan(open: &[&str], list: bool, answer: &str, desk: &Desk) -> Result<String, String> {
+    fn planned(open: &[&str], list: bool, answer: &str, desk: &Desk) -> Result<Plan, String> {
         let words = Words::new(Language::English);
         let open = open.iter().map(|name| name.to_string()).collect();
         let done = Errand { open, list }.plan(answer, desk, &words);
-        done.map(|(apps, said)| {
-            let names: Vec<_> = apps.into_iter().map(|app| app.name).collect();
-            format!("{names:?} {said}")
-        })
-        .map_err(|text| words.say(&text))
+        done.map_err(|text| words.say(&text))
+    }
+
+    fn names(card: &Card) -> Vec<&str> {
+        card.rows.iter().map(|row| row.name.as_str()).collect()
     }
 
     #[test]
     fn says_what_it_really_opens() {
-        let plan = |open: &[&str], answer: &str| plan(open, false, answer, &desk());
+        let plan = |open: &[&str], answer: &str| {
+            planned(open, false, answer, &desk()).map(|plan| {
+                assert_eq!(plan.card, None);
+                let names: Vec<_> = plan.open.into_iter().map(|app| app.name).collect();
+                format!("{names:?} {}", plan.said)
+            })
+        };
         let one = plan(&["firefox"], "Firefox'u açıyorum.");
         assert_eq!(one.as_deref(), Ok("[\"Firefox\"] Firefox'u açıyorum."));
         let kind = plan(&["terminal"], "Uçbirimi açıyorum.");
@@ -283,29 +370,48 @@ mod tests {
     }
 
     #[test]
-    fn fills_in_what_is_open() {
+    fn lets_the_user_choose_on_the_card() {
+        let plan = planned(&["steam", "web browser"], false, "Tamam.", &desk()).unwrap();
+        assert_eq!(plan.open.len(), 1, "what is clear is opened");
+        assert_eq!(plan.said, "More than one fits. Which one?");
+        let card = plan.card.unwrap();
+        assert!(card.asks);
+        assert_eq!(names(&card), ["Firefox", "Google Chrome"]);
+        let Press::Open(app) = &card.rows[1].press else {
+            panic!("{card:?}");
+        };
+        assert_eq!(app.name, "Google Chrome");
+
+        // One card cannot ask two things
+        let which = Err("Which one? Firefox, Google Chrome".to_owned());
+        let wanted = ["web browser", "web browser"];
+        assert_eq!(planned(&wanted, false, "Tamam.", &desk()), which);
+        assert_eq!(planned(&wanted[..1], true, "Tamam.", &desk()), which);
+    }
+
+    #[test]
+    fn lists_what_is_open_on_the_card() {
         let mut desk = desk();
-        let list = |answer: &str, desk: &Desk| plan(&[], true, answer, desk);
-        let filled = list("Şu an {apps} açık.", &desk);
-        assert_eq!(
-            filled.as_deref(),
-            Ok("[] Şu an Firefox, Konsole açık."),
-            "in the room for it"
-        );
-        let forgotten = list("Bir sürü şey açık.", &desk);
-        assert_eq!(
-            forgotten.as_deref(),
-            Ok("[] Open right now: Firefox, Konsole")
-        );
-        desk.open = Some((1..=11).map(|n| format!("App {n}")).collect());
-        let many = list("{apps}", &desk).unwrap();
-        assert!(many.ends_with("App 7, App 8 and 3 more"), "{many}");
+        let list = |desk: &Desk| planned(&[], true, "Aşağıda.", desk);
+        let plan = list(&desk).unwrap();
+        assert_eq!(plan.said, "Aşağıda.");
+        let card = plan.card.unwrap();
+        assert!(!card.asks);
+        assert_eq!((names(&card), card.more), (vec!["Firefox", "Konsole"], 0));
+        assert_eq!(card.rows[0].press, Press::Raise("{1}".into()));
+        assert_eq!(card.rows[1].press, Press::Nothing);
+
+        let many = (1..=9).map(|n| open(&format!("App {n}"), None));
+        desk.open = Some(many.collect());
+        let card = list(&desk).unwrap().card.unwrap();
+        assert_eq!((card.rows.len(), card.more), (6, 3));
         desk.open = Some(Vec::new());
+        let none = list(&desk).unwrap();
         assert_eq!(
-            list("{apps}", &desk).as_deref(),
-            Ok("[] I see no open windows.")
+            (none.said.as_str(), none.card),
+            ("I see no open windows.", None)
         );
         desk.open = None;
-        assert!(list("{apps}", &desk).is_err());
+        assert!(list(&desk).is_err());
     }
 }

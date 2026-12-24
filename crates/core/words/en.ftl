@@ -214,7 +214,7 @@ say-chat-spent = That was this month's budget. Raise it?
 
 # Apps that the user asks for in a chat
 say-app-opening = Opening { $names }.
-say-app-running = Open right now: { $names }
+say-app-which = More than one fits. Which one?
 say-app-several = Which one? { $names }
 say-app-more = and { $n } more
 say-app-unknown = I can't find { $name } here.
@@ -223,6 +223,7 @@ say-app-none_open = I see no open windows.
 say-app-unseen = I can't see here what is open.
 say-app-off = Apps are switched off in my settings.
 say-app-failed = { $name } did not open.
+say-app-gone = { $name } is closed by now.
 
 say-chat-hello = I'm here. What's up?
 say-chat-thinking = Let me think...
@@ -414,6 +415,8 @@ page-forgotten = forgotten
 
 # On the cards of countdowns, alarms and stopwatches. The first four are buttons with little room.
 page-add_minute = +1 min
+page-apps_open = Open apps
+page-apps_which = Which one?
 page-snooze = +5 min
 page-done = OK
 page-lap = Lap

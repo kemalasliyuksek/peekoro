@@ -6,6 +6,7 @@
 #   press:<code> (15 Tab, 57 Space, 1 Escape, 108 Down, 28 Enter)  shot:<name>
 # The screen has 1280x800 pixels. Screenshots end up in <out dir> as <name>-<shot>.png, what the
 # app and KWin print as <name>.log.
+# Leave at least 700 ms between two of them.
 #
 # SETTINGS  lines for settings.toml, such as $'rates_in = "TRY"\nenergy = "calm"'
 # SETUP     a script to source before the app starts, for fake programs or files in $HOME
@@ -31,7 +32,9 @@ S
 chmod +x "$start"
 steps=$(sed -E "s#shot:([^ ]+)#shot:$out/$name-\1.png#g" <<< "$steps")
 rm -f "$out/$name"-*.png "$out/$name.log"
+# Screenshots that overlap have made Spectacle fill 25 GB, and the kernel then ended other programs
 APP=$start STEPS=$steps RAW=1 LIMIT=${LIMIT:-85} QT_FORCE_STDERR_LOGGING=1 \
+  systemd-run --user --scope --quiet --collect -p MemoryMax=4G -p MemorySwapMax=0 \
   "$root/spikes/edge-box/run.sh" "$probe" app "${SCALE:-1}" > "$out/$name.log" 2>&1 || true
 grep -aE '\.qml|panicked|peekoro:' "$out/$name.log" || true
 ls "$out/$name"-*.png

@@ -1,4 +1,5 @@
 #pragma once
+#include <QtCore/QBuffer>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QLocale>
@@ -59,6 +60,21 @@ inline void setIcon()
     for (const int size : {16, 22, 32, 44, 48, 64, 128, 256})
         icon.addFile(QStringLiteral(":/qt/qml/dev/peekoro/app/assets/icon-%1.png").arg(size));
     QGuiApplication::setWindowIcon(icon);
+}
+
+inline QString iconOf(const QString &name, int size)
+{
+    QIcon icon = QDir::isAbsolutePath(name) ? QIcon(name) : QIcon::fromTheme(name);
+    if (icon.isNull())
+        icon = QIcon::fromTheme(QStringLiteral("application-x-executable"));
+    const QPixmap picture = icon.pixmap(QSize(size, size), qApp->devicePixelRatio());
+    if (picture.isNull())
+        return {};
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    picture.save(&buffer, "PNG");
+    return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(bytes.toBase64());
 }
 
 // Where the running copy listens. Only the user's own programs get there.

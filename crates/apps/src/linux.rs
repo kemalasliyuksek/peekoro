@@ -7,9 +7,9 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs, io, thread};
 
-use peekoro_core::apps::App;
+use peekoro_core::apps::{App, Open};
 use peekoro_core::words::Language;
-use zbus::blocking::connection::Builder;
+use zbus::blocking::{Connection, connection::Builder};
 use zbus::zvariant::OwnedValue;
 
 use crate::entries::{Entry, belongs, read_all};
@@ -24,8 +24,8 @@ pub fn installed(language: Language) -> Vec<App> {
     entries.map(|entry| entry.app).collect()
 }
 
-/// Names of the apps that have a window. Nothing if nobody can tell.
-pub fn open(installed: &[App]) -> Option<Vec<String>> {
+/// The apps that have a window. Nothing if nobody can tell.
+pub fn open(installed: &[App]) -> Option<Vec<Open>> {
     let entries = entries("");
     let running = windows().or_else(services)?;
     Some(names(&running, &entries, installed))
@@ -35,31 +35,61 @@ fn entries(language: &str) -> Vec<Entry> {
     read_all(&folders(), language, &desktops())
 }
 
-fn names(running: &[Running], entries: &[Entry], installed: &[App]) -> Vec<String> {
-    let mut names = Vec::new();
+fn names(running: &[Running], entries: &[Entry], installed: &[App]) -> Vec<Open> {
+    let mut open: Vec<Open> = Vec::new();
     for running in running {
         let entry = running.names.iter().find_map(|name| belongs(entries, name));
         let app = entry.and_then(|entry| installed.iter().find(|app| app.id == entry.app.id));
         // A window without an entry in the menu is still a window
-        let name = match app {
+        let (name, icon) = match app {
             Some(app) if app.id == PEEKORO => continue,
-            Some(app) => app.name.clone(),
-            None if running.is_window => running.names[0].clone(),
+            Some(app) => (app.name.clone(), app.icon.clone()),
+            None if running.window.is_some() => (running.names[0].clone(), String::new()),
             None => continue,
         };
-        if !names.contains(&name) {
-            names.push(name);
+        if !open.iter().any(|other| other.name == name) {
+            open.push(Open {
+                name,
+                icon,
+                window: running.window.clone(),
+            });
         }
     }
-    names.sort_by_key(|name| name.to_lowercase());
-    names
+    open.sort_by_key(|open| open.name.to_lowercase());
+    open
 }
 
 /// Something that runs, with what it may be called in the menu.
 #[derive(Debug, PartialEq, Eq)]
 struct Running {
     names: Vec<String>,
-    is_window: bool,
+    window: Option<String>,
+}
+
+const KWIN: Option<&str> = Some("org.kde.KWin");
+const SEARCH: Option<&str> = Some("org.kde.krunner1");
+
+fn bus() -> Option<Connection> {
+    let bus = Builder::session().ok()?.method_timeout(PATIENCE);
+    bus.build().ok()
+}
+
+/// What KWin knows about a window. Empty if that is closed.
+fn facts(bus: &Connection, window: &str) -> Option<HashMap<String, OwnedValue>> {
+    let answer = bus.call_method(KWIN, "/KWin", KWIN, "getWindowInfo", &(window,));
+    answer.ok()?.body().deserialize().ok()
+}
+
+/// Brings a window to the front that `open` has found. False if it is not there any more.
+pub fn raise(window: &str) -> bool {
+    let Some(bus) = bus() else { return false };
+    if facts(&bus, window).is_none_or(|facts| facts.is_empty()) {
+        return false;
+    }
+    // 0 is what KWin's search calls activating it
+    let wanted = (format!("0_{window}"), "");
+    let answer = bus.call_method(KWIN, "/WindowsRunner", SEARCH, "Run", &wanted);
+    answer.is_ok()
 }
 
 /// A window as KWin's search describes it: number, title, icon, kind, how well it fits, and more.
@@ -74,12 +104,9 @@ type Match<Kind> = (
 
 /// Only what a window belongs to is kept. Its title may be private.
 fn windows() -> Option<Vec<Running>> {
-    let bus = Builder::session().ok()?.method_timeout(PATIENCE);
-    let bus = bus.build().ok()?;
-    let kwin = Some("org.kde.KWin");
-    let search = Some("org.kde.krunner1");
+    let bus = bus()?;
     // Everything fits an empty search
-    let answer = bus.call_method(kwin, "/WindowsRunner", search, "Match", &("",));
+    let answer = bus.call_method(KWIN, "/WindowsRunner", SEARCH, "Match", &("",));
     let answer = answer.ok()?.body();
     // It announces the kind as unsigned and sends it signed
     let signed = answer.deserialize::<Vec<Match<i32>>>();
@@ -97,9 +124,7 @@ fn windows() -> Option<Vec<Running>> {
     ids.sort_unstable();
     ids.dedup();
     let windows = ids.into_iter().filter_map(|id| {
-        let answer = bus.call_method(kwin, "/KWin", kwin, "getWindowInfo", &(id,));
-        let body = answer.ok()?;
-        let facts: HashMap<String, OwnedValue> = body.body().deserialize().ok()?;
+        let facts = facts(&bus, id)?;
         let text = |key: &str| String::try_from(facts.get(key)?.try_clone().ok()?).ok();
         let skipped = facts
             .get("skipTaskbar")
@@ -112,7 +137,7 @@ fn windows() -> Option<Vec<Running>> {
         names.dedup();
         (skipped != Some(true) && !names.is_empty()).then_some(Running {
             names,
-            is_window: true,
+            window: Some(id.to_owned()),
         })
     });
     Some(windows.collect())
@@ -149,7 +174,7 @@ fn service(unit: &str) -> Option<Running> {
     names.extend(name.split_once('-').map(|(_, app)| unescape(app)));
     Some(Running {
         names,
-        is_window: false,
+        window: None,
     })
 }
 
@@ -266,6 +291,7 @@ mod tests {
                 name: name.into(),
                 also: vec![id.rsplit('.').next().unwrap().into()],
                 kinds: Vec::new(),
+                icon: String::new(),
             },
             path: "/menu/x.desktop".into(),
             class: None,
@@ -299,18 +325,24 @@ mod tests {
             entry(PEEKORO, "Peekoro"),
         ];
         let installed: Vec<_> = entries.iter().map(|entry| entry.app.clone()).collect();
-        let running = |name: &str, is_window| Running {
+        let running = |name: &str, window: &str| Running {
             names: vec![name.into()],
-            is_window,
+            window: Some(window.to_owned()).filter(|window| !window.is_empty()),
         };
         let all = [
-            running("own-tool", true),
-            running("org.mozilla.firefox", true),
-            running("firefox", true),
-            running(PEEKORO, true),
-            running("some-daemon", false),
+            running("own-tool", "{own-tool}"),
+            running("org.mozilla.firefox", "{org.mozilla.firefox}"),
+            running("firefox", "{firefox}"),
+            running(PEEKORO, "{0}"),
+            running("some-daemon", ""),
         ];
-        assert_eq!(names(&all, &entries, &installed), ["Firefox", "own-tool"]);
+        let open = names(&all, &entries, &installed);
+        let open: Vec<_> = open
+            .iter()
+            .map(|o| (&*o.name, o.window.as_deref()))
+            .collect();
+        let firefox = ("Firefox", Some("{org.mozilla.firefox}"));
+        assert_eq!(open, [firefox, ("own-tool", Some("{own-tool}"))]);
     }
 
     #[test]
@@ -332,6 +364,7 @@ mod tests {
         assert!(open(&installed).is_some());
         if desktops().iter().any(|desktop| desktop == "KDE") {
             let windows = windows().expect("KWin tells its windows");
+            assert!(!raise("{00000000-0000-0000-0000-000000000000}"));
             println!("{} apps, {} windows", installed.len(), windows.len());
         }
     }

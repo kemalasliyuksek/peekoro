@@ -198,7 +198,7 @@ say-chat-spent = Bu ayın bütçesi bitti. Artıralım mı?
 
 # Kullanıcının sohbette istediği uygulamalar
 say-app-opening = Açıyorum: { $names }
-say-app-running = Şu an açık: { $names }
+say-app-which = Birden fazla var. Hangisi olsun?
 say-app-several = Hangisi? { $names }
 say-app-more = ve { $n } tane daha
 say-app-unknown = { $name } diye bir şey bulamadım.
@@ -207,6 +207,7 @@ say-app-none_open = Açık bir pencere görmüyorum.
 say-app-unseen = Burada açık olanları göremiyorum.
 say-app-off = Uygulamalar ayarlarımda kapalı.
 say-app-failed = { $name } açılmadı.
+say-app-gone = { $name } artık açık değil.
 
 say-chat-hello = Buradayım. Ne var ne yok?
 say-chat-thinking = Düşünüyorum...
@@ -376,6 +377,8 @@ page-forgotten = unuttum
 
 # Geri sayım, alarm ve kronometre kartlarında. İlk dördü az yeri olan düğmeler.
 page-add_minute = +1 dk
+page-apps_open = Açık uygulamalar
+page-apps_which = Hangisi açılsın?
 page-snooze = +5 dk
 page-done = Tamam
 page-lap = Tur

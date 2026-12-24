@@ -3,6 +3,7 @@
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -11,6 +12,7 @@ use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QRectF, QString, QStringList, 
 use peekoro_chat::Key;
 use peekoro_core::acts::Act;
 use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
+use peekoro_core::apps::{Card, Plan, Press, more, opening};
 use peekoro_core::budget::Purse;
 use peekoro_core::chat::{Access, Chat, Offer, Sight, Trouble};
 use peekoro_core::memory::{Change, Notes};
@@ -39,6 +41,12 @@ const SPRITE_SCALE: f64 = 3.0;
 static ASKING: Text = Text::new("say-asking");
 /// What Claude reads instead of an answer that nothing came of. The user was told in our own words.
 const NOT_DONE: &str = "(It was not done, and I told the user why.)";
+/// The same when the user has to choose, and once that was done.
+const ASKED: &str = "(Several apps fit, so I asked the user which one. The rest is done.)";
+const CHOSEN: &str = "(The user chose one of the apps, and I opened it.)";
+const OUTDATED: &str = "(I showed the user the open apps. One of them is closed by now.)";
+/// Of an app on a card.
+const ICON: i32 = 18;
 static NOT_SAVED: Text = Text::new("say-not_saved");
 /// After a stall, continue from where it was instead of leaping ahead.
 const LONGEST_TICK: Duration = Duration::from_millis(100);
@@ -97,6 +105,11 @@ pub mod ffi {
         #[namespace = "peekoro"]
         #[cxx_name = "hasTray"]
         fn has_tray() -> bool;
+
+        /// The icon of an app as an address with the whole picture in it.
+        #[namespace = "peekoro"]
+        #[cxx_name = "iconOf"]
+        fn icon_of(name: &QString, size: i32) -> QString;
 
         #[namespace = "peekoro"]
         #[cxx_name = "hourNow"]
@@ -239,6 +252,10 @@ pub mod ffi {
         /// Their cards. Each line has, with tabs in between: number, kind, state, title, clock, tenths
         /// of a second, tenths of a countdown that are left, and a note.
         #[qproperty(QStringList, timer_cards, READ, NOTIFY)]
+        /// The card with apps that belongs to the answer. First its number, its kind (open or which)
+        /// and how many are missing on it, then a line for each app: name, picture and whether a
+        /// click does something.
+        #[qproperty(QStringList, app_card, READ, NOTIFY)]
         /// Whether there is room for them at the edge, below the paws.
         #[qproperty(bool, tag_shown, READ, NOTIFY)]
         /// The number of the one that Peeko looks around the edge for. Otherwise empty.
@@ -265,8 +282,9 @@ pub mod ffi {
         #[qproperty(QRectF, panel)]
         /// And for what the user says, which is empty without a chat.
         #[qproperty(QRectF, asking)]
-        /// For all cards together.
+        /// For the cards of all timers together, and for the one with apps.
         #[qproperty(QRectF, cards)]
+        #[qproperty(QRectF, app_place)]
         /// For the time at the edge.
         #[qproperty(QRectF, tag_place)]
         /// Where the pet's stage begins in the window.
@@ -366,6 +384,10 @@ pub mod ffi {
         /// A button on a card, by the name it has in `Button`.
         #[qinvokable]
         fn press_timer(self: Pin<&mut Self>, id: &QString, button: &QString);
+
+        /// Clicks on a row of the card with apps. -1 takes it away.
+        #[qinvokable]
+        fn press_app(self: Pin<&mut Self>, row: i32);
 
         /// Looks at the clock. Returns after how many milliseconds to do so again.
         #[qinvokable]
@@ -480,6 +502,7 @@ pub struct PetViewRust {
     spent: QString,
     timing: bool,
     timer_cards: QStringList,
+    app_card: QStringList,
     tag_shown: bool,
     calling: QString,
     key_state: QString,
@@ -491,9 +514,12 @@ pub struct PetViewRust {
     panel: QRectF,
     asking: QRectF,
     cards: QRectF,
+    app_place: QRectF,
     tag_place: QRectF,
     stage_top: f64,
 
+    /// `app_card` as it was when it came. Finding the pictures takes too long to do it every time.
+    hung: QStringList,
     language: Words,
     spoken: Language,
     settings: Settings,
@@ -543,7 +569,7 @@ pub struct PetViewRust {
     /// While above zero, the trigger still holds the pointer for the window.
     handover: u8,
     /// What the window's input shape was last built from.
-    shape: (Vec<i32>, f64, f64, [QRectF; 5]),
+    shape: (Vec<i32>, f64, f64, [QRectF; 6]),
 }
 
 impl PetViewRust {
@@ -755,6 +781,7 @@ impl Default for PetViewRust {
             spent: QString::default(),
             timing: false,
             timer_cards: QStringList::default(),
+            app_card: QStringList::default(),
             tag_shown: false,
             calling: QString::default(),
             key_state: QString::default(),
@@ -766,8 +793,10 @@ impl Default for PetViewRust {
             panel: QRectF::default(),
             asking: QRectF::default(),
             cards: QRectF::default(),
+            app_place: QRectF::default(),
             tag_place: QRectF::default(),
             stage_top: 0.0,
+            hung: QStringList::default(),
             language,
             spoken,
             settings,
@@ -1143,6 +1172,7 @@ impl ffi::PetView {
             return;
         }
         let mut opening = None;
+        let mut hung = None;
         let mut rust = self.as_mut().rust_mut();
         let rust = &mut *rust;
         match report {
@@ -1151,6 +1181,12 @@ impl ffi::PetView {
                 let line = Text::new("say-app-failed").name("name", app.name);
                 let line = rust.language.say(&line);
                 rust.chat.correct(number, line, NOT_DONE);
+            }
+            conversation::Report::Gone(number, name) => {
+                let line = rust
+                    .language
+                    .say(&Text::new("say-app-gone").name("name", name));
+                rust.chat.correct(number, line, OUTDATED);
             }
             conversation::Report::Answer(number, mut answer, _, desk) => {
                 if rust.chat.awaits(number)
@@ -1163,7 +1199,10 @@ impl ffi::PetView {
                     // All of it is done or nothing
                     let done = filled.and_then(|filled| {
                         if errand.is_empty() {
-                            return Ok((Vec::new(), filled));
+                            return Ok(Plan {
+                                said: filled,
+                                ..Plan::default()
+                            });
                         }
                         let desk = desk.filter(|_| rust.settings.opens_apps);
                         let desk = desk.ok_or(Text::new("say-app-off"))?;
@@ -1174,11 +1213,18 @@ impl ffi::PetView {
                         kept.map(|()| done).map_err(|problem| problem.text())
                     });
                     match done {
-                        Ok((apps, filled)) => {
+                        Ok(plan) => {
                             // Claude gets back what it has said itself, without the names
-                            let said = std::mem::replace(&mut reply.text, filled);
+                            let said = std::mem::replace(&mut reply.text, plan.said);
+                            let said = match &plan.card {
+                                Some(card) if card.asks => ASKED.to_owned(),
+                                _ => said,
+                            };
                             reply.instead = (!errand.is_empty()).then_some(said);
-                            opening = Some((number, apps)).filter(|(_, apps)| !apps.is_empty());
+                            hung = plan.card.as_ref().map(|card| rows(card, &rust.language));
+                            reply.card = plan.card;
+                            opening =
+                                Some((number, plan.open)).filter(|(_, apps)| !apps.is_empty());
                             if !reply.wishes.is_empty()
                                 && let Err(error) = storage::save_timers(&rust.timers)
                             {
@@ -1205,10 +1251,38 @@ impl ffi::PetView {
                 }
             }
         }
+        if let Some(hung) = hung {
+            self.as_mut().rust_mut().hung = hung;
+        }
         if let Some((number, apps)) = opening {
             self.as_mut().tell(|to| to.open(number, apps));
         }
         self.publish();
+    }
+
+    fn press_app(mut self: Pin<&mut Self>, row: i32) {
+        let Some(row) = usize::try_from(row).ok() else {
+            self.as_mut().rust_mut().chat.drop_card();
+            self.publish();
+            return;
+        };
+        let pressed = self.as_mut().rust_mut().chat.press(row);
+        if !self.settings.opens_apps {
+            return;
+        }
+        match pressed {
+            Some((number, name, Press::Open(app))) => {
+                let mut rust = self.as_mut().rust_mut();
+                let line = rust.language.say(&opening(&name));
+                rust.chat.correct(number, line, CHOSEN);
+                self.as_mut().tell(|to| to.open(number, vec![app]));
+                self.publish();
+            }
+            Some((number, name, Press::Raise(window))) => {
+                self.tell(|to| to.raise(number, window, name));
+            }
+            _ => {}
+        }
     }
 
     fn ask(mut self: Pin<&mut Self>, text: &QString) -> bool {
@@ -1456,8 +1530,13 @@ impl ffi::PetView {
             } else {
                 QRectF::default()
             };
-            let (panel, asking, cards) = if self.pet.is_out() {
-                (self.panel.clone(), self.asking.clone(), self.cards.clone())
+            let (panel, asking, cards, apps) = if self.pet.is_out() {
+                (
+                    self.panel.clone(),
+                    self.asking.clone(),
+                    self.cards.clone(),
+                    self.app_place.clone(),
+                )
             } else {
                 Default::default()
             };
@@ -1466,7 +1545,7 @@ impl ffi::PetView {
             } else {
                 QRectF::default()
             };
-            let boxes = [bubble, panel, asking, cards, tag];
+            let boxes = [bubble, panel, asking, cards, apps, tag];
             let shape = (rects, self.stage_top, pixel, boxes);
             if self.shape != shape {
                 let stage_width = f64::from(STAGE_WIDTH) * pixel;
@@ -1657,6 +1736,13 @@ impl ffi::PetView {
         });
         let cards = list(cards);
         update!(timer_cards, timer_cards_changed, cards);
+        let hangs = self.settings.chats && self.settings.opens_apps && self.chat.card().is_some();
+        let card = if hangs {
+            self.hung.clone()
+        } else {
+            QStringList::default()
+        };
+        update!(app_card, app_card_changed, card);
         let sprite = self.pet.sprite();
         let (width, height) = sprite.sheet.size();
         let ticking = self.pet.needs_ticks();
@@ -1876,4 +1962,23 @@ impl ffi::PetView {
         // Last, so that the bubble opens with everything in place
         update!(talking, talking_changed, self.pet.is_out());
     }
+}
+/// `app_card` for QML.
+fn rows(card: &Card, words: &Words) -> QStringList {
+    static NUMBER: AtomicU64 = AtomicU64::new(0);
+    let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+    let kind = if card.asks { "which" } else { "open" };
+    let missing = match card.more {
+        0 => String::new(),
+        left => words.say(&more(left)),
+    };
+    let rows = card.rows.iter().map(|row| {
+        let picture = ffi::icon_of(&QString::from(&row.icon), ICON);
+        let usable = row.press != Press::Nothing;
+        // A window can call itself anything
+        let name = row.name.replace(char::is_control, " ");
+        format!("{name}\t{picture}\t{usable}")
+    });
+    let first = format!("app-{number}\t{kind}\t{missing}");
+    list(std::iter::once(first).chain(rows))
 }

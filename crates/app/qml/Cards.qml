@@ -2,8 +2,9 @@ import QtQuick
 import dev.peekoro.app
 import "window"
 
-// Countdowns, alarms and stopwatches: cards that hang on cords below the panel, one below the
-// other. Where the screen ends too soon they hang to the left of it, two in a column.
+// Countdowns, alarms and stopwatches, and last the apps of an answer: cards that hang on cords below
+// the panel, one below the other. Where the screen ends too soon they hang to the left of it, two
+// timers in a column. The apps stay below if they fit there.
 Item {
     id: cards
 
@@ -17,24 +18,41 @@ Item {
     required property real floor
     /// The panel is there, so they may come.
     required property bool open
+    /// The answer can be seen that the apps belong to.
+    required property bool chatting
 
     readonly property real wide: 83 * p
     readonly property real tall: 22 * p
     readonly property real gap: 7 * p
     /// Once they hang on one side they stay there until Peeko goes.
     property bool beside: false
-    /// The room for all of them, so that the pointer reaches them.
+    /// The room for all timers, so that the pointer reaches them.
     readonly property rect place: {
-        const count = open ? shown.count : 0;
-        if (count === 0)
-            return Qt.rect(0, 0, 0, 0);
-        const across = beside ? Math.ceil(count / 2) : 1;
-        const down = beside ? Math.min(2, count) : count;
-        const at = spot(beside && count > 2 ? 2 : 0);
-        return Qt.rect(at.x, at.y, across * wide + (across - 1) * gap, down * tall + (down - 1) * gap);
+        let place = Qt.rect(0, 0, 0, 0);
+        for (let i = 0; open && i < shown.count; i++) {
+            if (shown.get(i).apps)
+                continue;
+            const at = spot(i);
+            if (place.width === 0)
+                place = Qt.rect(at.x, at.y, wide, tall);
+            const x = Math.min(place.x, at.x);
+            const right = Math.max(place.x + place.width, at.x + wide);
+            place = Qt.rect(x, place.y, right - x, Math.max(place.y + place.height, at.y + tall) - place.y);
+        }
+        return place;
+    }
+    /// The same for the apps, which can be somewhere else.
+    readonly property rect appPlace: {
+        for (let i = shown.count - 1; open && i >= 0; i--) {
+            if (shown.get(i).apps) {
+                const at = spot(i);
+                return Qt.rect(at.x, at.y, wide, shown.get(i).tall);
+            }
+        }
+        return Qt.rect(0, 0, 0, 0);
     }
 
-    readonly property var all: pet.timerCards.map(line => {
+    readonly property var timers: pet.timerCards.map(line => {
         const [id, kind, state, title, clock, tenths, rest, note] = line.split("\t");
         return {
             id,
@@ -47,6 +65,33 @@ Item {
             note
         };
     })
+    readonly property var apps: {
+        if (!chatting || pet.appCard.length === 0)
+            return null;
+        const [first, ...lines] = pet.appCard;
+        const [id, kind, more] = first.split("\t");
+        const rows = lines.map(line => {
+            const [name, picture, usable] = line.split("\t");
+            return {
+                name,
+                picture,
+                usable: usable === "true"
+            };
+        });
+        return {
+            id,
+            kind,
+            state: "",
+            title: kind === "which" ? App.words.apps_which : App.words.apps_open,
+            clock: "",
+            tenths: "",
+            rest: 0,
+            note: "",
+            rows,
+            more
+        };
+    }
+    readonly property var all: apps ? [...timers, apps] : timers
     onAllChanged: follow()
     onOpenChanged: {
         if (open)
@@ -58,8 +103,12 @@ Item {
         return Math.round(length / p) * p;
     }
 
+    function tallOf(card) {
+        return card.rows ? (15 + 8 * card.rows.length + (card.more ? 7 : 0)) * p : tall;
+    }
+
     function decide() {
-        const need = all.length * (tall + gap);
+        const need = all.reduce((sum, card) => sum + tallOf(card) + gap, 0);
         if (need > floor - board.y - board.height)
             beside = true;
         else if (shown.count === 0)
@@ -68,10 +117,24 @@ Item {
 
     /// Where a card belongs.
     function spot(index) {
-        if (!beside)
-            return Qt.point(board.x + 14 * p, board.y + board.height + gap + index * (tall + gap));
-        const column = Math.floor(index / 2);
-        return Qt.point(board.x - (column + 1) * (wide + gap), board.y + (index % 2) * (tall + gap));
+        if (!beside) {
+            let y = board.y + board.height + gap;
+            for (let i = 0; i < Math.min(index, shown.count); i++)
+                y += shown.get(i).tall + gap;
+            return Qt.point(board.x + 14 * p, y);
+        }
+        const card = shown.get(index);
+        if (!card?.apps)
+            return Qt.point(board.x - (Math.floor(index / 2) + 1) * (wide + gap), board.y + (index % 2) * (tall + gap));
+        if (fitsBelow(card.tall))
+            return Qt.point(board.x + 14 * p, board.y + board.height + gap);
+        // A column of their own, and higher up if they are too many. On a narrow screen they cover timers.
+        const x = board.x - (Math.ceil(index / 2) + 1) * (wide + gap);
+        return Qt.point(Math.max(p, x), Math.min(board.y, whole(floor - card.tall - 2 * p)));
+    }
+
+    function fitsBelow(height) {
+        return board.y + board.height + gap + height <= floor;
     }
 
     ListModel {
@@ -96,6 +159,8 @@ Item {
                     decide();
                 shown.append({
                     card: card,
+                    tall: tallOf(all.find(one => one.id === card)),
+                    apps: apps?.id === card,
                     over: false,
                     late: late++
                 });
@@ -144,6 +209,8 @@ Item {
     }
 
     Repeater {
+        id: hanging
+
         model: shown
 
         Item {
@@ -152,6 +219,8 @@ Item {
             required property int index
             required property string card
             required property bool over
+            required property real tall
+            required property bool apps
             required property int late
             /// Keeps the last it knew while it leaves.
             property var now: ({
@@ -161,7 +230,9 @@ Item {
                     clock: "",
                     tenths: "",
                     rest: 0,
-                    note: ""
+                    note: "",
+                    rows: null,
+                    more: ""
                 })
             readonly property var fresh: cards.all.find(other => other.id === card)
             onFreshChanged: if (fresh) now = fresh
@@ -176,8 +247,16 @@ Item {
             readonly property bool paused: now.state === "paused"
             readonly property bool usable: !over && hang > 0.9 && cards.open
             /// The first of a column beside the panel hangs on its side, all others on what is above.
-            readonly property bool sideways: cards.beside && index % 2 === 0
+            readonly property bool sideways: cards.beside && (apps ? !cards.fitsBelow(tall) : index % 2 === 0)
             readonly property point home: cards.spot(index)
+            /// What it hangs on. Nothing if that is the panel.
+            readonly property Item holder: {
+                const above = !sideways ? (cards.beside && apps ? -1 : index - 1) : apps ? 2 * Math.ceil(index / 2) - 2 : index - 2;
+                return above >= 0 && above < shown.count ? hanging.itemAt(above) : null;
+            }
+            /// Where the cords end there right now: its side or its lower edge. Something on its way
+            /// behind the panel does not hold anything any more.
+            readonly property real hook: sideways ? Math.min(cards.board.x, holder?.x ?? cards.board.x) : Math.max(cards.beside && holder ? 0 : cards.board.y + cards.board.height, holder ? holder.y + holder.height : 0)
             property real homeX: home.x
             property real homeY: home.y
             /// 0 is behind what it hangs on, 1 is where it belongs. Falls a little too far first.
@@ -189,11 +268,11 @@ Item {
             }
 
             // The upper ones cover the lower ones that come out behind them
-            z: -index
+            z: apps && sideways && cards.whole(home.x) === cards.p ? 1 : -index
             width: cards.wide
-            height: cards.tall
+            height: tall
             x: cards.whole(homeX + (sideways ? (1 - hang) * (cards.wide + cards.gap) : 0) + sway * cards.p)
-            y: cards.whole(homeY - (sideways ? 0 : (1 - hang) * (cards.tall + cards.gap)))
+            y: cards.whole(homeY - (sideways ? 0 : (1 - hang) * (tall + cards.gap)))
             visible: hang > 0.02
 
             // One that is gone lets the others move up
@@ -288,157 +367,261 @@ Item {
                 }
             }
 
-            // The cords, in steps of whole pixels
-            Repeater {
-                model: 2
-                Item {
-                    id: cord
-
-                    required property int index
-                    readonly property int steps: Math.max(0, Math.round(one.hang * cards.gap / cards.p) + 2)
-
-                    Repeater {
-                        model: cord.steps
-                        Rectangle {
-                            required property int index
-                            /// From the card to what it hangs on.
-                            readonly property real part: index / Math.max(1, cord.steps - 1)
-
-                            x: one.sideways ? cards.wide + (index - 1) * cards.p : (10 + cord.index * 62) * cards.p - cards.whole(one.sway * cards.p * part)
-                            y: one.sideways ? (5 + cord.index * 11) * cards.p : -index * cards.p
-                            width: cards.p
-                            height: cards.p
-                            color: App.cord
-                        }
-                    }
-                }
-            }
-            Stepped {
-                anchors.fill: parent
-                step: cards.p
-                steps: 2
-                thick: cards.p
-                tint: App.fill
-                rim: one.ringing ? Qt.tint(App.bar, Qt.alpha(App.dark ? "#ffffff" : "#6b1233", 0.275 * (1 - Math.cos(rocking.time)))) : App.line
-            }
-            // Clicks on a card are not meant for Peeko
-            MouseArea {
-                anchors.fill: parent
-            }
+            // Apps can be taller than what they come out from behind of, and must not show above it
             Item {
-                anchors.fill: parent
-                enabled: one.usable
+                id: curtain
 
-                PixelPicture {
-                    id: icon
+                readonly property real rail: one.sideways ? -4 * cards.p : one.hook - cards.p - one.y
 
-                    x: 5 * cards.p
-                    y: 3 * cards.p
-                    cell: cards.fine
-                    picture: ({
-                            "countdown": ["#########", ".#.....#.", ".#ooooo#.", "..#ooo#..", "...#o#...", "..#.o.#..", ".#..o..#.", ".#.ooo.#.", "#########"],
-                            "alarm": ["....#....", "..#####..", ".#######.", ".#######.", ".#######.", ".#######.", "#########", "....o....", "....o...."],
-                            "stopwatch": ["...###...", "....#..#.", "..#####..", ".#..o..#.", "#...o...#", "#...oo..#", "#.......#", ".#.....#.", "..#####.."]
-                        })[one.now.kind]
-                }
-                Caption {
-                    x: icon.x + icon.width + 2 * cards.p
-                    y: 3 * cards.p + Math.round((9 * cards.fine - height) / 2)
-                    width: (one.ringing ? 79 : 63) * cards.p - x
-                    elide: Text.ElideRight
-                    text: one.now.title
-                }
-                Sign {
-                    visible: !one.ringing && !one.removed && one.now.kind !== "alarm"
-                    x: 63 * cards.p
-                    name: one.paused ? App.words.resume : App.words.pause
-                    picture: one.paused ? ["#......", "###....", "####...", "######.", "#######", "######.", "####...", "###....", "#......"] : ["###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###"]
-                    onClicked: one.press("hold")
-                }
-                Sign {
-                    visible: !one.ringing && !one.removed
-                    x: 72 * cards.p
-                    name: App.words.delete
-                    picture: ["##.....##", "###...###", ".###.###.", "..#####..", "...###...", "..#####..", ".###.###.", "###...###", "##.....##"]
-                    onClicked: one.press("remove")
-                }
-                Row {
-                    id: clock
+                clip: one.apps
+                x: -4 * cards.p
+                y: rail
+                width: (one.sideways ? one.hook + cards.p - one.x : cards.wide + 4 * cards.p) + 4 * cards.p
+                height: Math.max(0, one.height + 4 * cards.p - rail)
 
-                    x: 5 * cards.p
-                    y: 11 * cards.p
-                    spacing: cards.p
+                Item {
+                    x: -curtain.x
+                    y: -curtain.y
+                    width: one.width
+                    height: one.height
 
-                    Digits {
-                        time: one.now.clock
-                        tint: one.paused || one.removed ? App.soft : App.ink
-                    }
-                    Digits {
-                        cell: Math.round(cards.p * cards.ratio * 2 / 3) / cards.ratio
-                        anchors.bottom: parent.bottom
-                        time: one.now.tenths
-                        tint: App.soft
-                    }
-                }
-                Row {
-                    // An hour or more needs their place
-                    readonly property real from: Math.max(29 * cards.p, clock.x + clock.width + 4 * cards.p)
-
-                    visible: one.now.kind === "countdown" && !one.ringing && !one.removed && from + width < buttons.x
-                    x: from
-                    y: 13 * cards.p
-                    spacing: 3
-
+                    // The cords, in steps of whole pixels
                     Repeater {
-                        model: 10
-                        Rectangle {
-                            required property int index
+                        model: 2
+                        Item {
+                            id: cord
 
-                            width: 6
-                            height: 9
-                            color: index < one.now.rest ? App.bar : App.empty
+                            required property int index
+                            readonly property real reach: one.sideways ? one.hook - one.x - cards.wide : one.y - one.hook
+                            readonly property int steps: Math.max(0, Math.round(reach / cards.p) + 2)
+                            /// Where it leaves the card, along the side.
+                            readonly property real knot: one.sideways ? cards.board.y - one.home.y + (5 + index * 11) * cards.p : (10 + index * 62) * cards.p
+                            /// While the cards change places, the end can miss what it hangs on. It must never dangle.
+                            readonly property bool tied: {
+                                if (reach < 0)
+                                    return false;
+                                if (!one.holder)
+                                    return true;
+                                const end = knot + (one.sideways ? one.y - one.holder.y : one.x - one.holder.x);
+                                return end >= 2 * cards.p && end <= (one.sideways ? one.holder.height : cards.wide) - 3 * cards.p;
+                            }
+
+                            visible: tied
+                            onTiedChanged: if (tied) tying.restart()
+
+                            NumberAnimation {
+                                id: tying
+
+                                target: cord
+                                property: "opacity"
+                                from: 0
+                                to: 1
+                                duration: 120
+                            }
+
+                            Repeater {
+                                model: cord.steps
+                                Rectangle {
+                                    required property int index
+                                    /// From the card to what it hangs on.
+                                    readonly property real part: index / Math.max(1, cord.steps - 1)
+
+                                    x: one.sideways ? cards.wide + (index - 1) * cards.p : cord.knot - cards.whole(one.sway * cards.p * part)
+                                    y: one.sideways ? cord.knot : -index * cards.p
+                                    width: cards.p
+                                    height: cards.p
+                                    color: App.cord
+                                }
+                            }
                         }
                     }
-                }
-                Row {
-                    id: buttons
+                    Stepped {
+                        anchors.fill: parent
+                        step: cards.p
+                        steps: 2
+                        thick: cards.p
+                        tint: App.fill
+                        rim: one.ringing ? Qt.tint(App.bar, Qt.alpha(App.dark ? "#ffffff" : "#6b1233", 0.275 * (1 - Math.cos(rocking.time)))) : App.line
+                    }
+                    // Clicks on a card are not meant for Peeko
+                    MouseArea {
+                        anchors.fill: parent
+                    }
+                    Item {
+                        anchors.fill: parent
+                        enabled: one.usable
 
-                    anchors.right: parent.right
-                    anchors.rightMargin: 13
-                    y: 11 * cards.p
-                    spacing: 6
+                        PixelPicture {
+                            id: icon
 
-                    Caption {
-                        visible: text !== ""
-                        height: 21
-                        font.weight: Font.Normal
-                        text: one.removed ? App.words.deleted : one.now.note
-                    }
-                    Pill {
-                        visible: one.removed
-                        text: App.words.undo
-                        onPushed: one.press("undo")
-                    }
-                    Pill {
-                        visible: one.now.kind === "countdown" && !one.ringing && !one.removed
-                        text: App.words.add_minute
-                        onPushed: one.press("more")
-                    }
-                    Pill {
-                        visible: one.now.kind === "stopwatch" && one.now.state === "running"
-                        text: App.words.lap
-                        onPushed: one.press("lap")
-                    }
-                    Pill {
-                        visible: one.ringing
-                        text: App.words.snooze
-                        onPushed: one.press("snooze")
-                    }
-                    Pill {
-                        visible: one.ringing
-                        text: App.words.done
-                        strong: true
-                        onPushed: one.press("done")
+                            x: 5 * cards.p
+                            y: 3 * cards.p
+                            cell: cards.fine
+                            picture: ({
+                                    "countdown": ["#########", ".#.....#.", ".#ooooo#.", "..#ooo#..", "...#o#...", "..#.o.#..", ".#..o..#.", ".#.ooo.#.", "#########"],
+                                    "alarm": ["....#....", "..#####..", ".#######.", ".#######.", ".#######.", ".#######.", "#########", "....o....", "....o...."],
+                                    "open": ["#########", "#.......#", "#########", "#.......#", "#.......#", "#.......#", "#.......#", "#.......#", "#########"],
+                                    "which": ["#########", "#.......#", "#########", "#.......#", "#.......#", "#.......#", "#.......#", "#.......#", "#########"],
+                                    "stopwatch": ["...###...", "....#..#.", "..#####..", ".#..o..#.", "#...o...#", "#...oo..#", "#.......#", ".#.....#.", "..#####.."]
+                                })[one.now.kind]
+                        }
+                        Caption {
+                            x: icon.x + icon.width + 2 * cards.p
+                            y: 3 * cards.p + Math.round((9 * cards.fine - height) / 2)
+                            width: (one.ringing ? 79 : 63) * cards.p - x
+                            elide: Text.ElideRight
+                            text: one.now.title
+                        }
+                        Sign {
+                            visible: !one.apps && !one.ringing && !one.removed && one.now.kind !== "alarm"
+                            x: 63 * cards.p
+                            name: one.paused ? App.words.resume : App.words.pause
+                            picture: one.paused ? ["#......", "###....", "####...", "######.", "#######", "######.", "####...", "###....", "#......"] : ["###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###"]
+                            onClicked: one.press("hold")
+                        }
+                        Sign {
+                            visible: !one.ringing && !one.removed
+                            x: 72 * cards.p
+                            name: one.apps ? App.words.close : App.words.delete
+                            picture: ["##.....##", "###...###", ".###.###.", "..#####..", "...###...", "..#####..", ".###.###.", "###...###", "##.....##"]
+                            onClicked: one.apps ? cards.pet.pressApp(-1) : one.press("remove")
+                        }
+                        Repeater {
+                            model: one.now.rows ?? []
+
+                            MouseArea {
+                                id: app
+
+                                required property var modelData
+                                required property int index
+
+                                x: 3 * cards.p
+                                y: (11 + index * 8) * cards.p
+                                width: 77 * cards.p
+                                height: 8 * cards.p
+                                enabled: modelData.usable
+                                hoverEnabled: true
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: cards.pet.pressApp(index)
+
+                                Accessible.role: enabled ? Accessible.Button : Accessible.StaticText
+                                Accessible.name: modelData.name
+                                Accessible.onPressAction: if (enabled) clicked(null)
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: App.bar
+                                    opacity: app.pressed ? 0.35 : app.containsMouse ? 0.18 : 0
+
+                                    Behavior on opacity {
+                                        NumberAnimation {
+                                            duration: 120
+                                        }
+                                    }
+                                }
+                                Image {
+                                    x: 2 * cards.p
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 18
+                                    height: 18
+                                    source: app.modelData.picture
+                                }
+                                Caption {
+                                    x: 2 * cards.p + 26
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - x - 2 * cards.p
+                                    elide: Text.ElideRight
+                                    color: App.ink
+                                    text: app.modelData.name
+                                }
+                            }
+                        }
+                        Caption {
+                            visible: one.apps && text !== ""
+                            x: 5 * cards.p + 26
+                            y: (11 + 8 * (one.now.rows?.length ?? 0)) * cards.p
+                            font.weight: Font.Normal
+                            text: one.now.more ?? ""
+                        }
+                        Row {
+                            id: clock
+
+                            x: 5 * cards.p
+                            y: 11 * cards.p
+                            spacing: cards.p
+
+                            Digits {
+                                time: one.now.clock
+                                tint: one.paused || one.removed ? App.soft : App.ink
+                            }
+                            Digits {
+                                cell: Math.round(cards.p * cards.ratio * 2 / 3) / cards.ratio
+                                anchors.bottom: parent.bottom
+                                time: one.now.tenths
+                                tint: App.soft
+                            }
+                        }
+                        Row {
+                            // An hour or more needs their place
+                            readonly property real from: Math.max(29 * cards.p, clock.x + clock.width + 4 * cards.p)
+
+                            visible: one.now.kind === "countdown" && !one.ringing && !one.removed && from + width < buttons.x
+                            x: from
+                            y: 13 * cards.p
+                            spacing: 3
+
+                            Repeater {
+                                model: 10
+                                Rectangle {
+                                    required property int index
+
+                                    width: 6
+                                    height: 9
+                                    color: index < one.now.rest ? App.bar : App.empty
+                                }
+                            }
+                        }
+                        Row {
+                            id: buttons
+
+                            anchors.right: parent.right
+                            anchors.rightMargin: 13
+                            y: 11 * cards.p
+                            spacing: 6
+
+                            Caption {
+                                visible: text !== ""
+                                height: 21
+                                font.weight: Font.Normal
+                                text: one.removed ? App.words.deleted : one.now.note
+                            }
+                            Pill {
+                                visible: one.removed
+                                text: App.words.undo
+                                onPushed: one.press("undo")
+                            }
+                            Pill {
+                                visible: one.now.kind === "countdown" && !one.ringing && !one.removed
+                                text: App.words.add_minute
+                                onPushed: one.press("more")
+                            }
+                            Pill {
+                                visible: one.now.kind === "stopwatch" && one.now.state === "running"
+                                text: App.words.lap
+                                onPushed: one.press("lap")
+                            }
+                            Pill {
+                                visible: one.ringing
+                                text: App.words.snooze
+                                onPushed: one.press("snooze")
+                            }
+                            Pill {
+                                visible: one.ringing
+                                text: App.words.done
+                                strong: true
+                                onPushed: one.press("done")
+                            }
+                        }
                     }
                 }
             }

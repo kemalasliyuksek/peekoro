@@ -15,6 +15,8 @@ enum Job {
     /// With the language for the names of apps, if it may look at them.
     Ask(u64, Question, Option<Language>),
     Open(u64, Vec<App>),
+    /// A window, and the name of its app.
+    Raise(u64, String, String),
 }
 
 pub enum Report {
@@ -24,6 +26,8 @@ pub enum Report {
     Answer(u64, Result<Reply, Trouble>, Spent, Option<Desk>),
     /// This app did not open, which the question with that number was about.
     NotOpened(u64, App),
+    /// The window of this app is closed by now.
+    Gone(u64, String),
 }
 
 /// Stops when dropped, after what it is just asking for, and forgets the key.
@@ -45,6 +49,12 @@ impl Conversation {
                             }
                         }
                         continue;
+                    }
+                    Job::Raise(number, window, name) => {
+                        if peekoro_apps::raise(&window) {
+                            continue;
+                        }
+                        Report::Gone(number, name)
                     }
                     Job::Look => Report::Key(match find(&mut known) {
                         Ok(_) => Ok(true),
@@ -114,6 +124,10 @@ impl Conversation {
 
     pub fn open(&self, number: u64, apps: Vec<App>) {
         self.send(Job::Open(number, apps));
+    }
+
+    pub fn raise(&self, number: u64, window: String, name: String) {
+        self.send(Job::Raise(number, window, name));
     }
 }
 

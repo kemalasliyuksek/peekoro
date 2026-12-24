@@ -1,7 +1,7 @@
 //! Talking with Peeko: what an AI is told before it speaks as Peeko, and what becomes of its
 //! answer. The rules and the character are in `persona/`. `tools/persona/compare.py` tries them.
 
-use crate::apps::Errand;
+use crate::apps::{Card, Errand, Press};
 use crate::memory::{Change, Notes};
 use crate::rates::{Conversion, Date, Money, Row, written_day};
 use crate::timers::Wish;
@@ -285,6 +285,7 @@ pub struct Reply {
     /// Stands for the text in the next questions, if that has something in it that is only for the
     /// user.
     pub instead: Option<String>,
+    pub card: Option<Card>,
     pub remember: Vec<String>,
     /// Numbers of notes, from 1
     pub forget: Vec<usize>,
@@ -390,6 +391,8 @@ pub struct Chat {
     sent: Option<Notes>,
     /// What the last answer has done to the notes.
     change: Option<Change>,
+    /// Belongs to the answer.
+    card: Option<Card>,
     access: Access,
     /// Tells an answer from one to an older question.
     number: u64,
@@ -413,6 +416,7 @@ impl Chat {
         let question = self.talk.ask(text, personality, sight, notes)?;
         self.sent = notes.cloned();
         self.change = None;
+        self.card = None;
         self.asked = asked(text)?;
         self.state = State::Thinking;
         self.last = sight.now;
@@ -427,6 +431,7 @@ impl Chat {
         };
         self.asked = text;
         self.change = None;
+        self.card = None;
         self.state = State::Failed(trouble);
         self.last = now;
         true
@@ -459,7 +464,13 @@ impl Chat {
         }
         self.last = now;
         self.state = match answer {
-            Ok(Reply { text, instead, .. }) => {
+            Ok(Reply {
+                text,
+                instead,
+                card,
+                ..
+            }) => {
+                self.card = card;
                 self.access = Access::Stored;
                 let kept = instead.as_ref().unwrap_or(&text);
                 self.talk.answered(&self.asked, kept);
@@ -477,6 +488,28 @@ impl Chat {
             }
         };
         self.change.is_some()
+    }
+
+    /// What hangs below the panel together with the answer.
+    pub fn card(&self) -> Option<&Card> {
+        let answered = matches!(self.state, State::Answered(_));
+        self.card.as_ref().filter(|_| answered)
+    }
+
+    pub fn drop_card(&mut self) {
+        self.card = None;
+    }
+
+    /// The user clicks on a row of the card. Returns the number of the question it is about, the
+    /// name in the row, and what to do. Once one was chosen, the card is gone.
+    pub fn press(&mut self, row: usize) -> Option<(u64, String, Press)> {
+        let card = self.card()?;
+        let asks = card.asks;
+        let row = card.rows.get(row)?.clone();
+        if asks {
+            self.card = None;
+        }
+        Some((self.number, row.name, row.press))
     }
 
     /// It did not work out after all, which shows only later. Nothing if there is another question
@@ -506,6 +539,7 @@ impl Chat {
         self.talk = Talk::default();
         self.sent = None;
         self.change = None;
+        self.card = None;
         if !self.is_thinking() {
             self.state = State::Quiet;
             self.asked.clear();
@@ -545,6 +579,7 @@ impl Chat {
             self.state = State::Quiet;
             self.asked.clear();
             self.change = None;
+            self.card = None;
         }
     }
 
@@ -885,6 +920,50 @@ mod tests {
         assert_eq!(chat.line(), Text::Exactly(sorry()));
         assert_eq!(asked(&mut chat), "(no)");
         assert!(!chat.correct(number, sorry(), "(no)"), "too late");
+    }
+
+    #[test]
+    fn a_card_stays_as_long_as_its_answer() {
+        use crate::apps::Row;
+
+        let mut chat = Chat::default();
+        let hang = |chat: &mut Chat, asks| {
+            let (number, _) = put(chat, "Hi", 1000).unwrap();
+            assert_eq!(chat.card(), None, "a new question takes it away");
+            let row = Row {
+                name: "Firefox".into(),
+                icon: String::new(),
+                press: Press::Raise("{1}".into()),
+            };
+            let card = Card {
+                asks,
+                rows: vec![row],
+                more: 0,
+            };
+            let reply = Reply {
+                text: "Da.".into(),
+                card: Some(card),
+                ..Reply::default()
+            };
+            chat.answer(number, Ok(reply), 1000, None);
+            assert!(chat.card().is_some());
+            number
+        };
+        let number = hang(&mut chat, false);
+        assert_eq!(chat.press(1), None);
+        let pressed = Some((number, "Firefox".into(), Press::Raise("{1}".into())));
+        assert_eq!(chat.press(0), pressed);
+        assert!(chat.card().is_some(), "another one may follow");
+        hang(&mut chat, true);
+        assert!(chat.press(0).is_some());
+        assert_eq!(chat.card(), None, "chosen");
+        assert_eq!(chat.press(0), None);
+        hang(&mut chat, false);
+        chat.expire(1000 + FORGOTTEN_AFTER);
+        assert_eq!(chat.card(), None);
+        hang(&mut chat, false);
+        chat.start_over();
+        assert_eq!(chat.card(), None);
     }
 
     #[test]
