@@ -33,7 +33,9 @@ cargo run -p peekoro-chat --example talk                               # chat in
 uv run tools/persona/compare.py                                        # after changing crates/core/persona, costs money
 ```
 
-In Claude's sandbox set `CARGO_HOME=$TMPDIR/cargo` (once `cargo fetch --locked` with index.crates.io and static.crates.io allowed, then `--offline`) and separate `CARGO_TARGET_DIR`s to run test and clippy at the same time.
+In Claude's sandbox set `CARGO_HOME=~/.cache/peekoro/cargo` (once `cargo fetch --locked` with index.crates.io and static.crates.io allowed, then `--offline`).
+
+One cargo command at a time, always with `CARGO_BUILD_JOBS=8`, also for throwaway copies: each starts as many C++ compilers as there are cores, and two at once have filled 30 GB of memory and stopped the whole computer. Build into `target/` or `~/.cache/peekoro/`, never into `$TMPDIR` or `/tmp`: they are in memory too.
 
 ## Seeing it run
 
