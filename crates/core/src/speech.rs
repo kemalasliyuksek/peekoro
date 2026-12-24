@@ -86,6 +86,8 @@ pub struct Speech {
     outlook: Option<Text>,
     /// What is new about AI agents.
     news: Option<Text>,
+    /// The user could read that long enough, so a tip may take its place for a while.
+    told: bool,
     /// For when there is nothing else.
     tip: Option<Text>,
 }
@@ -111,8 +113,9 @@ impl Speech {
         self.outlook = outlook;
     }
 
-    pub fn set_news(&mut self, news: Option<Text>) {
+    pub fn set_news(&mut self, news: Option<Text>, told: bool) {
         self.news = news;
+        self.told = told;
     }
 
     pub fn set_tip(&mut self, tip: Option<Text>) {
@@ -121,7 +124,7 @@ impl Speech {
 
     /// Whether nothing is new, neither about agents or rates nor about the weather.
     pub fn is_quiet(&self) -> bool {
-        self.news.is_none() && self.outlook.is_none()
+        (self.news.is_none() || self.told) && self.outlook.is_none()
     }
 
     /// Whether there is nothing to say but how calm it is.
@@ -142,6 +145,8 @@ impl Speech {
             return &LOOKING;
         };
         let news = self.news.as_ref().filter(|_| self.tells_news());
+        let tipping = self.tip.is_some() && self.is_free();
+        let news = news.filter(|_| !tipping);
         match (aside, news) {
             (Some(aside), _) if !self.has_news() => aside,
             (_, Some(news)) => news,
@@ -311,10 +316,15 @@ mod tests {
         assert_eq!(*speech.line(None), text("Rain."));
         assert!(!speech.is_free());
         speech.set_outlook(None);
-        speech.set_news(Some(text("Done.")));
+        speech.set_news(Some(text("Done.")), false);
         assert_eq!(*speech.line(None), text("Done."));
         assert!(!speech.is_free());
-        speech.set_news(None);
+        speech.set_news(Some(text("Waits.")), true);
+        assert!(speech.is_free());
+        assert_eq!(*speech.line(None), text("Tip."));
+        speech.set_tip(None);
+        assert_eq!(*speech.line(None), text("Waits."), "again");
+        speech.set_news(None, true);
         speech.begin();
         speech.update(&busy(), COOL);
         assert!(says(&speech, Subject::BusyCpu) && !speech.is_free());
@@ -324,7 +334,7 @@ mod tests {
     fn news_comes_after_warnings_and_before_everything_else() {
         let mut speech = Speech::default();
         speech.set_outlook(Some(text("Rain.")));
-        speech.set_news(Some(text("Done.")));
+        speech.set_news(Some(text("Done.")), false);
         assert_eq!(*speech.line(None), LOOKING);
         speech.update(&Vitals::default(), COOL);
         assert_eq!(*speech.line(None), text("Done."));

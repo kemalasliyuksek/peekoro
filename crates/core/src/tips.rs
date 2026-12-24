@@ -286,10 +286,11 @@ impl Tipster {
             self.visit = None;
             return false;
         }
-        let last = self.last.filter(|&last| last <= now).unwrap_or(now);
         let (shortest, longest) = VISIT;
         let after = shortest + number as u64 % (longest - shortest);
-        let visit = *self.visit.get_or_insert((last + after).max(now + SETTLE));
+        // The first one ever comes soon. Otherwise every restart would put it off.
+        let next = self.last.map_or(now, |last| last.min(now) + after);
+        let visit = *self.visit.get_or_insert(next.max(now + SETTLE));
         visit <= now
     }
 
@@ -531,8 +532,11 @@ mod tests {
         let settings = Settings::parse("tips = \"itself\"");
         for number in [0, 5000, usize::MAX] {
             let mut tipster = Tipster::default();
-            let mut told = NOW;
             assert!(!tipster.is_visit_due(&settings, NOW, number));
+            assert!(!tipster.is_visit_due(&settings, NOW + SETTLE - 1, number));
+            let mut told = NOW + SETTLE;
+            assert!(tipster.is_visit_due(&settings, told, number), "the first");
+            next(&mut tipster, &scene(&settings), number, told);
             for _ in 0..5 {
                 let due = |now: &u64| tipster.is_visit_due(&settings, *now, number);
                 let at = (told..).step_by(60).find(due).unwrap();

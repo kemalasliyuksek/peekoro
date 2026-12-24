@@ -9,7 +9,7 @@ Read `design/README.md` before touching Peeko's looks, movements or words. It ha
 | Crate | Does |
 | --- | --- |
 | `core` | All behaviour, without Qt or the system: what Peeko does (`pet`), says (`speech`) and comes out for (`news`), its tips (`tips`), what an AI is told in a chat (`chat`) and what is noted from it (`memory`), the settings. Tested. |
-| `app` | What is on the screen: `view.rs` is the bridge to QML; the other files are background threads that ask and report. `qml/Main.qml`, `Bubble.qml` and `Whisper.qml` are Peeko at the edge, `qml/window/` is the window with all settings, `App.qml` has what both share: the words and the colours, `Tray.qml` is the icon in the system tray |
+| `app` | What is on the screen: `view.rs` is the bridge to QML; the other files are background threads that ask and report. `qml/Main.qml` is Peeko at the edge, with what it says in `Speech.qml` (outside) and `Whisper.qml` (looking around the edge) and the panel it stands on in `Panel.qml`, `qml/window/` is the window with all settings, `App.qml` has what both share: the words and the colours, `Tray.qml` is the icon in the system tray |
 | `system`, `agents`, `weather`, `rates` | Ask the computer, Claude Code, Open-Meteo and Frankfurter. Each can be replaced by another source with the same functions |
 | `chat` | Lets Claude answer as Peeko, and keeps the user's key in the system's password store |
 | `web` | The only way to the internet |
@@ -55,7 +55,7 @@ These steps make Peeko come out and talk. Everything else depends on the layout 
 - New drawings are shown to Kemal as a GIF first and go into the app after his OK.
 - Peeko is honest: exchange rates are daily reference rates, so it never talks as if they were live, and never hints at buying or selling.
 - Whatever asks the internet or another program is off until the user turns it on, and sends as little as possible. Claude's sign-in token is never touched. A chat uses an API key of the user's own, which is never logged or written to a file. What Peeko remembers about the user stays in a file only they can read, is never logged, and the user can delete all of it.
-- When Peeko has several things to say, the order is: computer, agents, weather, exchange rates, tips.
+- When Peeko has several things to say, the order is: computer, agents, weather, exchange rates, tips. An agent that waits can do so for hours, so once the user has read that, a tip may take its place for a moment.
 - What Peeko says fits two lines of the bubble: 24 characters for an act, 48 for news. The tests check it.
 - No text for the user in the code. The words are in `crates/core/words/`, one Fluent file per language; Rust passes a `Text` around and only `view.rs` turns it into words, QML takes them from `App.words`.
 - The window and the tray are ordinary Qt, so the app needs a `QApplication`: without one, Qt's tray icon ends the program on desktops that have no tray.
@@ -74,6 +74,6 @@ Put its words into every language as `tip-…` and a line into `TIPS` in `crates
 
 ## Adding a setting
 
-Add it at the end of `Setting` in `crates/core/src/settings.rs`; the compiler and the tests point to the rest. QML finds it by its name in the file: give it an `OptionLine` in the right section of `crates/app/qml/window/Sections.qml`. The bubble only has what is changed often (`Quick` in `Bubble.qml`), with names of at most 18 characters.
+Add it at the end of `Setting` in `crates/core/src/settings.rs`; the compiler and the tests point to the rest. QML finds it by its name in the file: give it an `OptionLine` in the right section of `crates/app/qml/window/Sections.qml`. The panel only has what is changed often (`Quick` in `Panel.qml`), with names of at most 18 characters.
 
 In QML never call an `id` like a property every item has (`layer`, `state`, `data`, `top`): the property wins and nothing complains.

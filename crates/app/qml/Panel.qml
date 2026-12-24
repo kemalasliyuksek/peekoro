@@ -1,13 +1,12 @@
 import QtQuick
 import dev.peekoro.app
 
-// What Peeko says, with the readings below it. Built from sprite-sized pixels.
+// The board Peeko stands on, with the readings and all else there is to look at or to press.
+// What Peeko says is in Speech.qml. Built from sprite-sized pixels.
 Item {
-    id: bubble
+    id: panel
 
     required property PetView pet
-    /// Height of Peeko's face, which the tail points at.
-    required property real faceY
     readonly property real p: pet.pixel
     /// For small pictures, still whole pixels on the screen.
     readonly property real fine: Math.round(p * Screen.devicePixelRatio * 2 / 3) / Screen.devicePixelRatio
@@ -39,35 +38,24 @@ Item {
     readonly property bool open: opacity === 1 && content.opacity === 1
     /// What is on show. Follows the pet through a short fade, never at once.
     property bool settingsShown: false
-    property string said: ""
-    /// Where in the window those words lead, if anywhere.
-    property string section: ""
-    /// The question it answers with that.
+    /// The question Peeko answers in the chat.
     property string asked: ""
     /// What that answer has done to the notes about the user.
     property string change: ""
-    /// Those words belong to the chat. The layout changes with them, while they cannot be seen.
-    property bool chatting: false
     readonly property bool lookingAtChat: !settingsShown && pages.current === "chat"
     onLookingAtChatChanged: {
         stopTyping();
         pet.lookAtChat(lookingAtChat);
-        // The question comes and goes with the page, even when the words stay the same
-        tell();
+        ask();
     }
 
     function hear() {
-        said = pet.line;
-        section = pet.tipSection;
-        chatting = lookingAtChat;
-        asked = chatting ? pet.chatQuestion : "";
-        change = chatting ? pet.chatChange : "";
+        asked = pet.chatQuestion;
+        change = pet.chatChange;
     }
 
-    function tell() {
-        if (turning.running)
-            return;
-        if (open || changing.running)
+    function ask() {
+        if (open && lookingAtChat || changing.running)
             changing.restart();
         else
             hear();
@@ -77,16 +65,16 @@ Item {
         id: changing
 
         NumberAnimation {
-            target: head
+            target: question
             property: "opacity"
             to: 0
             duration: 90
         }
         ScriptAction {
-            script: bubble.hear()
+            script: panel.hear()
         }
         NumberAnimation {
-            target: head
+            target: question
             property: "opacity"
             to: 1
             duration: 120
@@ -95,28 +83,25 @@ Item {
 
     Behavior on tall {
         // Qt lays the rows out only once the bubble is visible. It opens at its size, not growing.
-        enabled: bubble.opacity === 1
+        enabled: panel.opacity === 1
         NumberAnimation {
             duration: 160
             easing.type: Easing.InOutQuad
         }
     }
     Connections {
-        target: bubble.pet
+        target: panel.pet
         function onSettingsOpenChanged() {
             turning.restart();
         }
         function onLanguageChosen() {
             turning.restart();
         }
-        function onLineChanged() {
-            bubble.tell();
-        }
         function onChatQuestionChanged() {
-            bubble.tell();
+            panel.ask();
         }
         function onChatChangeChanged() {
-            bubble.tell();
+            panel.ask();
         }
     }
     SequentialAnimation {
@@ -130,9 +115,8 @@ Item {
         }
         ScriptAction {
             script: {
-                bubble.pet.speak();
-                bubble.settingsShown = bubble.pet.settingsOpen;
-                bubble.hear();
+                panel.pet.speak();
+                panel.settingsShown = panel.pet.settingsOpen;
             }
         }
         PauseAnimation {
@@ -144,14 +128,10 @@ Item {
             to: 1
             duration: 90
         }
-        ScriptAction {
-            script: bubble.hear()
-        }
     }
-    y: Math.max(0, Math.min(parent.height - height, Math.round((faceY - height / 2) / p) * p))
 
     component Label: Text {
-        color: bubble.ink
+        color: panel.ink
         font.pixelSize: 13
         font.features: ({
                 "tnum": 1
@@ -177,7 +157,7 @@ Item {
             width: 50
             text: reading.name
             elide: Text.ElideRight
-            color: bubble.soft
+            color: panel.soft
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -194,14 +174,14 @@ Item {
                     width: 6
                     height: 9
                     // Something is never shown as nothing
-                    color: index >= Math.max(reading.value > 0 ? 1 : 0, Math.round(reading.value * blocks.count / 100)) ? bubble.empty : reading.alarming ? bubble.alarm : bubble.bar
+                    color: index >= Math.max(reading.value > 0 ? 1 : 0, Math.round(reading.value * blocks.count / 100)) ? panel.empty : reading.alarming ? panel.alarm : panel.bar
                 }
             }
         }
         Label {
             width: 38
             horizontalAlignment: Text.AlignRight
-            text: reading.instead || bubble.words.percent.arg(reading.value)
+            text: reading.instead || panel.words.percent.arg(reading.value)
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -209,7 +189,7 @@ Item {
             width: 38
             horizontalAlignment: Text.AlignRight
             text: reading.note
-            color: reading.alarming ? bubble.alarm : bubble.soft
+            color: reading.alarming ? panel.alarm : panel.soft
             font.weight: reading.alarming ? Font.DemiBold : Font.Normal
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -220,8 +200,8 @@ Item {
 
         /// One string per row. # is a pixel, other letters have a colour of their own.
         required property var picture
-        property real cell: bubble.p
-        property color tint: bubble.soft
+        property real cell: panel.p
+        property color tint: panel.soft
         readonly property var colours: ({
                 "#": tint,
                 "y": "#f2b84b",
@@ -255,14 +235,14 @@ Item {
 
         required property string name
         required property var picture
-        property real cell: bubble.p
+        property real cell: panel.p
         property real pictureX: 0
         property real pictureY: 0
         property bool lit: false
         signal pushed
 
         hoverEnabled: true
-        enabled: bubble.pet.talking
+        enabled: panel.pet.talking
         cursorShape: Qt.PointingHandCursor
         onClicked: pushed()
 
@@ -271,11 +251,11 @@ Item {
         Accessible.onPressAction: pushed()
 
         PixelPicture {
-            x: button.pictureX * bubble.p
-            y: button.pictureY * bubble.p
+            x: button.pictureX * panel.p
+            y: button.pictureY * panel.p
             picture: button.picture
             cell: button.cell
-            tint: button.containsMouse || button.lit ? bubble.bar : bubble.soft
+            tint: button.containsMouse || button.lit ? panel.bar : panel.soft
         }
     }
 
@@ -291,13 +271,13 @@ Item {
         height: 21
 
         function step(up) {
-            bubble.pet.stepSetting(option.index, up);
+            panel.pet.stepSetting(option.index, up);
         }
 
         Label {
             width: 140
             text: quick.option.name
-            color: bubble.soft
+            color: panel.soft
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -305,7 +285,7 @@ Item {
             visible: quick.toggles
             width: 159
             height: parent.height
-            enabled: bubble.pet.talking
+            enabled: panel.pet.talking
             cursorShape: Qt.PointingHandCursor
             onClicked: quick.step(true)
 
@@ -320,11 +300,11 @@ Item {
                 readonly property bool on: quick.option.chosen === 1
 
                 anchors.centerIn: parent
-                width: 11 * bubble.p
-                height: 5 * bubble.p
-                step: bubble.p
-                thick: bubble.p
-                tint: on ? bubble.bar : bubble.empty
+                width: 11 * panel.p
+                height: 5 * panel.p
+                step: panel.p
+                thick: panel.p
+                tint: on ? panel.bar : panel.empty
 
                 Behavior on tint {
                     ColorAnimation {
@@ -332,11 +312,11 @@ Item {
                     }
                 }
                 Rectangle {
-                    x: (track.on ? 7 : 1) * bubble.p
-                    y: bubble.p
-                    width: 3 * bubble.p
+                    x: (track.on ? 7 : 1) * panel.p
+                    y: panel.p
+                    width: 3 * panel.p
                     height: width
-                    color: track.on ? bubble.fill : bubble.soft
+                    color: track.on ? panel.fill : panel.soft
 
                     Behavior on x {
                         NumberAnimation {
@@ -357,7 +337,7 @@ Item {
             height: parent.height
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            text: bubble.pet.settingValues[quick.option.index]
+            text: panel.pet.settingValues[quick.option.index]
             font.weight: Font.DemiBold
         }
         Arrow {
@@ -404,11 +384,11 @@ Item {
 
         property bool current: false
         /// Its colour while nobody points at it.
-        property color calm: bubble.soft
+        property color calm: panel.soft
         readonly property bool hovered: area.containsMouse
         signal pushed
 
-        color: current || hovered ? bubble.bar : calm
+        color: current || hovered ? panel.bar : calm
         font.weight: Font.DemiBold
         height: 17
         verticalAlignment: Text.AlignVCenter
@@ -422,7 +402,7 @@ Item {
 
             anchors.fill: parent
             anchors.margins: -4
-            enabled: bubble.pet.talking
+            enabled: panel.pet.talking
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: tab.pushed()
@@ -442,16 +422,16 @@ Item {
     component Outside: Row {
         spacing: 8
         height: 17
-        visible: bubble.pet.sky !== ""
+        visible: panel.pet.sky !== ""
 
         Link {
             // Open-Meteo asks for a link next to its data. The settings name it.
             width: 50
             height: implicitHeight
-            text: bubble.words.outside
+            text: panel.words.outside
             target: "https://open-meteo.com/"
             // Looks like the names of the other rows
-            color: bubble.soft
+            color: panel.soft
             font.pixelSize: 13
             font.weight: Font.DemiBold
             font.underline: false
@@ -459,7 +439,7 @@ Item {
             Accessible.description: "Open-Meteo"
         }
         PixelPicture {
-            cell: Math.round(bubble.p * Screen.devicePixelRatio / 2) / Screen.devicePixelRatio
+            cell: Math.round(panel.p * Screen.devicePixelRatio / 2) / Screen.devicePixelRatio
             anchors.verticalCenter: parent.verticalCenter
             picture: ({
                     "clear": ["...y...", ".y...y.", "..yyy..", "y.yyy.y", "..yyy..", ".y...y.", "...y..."],
@@ -469,12 +449,12 @@ Item {
                     "rain": ["..###..", ".#####.", "#######", ".......", "b..b..b", ".......", ".b..b.."],
                     "snow": ["..###..", ".#####.", "#######", ".......", "w..w..w", ".......", ".w..w.."],
                     "storm": ["..###..", ".#####.", "#######", "...yy..", "..yy...", "...yy..", "...y..."]
-                })[bubble.pet.sky] ?? ["......."]
+                })[panel.pet.sky] ?? ["......."]
             Accessible.role: Accessible.Graphic
-            Accessible.name: bubble.pet.sky
+            Accessible.name: panel.pet.sky
         }
         Label {
-            text: bubble.pet.outside
+            text: panel.pet.outside
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -484,13 +464,13 @@ Item {
         id: agent
 
         required property int index
-        readonly property bool waiting: bubble.pet.agentStates[index] === "waiting"
+        readonly property bool waiting: panel.pet.agentStates[index] === "waiting"
 
         height: 17
 
         Label {
             width: 207
-            text: bubble.pet.agentFolders[agent.index] ?? ""
+            text: panel.pet.agentFolders[agent.index] ?? ""
             elide: Text.ElideRight
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
@@ -498,8 +478,8 @@ Item {
         Label {
             width: 92
             horizontalAlignment: Text.AlignRight
-            text: agent.waiting ? bubble.words.waits : bubble.words.works
-            color: agent.waiting ? bubble.alarm : bubble.soft
+            text: agent.waiting ? panel.words.waits : panel.words.works
+            color: agent.waiting ? panel.alarm : panel.soft
             font.weight: agent.waiting ? Font.DemiBold : Font.Normal
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -509,16 +489,16 @@ Item {
         id: rate
 
         required property int index
-        readonly property string change: bubble.pet.rateChanges[index] ?? ""
-        readonly property string graph: bubble.pet.rateGraphs[index] ?? ""
+        readonly property string change: panel.pet.rateChanges[index] ?? ""
+        readonly property string graph: panel.pet.rateGraphs[index] ?? ""
 
         height: 17
         spacing: 8
 
         Label {
             width: 62
-            text: bubble.pet.rateNames[rate.index] ?? ""
-            color: bubble.soft
+            text: panel.pet.rateNames[rate.index] ?? ""
+            color: panel.soft
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -539,14 +519,14 @@ Item {
                     width: 9
                     // A line, since full bars would make a small fall look like a crash
                     height: 3
-                    color: index === rate.graph.length - 1 ? bubble.bar : Qt.tint(bubble.fill, Qt.alpha(bubble.bar, 0.45))
+                    color: index === rate.graph.length - 1 ? panel.bar : Qt.tint(panel.fill, Qt.alpha(panel.bar, 0.45))
                 }
             }
         }
         Label {
             width: 68
             horizontalAlignment: Text.AlignRight
-            text: bubble.pet.ratePrices[rate.index] ?? ""
+            text: panel.pet.ratePrices[rate.index] ?? ""
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -554,7 +534,7 @@ Item {
             width: 64
             horizontalAlignment: Text.AlignRight
             text: rate.change
-            color: bubble.soft
+            color: panel.soft
             anchors.verticalCenter: parent.verticalCenter
         }
     }
@@ -565,7 +545,7 @@ Item {
             return "";
         const at = new Date(seconds * 1000);
         const soon = at - Date.now() < 20 * 3600 * 1000;
-        return at.toLocaleString(Qt.locale(bubble.words.locale), soon ? "HH:mm" : "ddd");
+        return at.toLocaleString(Qt.locale(panel.words.locale), soon ? "HH:mm" : "ddd");
     }
 
     component Field: Rectangle {
@@ -575,12 +555,12 @@ Item {
         /// Stands there while nobody writes.
         property string value: ""
         property string hint: ""
-        readonly property bool typing: bubble.typing
-        readonly property string content: typing ? bubble.input.displayText : value
+        readonly property bool typing: panel.typing
+        readonly property string content: typing ? panel.input.displayText : value
         signal sent
 
         height: 21
-        color: bubble.empty
+        color: panel.empty
 
         Item {
             id: room
@@ -599,14 +579,14 @@ Item {
                 elide: field.typing ? Text.ElideNone : Text.ElideRight
                 anchors.verticalCenter: parent.verticalCenter
                 text: field.content || (field.typing ? "" : field.hint)
-                color: field.content ? bubble.ink : bubble.soft
+                color: field.content ? panel.ink : panel.soft
                 font.weight: Font.DemiBold
             }
             TextMetrics {
                 id: before
 
                 font: written.font
-                text: field.typing ? bubble.input.displayText.slice(0, bubble.input.cursorPosition) : ""
+                text: field.typing ? panel.input.displayText.slice(0, panel.input.cursorPosition) : ""
             }
             Rectangle {
                 id: caret
@@ -616,7 +596,7 @@ Item {
                 y: 4
                 width: 2
                 height: 13
-                color: bubble.bar
+                color: panel.bar
 
                 SequentialAnimation on opacity {
                     running: caret.visible
@@ -638,18 +618,18 @@ Item {
         }
         MouseArea {
             anchors.fill: parent
-            enabled: bubble.pet.talking && field.enabled
+            enabled: panel.pet.talking && field.enabled
             cursorShape: Qt.IBeamCursor
-            onClicked: bubble.startTyping()
+            onClicked: panel.startTyping()
 
             Accessible.role: Accessible.EditableText
             Accessible.name: field.name
         }
         PixelButton {
             anchors.right: parent.right
-            width: 9 * bubble.p
+            width: 9 * panel.p
             height: parent.height
-            name: bubble.words.send
+            name: panel.words.send
             picture: ["..#..", "...#.", "#####", "...#.", "..#.."]
             pictureX: 2
             pictureY: 1
@@ -670,12 +650,12 @@ Item {
         PixelPicture {
             anchors.verticalCenter: parent.verticalCenter
             picture: ["#..", ".#.", "..#", ".#.", "#.."]
-            cell: bubble.fine
-            tint: bubble.bar
+            cell: panel.fine
+            tint: panel.bar
         }
         Tab {
             text: hint.text
-            calm: bubble.ink
+            calm: panel.ink
             onPushed: hint.pushed()
         }
     }
@@ -719,16 +699,16 @@ Item {
     }
 
     Connections {
-        target: bubble.input
+        target: panel.input
         function onAccepted() {
-            bubble.send();
+            panel.send();
         }
     }
     Connections {
-        target: bubble.pet
+        target: panel.pet
         function onTalkingChanged() {
-            if (!bubble.pet.talking)
-                bubble.stopTyping();
+            if (!panel.pet.talking)
+                panel.stopTyping();
         }
     }
     onVisibleChanged: {
@@ -743,20 +723,20 @@ Item {
             id: shell
 
             required property int modelData
-            readonly property color shade: modelData === 0 ? bubble.line : bubble.fill
+            readonly property color shade: modelData === 0 ? panel.line : panel.fill
 
-            x: modelData * bubble.p
-            y: modelData * bubble.p
-            width: bubble.width - 2 * x
-            height: bubble.height - 2 * y
+            x: modelData * panel.p
+            y: modelData * panel.p
+            width: panel.width - 2 * x
+            height: panel.height - 2 * y
 
             Repeater {
                 model: 3
                 Rectangle {
                     required property int index
 
-                    x: index * bubble.p
-                    y: (2 - index) * bubble.p
+                    x: index * panel.p
+                    y: (2 - index) * panel.p
                     width: shell.width - 2 * x
                     height: shell.height - 2 * y
                     color: shell.shade
@@ -764,25 +744,19 @@ Item {
             }
         }
     }
-    Tail {
-        x: parent.width
-        y: Math.round((bubble.faceY - bubble.y) / p) * p
-        p: bubble.p
-    }
-
     Column {
         id: content
 
         readonly property real room: height + 24
 
         // Holds on to the top while the bubble grows or shrinks around it
-        y: 12 + (Math.ceil(room / bubble.p) * bubble.p - room) / 2
+        y: 12 + (Math.ceil(room / panel.p) * panel.p - room) / 2
         anchors.horizontalCenter: parent.horizontalCenter
         width: 299
         spacing: 5
         // Together with `tall`, so that the words never run ahead of the bubble
         move: Transition {
-            enabled: bubble.open
+            enabled: panel.open
             NumberAnimation {
                 property: "y"
                 duration: 160
@@ -791,333 +765,313 @@ Item {
         }
 
         Item {
-            id: top
-
-            /// The chat fills the empty part below with its answer, so the tabs stay in place.
-            readonly property real usual: line.single + content.spacing + pages.height
-            readonly property real wanted: head.height + content.spacing + (bubble.chatting ? chat.height : pages.height)
-
             width: parent.width
-            height: bubble.settingsShown ? head.height : bubble.chatting ? Math.max(usual, wanted) : wanted
+            // The buttons are next to it
+            height: 17
 
-            Column {
-                id: head
+            Row {
+                visible: !panel.settingsShown
+                spacing: 11
 
-                // Leaves the corner to the buttons
-                width: parent.width - 16 * bubble.p
-                spacing: content.spacing
-
-                Row {
-                    visible: bubble.asked !== ""
-                    spacing: 10
-
-                    Label {
-                        width: head.width - 4 * bubble.p - (mark.visible ? mark.width + parent.spacing : 0)
-                        height: 17
-                        verticalAlignment: Text.AlignVCenter
-                        text: bubble.words.you + " " + bubble.asked.replace(/\s+/g, " ")
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        color: bubble.soft
-                    }
-                    Row {
-                        id: mark
-
-                        visible: bubble.change !== ""
-                        spacing: 5
-
-                        PixelPicture {
-                            anchors.verticalCenter: parent.verticalCenter
-                            cell: bubble.fine
-                            // A bookmark, empty once something is forgotten
-                            picture: bubble.change === "noted" ? ["#####", "#####", "#####", "#####", "#####", "##.##", "#...#"] : ["#####", "#...#", "#...#", "#...#", "#.#.#", "##.##", "#...#"]
-                            tint: bubble.bar
-                        }
-                        Tab {
-                            text: bubble.change === "noted" ? bubble.words.noted : bubble.words.forgotten
-                            calm: bubble.bar
-                            font.underline: hovered
-                            onPushed: bubble.wanted("memory")
-                        }
+                Tab {
+                    text: panel.words.computer
+                    current: pages.current === "computer"
+                    onPushed: pages.wanted = "computer"
+                }
+                Tab {
+                    visible: panel.pet.agentsShown
+                    text: panel.words.agents
+                    current: pages.current === "agents"
+                    onPushed: {
+                        pages.wanted = "agents";
+                        panel.pet.lookAtAgents();
                     }
                 }
-                Said {
-                    id: line
+                Tab {
+                    visible: panel.pet.ratesShown
+                    text: panel.words.rates
+                    current: pages.current === "rates"
+                    onPushed: pages.wanted = "rates"
+                }
+                Tab {
+                    visible: panel.pet.chatShown
+                    text: panel.words.chat
+                    current: pages.current === "chat"
+                    onPushed: pages.wanted = "chat"
+                }
+            }
+            Label {
+                visible: panel.settingsShown
+                height: parent.height
+                verticalAlignment: Text.AlignVCenter
+                text: panel.words.settings
+                color: panel.bar
+                font.weight: Font.DemiBold
+            }
+        }
+        Item {
+            width: parent.width
+            height: panel.fine + 2
 
-                    readonly property real single: Math.ceil(metrics.height) + bottomPadding
+            Rectangle {
+                width: parent.width
+                height: panel.fine
+                color: panel.empty
+            }
+        }
+        Item {
+            id: pages
 
-                    width: parent.width
-                    text: bubble.said
-                    section: bubble.section
-                    enabled: bubble.pet.talking
-                    font.pixelSize: text.length > 160 ? 13 : 15
-                    font.features: ({
-                            "tnum": 1
-                        })
-                    bottomPadding: 3
-                    onPushed: bubble.wanted(section)
+            property string wanted: "computer"
+            readonly property string current: wanted === "agents" && panel.pet.agentsShown || wanted === "rates" && panel.pet.ratesShown || wanted === "chat" && panel.pet.chatShown ? wanted : "computer"
 
-                    FontMetrics {
-                        id: metrics
+            visible: !panel.settingsShown
+            width: parent.width
+            // All are equally tall, so the tabs stay under the pointer
+            height: Math.max(computer.height, panel.pet.agentsShown ? others.height : 0, panel.pet.ratesShown ? money.height : 0, panel.pet.chatShown ? chat.most : 0)
+            Page {
+                id: computer
 
-                        font.family: line.font.family
-                        font.pixelSize: 15
-                        font.weight: Font.Bold
+                current: pages.current === "computer"
+
+                Reading {
+                    name: "CPU"
+                    value: panel.pet.cpu
+                    temperature: panel.pet.cpuTemp
+                    alarming: panel.pet.cpuHot
+                }
+                Reading {
+                    name: "iGPU"
+                    value: panel.pet.integrated
+                    temperature: panel.pet.integratedTemp
+                }
+                Reading {
+                    name: panel.pet.gpuLabel
+                    value: panel.pet.gpu
+                    temperature: panel.pet.gpuTemp
+                    alarming: panel.pet.gpuHot
+                    instead: panel.pet.gpuAsleep ? panel.words.asleep : ""
+                }
+                Reading {
+                    name: "RAM"
+                    value: panel.pet.ram
+                }
+                Reading {
+                    name: panel.words.battery
+                    value: panel.pet.battery
+                }
+                Outside {}
+            }
+            Page {
+                id: others
+
+                current: pages.current === "agents"
+
+                Repeater {
+                    model: panel.pet.agentFolders.length
+                    Agent {}
+                }
+                Label {
+                    visible: text !== ""
+                    height: 17
+                    verticalAlignment: Text.AlignVCenter
+                    text: panel.pet.agentsNote
+                    color: panel.soft
+                }
+                Repeater {
+                    model: panel.pet.limitNames.length
+                    Reading {
+                        required property int index
+
+                        name: panel.pet.limitNames[index] ?? ""
+                        value: Number(panel.pet.limitValues[index] ?? -1)
+                        alarming: value >= 90
+                        note: panel.moment(panel.pet.limitResets[index] ?? "")
                     }
                 }
             }
-            Item {
-                id: pages
+            Page {
+                id: chat
 
-                property string wanted: "computer"
-                readonly property string current: wanted === "agents" && bubble.pet.agentsShown || wanted === "rates" && bubble.pet.ratesShown || wanted === "chat" && bubble.pet.chatShown ? wanted : "computer"
+                /// With what a missing key means, which is the longest.
+                readonly property real most: 86 + spacing + 21
+                readonly property string offer: panel.pet.chatOffer
+                readonly property bool keyless: offer === "add_key"
 
-                visible: !bubble.settingsShown
-                width: parent.width
-                // All are equally tall, so the tabs stay under the pointer
-                height: Math.max(computer.height, bubble.pet.agentsShown ? others.height : 0, bubble.pet.ratesShown ? money.height : 0, bubble.pet.chatShown ? chat.most : 0)
-                y: (bubble.chatting ? line.single : head.height) + content.spacing
+                // The place to write stays at the bottom
+                y: pages.height - height
+                current: pages.current === "chat"
 
-                Behavior on y {
-                    enabled: bubble.open
-                    NumberAnimation {
-                        duration: 160
-                        easing.type: Easing.InOutQuad
-                    }
-                }
-
-                Page {
-                    id: computer
-
-                    current: pages.current === "computer"
-
-                    Reading {
-                        name: "CPU"
-                        value: bubble.pet.cpu
-                        temperature: bubble.pet.cpuTemp
-                        alarming: bubble.pet.cpuHot
-                    }
-                    Reading {
-                        name: "iGPU"
-                        value: bubble.pet.integrated
-                        temperature: bubble.pet.integratedTemp
-                    }
-                    Reading {
-                        name: bubble.pet.gpuLabel
-                        value: bubble.pet.gpu
-                        temperature: bubble.pet.gpuTemp
-                        alarming: bubble.pet.gpuHot
-                        instead: bubble.pet.gpuAsleep ? bubble.words.asleep : ""
-                    }
-                    Reading {
-                        name: "RAM"
-                        value: bubble.pet.ram
-                    }
-                    Reading {
-                        name: bubble.words.battery
-                        value: bubble.pet.battery
-                    }
-                    Outside {}
-                }
-                Page {
-                    id: others
-
-                    current: pages.current === "agents"
-
-                    Repeater {
-                        model: bubble.pet.agentFolders.length
-                        Agent {}
-                    }
-                    Label {
-                        visible: text !== ""
-                        height: 17
-                        verticalAlignment: Text.AlignVCenter
-                        text: bubble.pet.agentsNote
-                        color: bubble.soft
-                    }
-                    Repeater {
-                        model: bubble.pet.limitNames.length
-                        Reading {
-                            required property int index
-
-                            name: bubble.pet.limitNames[index] ?? ""
-                            value: Number(bubble.pet.limitValues[index] ?? -1)
-                            alarming: value >= 90
-                            note: bubble.moment(bubble.pet.limitResets[index] ?? "")
-                        }
-                    }
-                }
-                Page {
-                    id: chat
-
-                    /// With what a missing key means, which is the longest beside an answer.
-                    readonly property real most: 86 + spacing + 21
-                    /// Stays at the bottom, whatever happens above.
-                    property real floor: top.height
-                    readonly property string offer: bubble.pet.chatOffer
-                    readonly property bool keyless: offer === "add_key"
-
-                    Behavior on floor {
-                        enabled: bubble.open
-                        NumberAnimation {
-                            duration: 160
-                            easing.type: Easing.InOutQuad
-                        }
-                    }
-
-                    y: floor - pages.y - height
-                    current: pages.current === "chat"
+                Item {
+                    width: parent.width
+                    height: 86
 
                     Item {
+                        id: question
+
                         width: parent.width
-                        // The hints and what a missing key means need room, an answer brings its own
-                        height: chat.offer === "" ? 0 : chat.offer === "retry" || chat.offer === "new_key" ? 17 : 86
+                        height: Math.max(17, asking.height)
+                        // Right above the place to write, or above what there is to press
+                        y: parent.height - height - (chat.offer === "" ? 0 : 22)
+                        visible: panel.asked !== "" && !chat.keyless
 
-                        Fading {
-                            shown: chat.offer === "hints" && !(bubble.typing ? bubble.input.displayText : bubble.draft)
-
-                            Hint {
-                                text: bubble.words.hint_computer
-                                onPushed: bubble.pet.ask(text)
-                            }
-                            Hint {
-                                visible: bubble.pet.sky !== ""
-                                text: bubble.words.hint_outside
-                                onPushed: bubble.pet.ask(text)
-                            }
-                            Hint {
-                                text: bubble.words.hint_day
-                                onPushed: bubble.pet.ask(text)
-                            }
-                        }
-                        Fading {
-                            shown: chat.offer === "retry"
-
-                            Hint {
-                                text: bubble.words.retry
-                                onPushed: bubble.pet.askAgain()
-                            }
-                        }
-                        Fading {
-                            shown: chat.offer === "new_key"
-
-                            Hint {
-                                text: bubble.words.new_key
-                                onPushed: bubble.wanted("chat")
-                            }
-                        }
-                        Fading {
-                            shown: chat.keyless
-
-                            Label {
-                                width: content.width
-                                wrapMode: Text.WordWrap
-                                text: bubble.words.key_about
-                                color: bubble.soft
-                            }
-                            Hint {
-                                text: bubble.words.add_key
-                                onPushed: bubble.wanted("chat")
-                            }
-                        }
-                    }
-                    Field {
-                        width: content.width
-                        name: bubble.words.write
-                        hint: name
-                        value: bubble.draft
-                        enabled: !chat.keyless
-                        opacity: chat.keyless ? 0 : 1
-                        onSent: bubble.send()
-
-                        Behavior on opacity {
+                        Behavior on y {
+                            enabled: panel.open && question.opacity === 1
                             NumberAnimation {
                                 duration: 120
                             }
                         }
+
+                        Label {
+                            id: asking
+
+                            width: parent.width - (mark.visible ? mark.width + 10 : 0)
+                            text: panel.words.you + " " + panel.asked.replace(/\s+/g, " ")
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            maximumLineCount: chat.offer === "" ? 4 : 3
+                            elide: Text.ElideRight
+                            color: panel.soft
+                        }
+                        Row {
+                            id: mark
+
+                            anchors.right: parent.right
+                            visible: panel.change !== ""
+                            spacing: 5
+
+                            PixelPicture {
+                                anchors.verticalCenter: parent.verticalCenter
+                                cell: panel.fine
+                                // A bookmark, empty once something is forgotten
+                                picture: panel.change === "noted" ? ["#####", "#####", "#####", "#####", "#####", "##.##", "#...#"] : ["#####", "#...#", "#...#", "#...#", "#.#.#", "##.##", "#...#"]
+                                tint: panel.bar
+                            }
+                            Tab {
+                                text: panel.change === "noted" ? panel.words.noted : panel.words.forgotten
+                                calm: panel.bar
+                                font.underline: hovered
+                                onPushed: panel.wanted("memory")
+                            }
+                        }
+                    }
+
+                    Fading {
+                        anchors.bottom: parent.bottom
+                        shown: chat.offer === "hints" && !(panel.typing ? panel.input.displayText : panel.draft)
+
+                        Hint {
+                            text: panel.words.hint_computer
+                            onPushed: panel.pet.ask(text)
+                        }
+                        Hint {
+                            visible: panel.pet.sky !== ""
+                            text: panel.words.hint_outside
+                            onPushed: panel.pet.ask(text)
+                        }
+                        Hint {
+                            text: panel.words.hint_day
+                            onPushed: panel.pet.ask(text)
+                        }
+                    }
+                    Fading {
+                        anchors.bottom: parent.bottom
+                        shown: chat.offer === "retry"
+
+                        Hint {
+                            text: panel.words.retry
+                            onPushed: panel.pet.askAgain()
+                        }
+                    }
+                    Fading {
+                        anchors.bottom: parent.bottom
+                        shown: chat.offer === "new_key"
+
+                        Hint {
+                            text: panel.words.new_key
+                            onPushed: panel.wanted("chat")
+                        }
+                    }
+                    Fading {
+                        anchors.bottom: parent.bottom
+                        shown: chat.keyless
+
+                        Label {
+                            width: content.width
+                            wrapMode: Text.WordWrap
+                            text: panel.words.key_about
+                            color: panel.soft
+                        }
+                        Hint {
+                            text: panel.words.add_key
+                            onPushed: panel.wanted("chat")
+                        }
                     }
                 }
-                Page {
-                    id: money
+                Field {
+                    width: content.width
+                    name: panel.words.write
+                    hint: name
+                    value: panel.draft
+                    enabled: !chat.keyless
+                    opacity: chat.keyless ? 0 : 1
+                    onSent: panel.send()
 
-                    current: pages.current === "rates"
-
-                    Repeater {
-                        model: bubble.pet.rateNames.length
-                        Rate {}
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: 120
+                        }
                     }
-                    Row {
+                }
+            }
+            Page {
+                id: money
+
+                current: pages.current === "rates"
+
+                Repeater {
+                    model: panel.pet.rateNames.length
+                    Rate {}
+                }
+                Row {
+                    height: 17
+                    spacing: 4
+
+                    Label {
                         height: 17
-                        spacing: 4
-
-                        Label {
-                            height: 17
-                            verticalAlignment: Text.AlignVCenter
-                            text: bubble.pet.ratesNote
-                            color: bubble.soft
-                            font.pixelSize: 11
-                        }
-                        Label {
-                            visible: source.visible
-                            height: 17
-                            verticalAlignment: Text.AlignVCenter
-                            text: bubble.words.data_by
-                            color: bubble.soft
-                            font.pixelSize: 11
-                        }
-                        Link {
-                            id: source
-
-                            visible: bubble.pet.rateNames.length > 0
-                            text: "Frankfurter"
-                            target: "https://frankfurter.dev/"
-                        }
+                        verticalAlignment: Text.AlignVCenter
+                        text: panel.pet.ratesNote
+                        color: panel.soft
+                        font.pixelSize: 11
                     }
                     Label {
                         visible: source.visible
                         height: 17
                         verticalAlignment: Text.AlignVCenter
-                        text: bubble.words.graph_about
-                        color: bubble.soft
+                        text: panel.words.data_by
+                        color: panel.soft
                         font.pixelSize: 11
                     }
-                }
-            }
-        }
-        Row {
-            visible: !bubble.settingsShown && (bubble.pet.agentsShown || bubble.pet.ratesShown || bubble.pet.chatShown)
-            topPadding: 3
-            spacing: 16
+                    Link {
+                        id: source
 
-            Tab {
-                text: bubble.words.computer
-                current: pages.current === "computer"
-                onPushed: pages.wanted = "computer"
-            }
-            Tab {
-                visible: bubble.pet.agentsShown
-                text: bubble.words.agents
-                current: pages.current === "agents"
-                onPushed: {
-                    pages.wanted = "agents";
-                    bubble.pet.lookAtAgents();
+                        visible: panel.pet.rateNames.length > 0
+                        text: "Frankfurter"
+                        target: "https://frankfurter.dev/"
+                    }
                 }
-            }
-            Tab {
-                visible: bubble.pet.ratesShown
-                text: bubble.words.rates
-                current: pages.current === "rates"
-                onPushed: pages.wanted = "rates"
-            }
-            Tab {
-                visible: bubble.pet.chatShown
-                text: bubble.words.chat
-                current: pages.current === "chat"
-                onPushed: pages.wanted = "chat"
+                Label {
+                    visible: source.visible
+                    height: 17
+                    verticalAlignment: Text.AlignVCenter
+                    text: panel.words.graph_about
+                    color: panel.soft
+                    font.pixelSize: 11
+                }
             }
         }
         Column {
-            visible: bubble.settingsShown
+            visible: panel.settingsShown
             spacing: parent.spacing + 2
 
             Quick {
@@ -1140,17 +1094,17 @@ Item {
 
                 PixelPicture {
                     anchors.verticalCenter: all.verticalCenter
-                    cell: bubble.fine
+                    cell: panel.fine
                     picture: ["#########", "#########", "#.......#", "#.......#", "#.......#", "#########"]
-                    tint: bubble.bar
+                    tint: panel.bar
                 }
                 Tab {
                     id: all
 
-                    text: bubble.words.all_settings
-                    calm: bubble.bar
+                    text: panel.words.all_settings
+                    calm: panel.bar
                     font.underline: hovered
-                    onPushed: bubble.wanted("")
+                    onPushed: panel.wanted("")
                 }
             }
         }
@@ -1163,7 +1117,7 @@ Item {
 
         spacing: content.spacing
         add: Transition {
-            enabled: bubble.open
+            enabled: panel.open
             SequentialAnimation {
                 PropertyAction {
                     property: "opacity"
@@ -1183,14 +1137,8 @@ Item {
         opacity: current ? 1 : 0
 
         Behavior on opacity {
-            SequentialAnimation {
-                PauseAnimation {
-                    // An answer reaches into the page and has to leave first
-                    duration: page !== chat && bubble.chatting ? 90 : 0
-                }
-                NumberAnimation {
-                    duration: 120
-                }
+            NumberAnimation {
+                duration: 120
             }
         }
     }
@@ -1199,33 +1147,33 @@ Item {
         id: closeButton
 
         anchors.right: parent.right
-        width: 12 * bubble.p
-        height: 13 * bubble.p
-        name: bubble.words.close
+        width: 12 * panel.p
+        height: 13 * panel.p
+        name: panel.words.close
         picture: ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"]
         pictureX: 3
         pictureY: 4
-        onPushed: bubble.pet.close()
+        onPushed: panel.pet.close()
     }
     component HeadButton: PixelButton {
         anchors.right: closeButton.left
-        width: 10 * bubble.p
-        height: 13 * bubble.p
-        onPushed: bubble.pet.toggleSettings()
+        width: 10 * panel.p
+        height: 13 * panel.p
+        onPushed: panel.pet.toggleSettings()
     }
     HeadButton {
-        visible: !bubble.settingsShown
-        name: bubble.words.settings
+        visible: !panel.settingsShown
+        name: panel.words.settings
         // Teeth need finer pixels than the rest, still whole ones on the screen
-        cell: Math.round(bubble.p * Screen.devicePixelRatio / 2) / Screen.devicePixelRatio
+        cell: Math.round(panel.p * Screen.devicePixelRatio / 2) / Screen.devicePixelRatio
         picture: [".....###.....", ".##..###..##.", ".###########.", "..###...###..", "..##.....##..", "###.......###", "###.......###", "###.......###", "..##.....##..", "..###...###..", ".###########.", ".##..###..##.", ".....###....."]
         pictureX: 1
         // Level with the middle of the close button
-        pictureY: Math.round(6.5 * (bubble.p - cell) * Screen.devicePixelRatio) / Screen.devicePixelRatio / bubble.p
+        pictureY: Math.round(6.5 * (panel.p - cell) * Screen.devicePixelRatio) / Screen.devicePixelRatio / panel.p
     }
     HeadButton {
-        visible: bubble.settingsShown
-        name: bubble.words.back
+        visible: panel.settingsShown
+        name: panel.words.back
         picture: ["..#...", ".#....", "######", ".#....", "..#..."]
         pictureX: 2
         pictureY: 4

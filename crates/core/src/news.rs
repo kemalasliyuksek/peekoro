@@ -284,6 +284,15 @@ impl Reporter {
             .min_by_key(|story| (story.is_over(now), story.topic, story.id))
     }
 
+    /// Whether all there is has been told, so that a tip may have its turn. An agent can wait for
+    /// hours, and while Peeko hides it is enough that it came out for that once.
+    pub fn is_told(&self, out: bool, now: u64) -> bool {
+        self.current(now).is_none_or(|story| {
+            let shown = !out && story.called && now.saturating_sub(story.born) >= TELL_FOR;
+            story.topic == Topic::Waits && (story.is_over(now) || shown)
+        })
+    }
+
     /// Something to come out for, once for every story.
     pub fn call(&mut self) -> Option<Act> {
         let weather = self.weather;
@@ -530,6 +539,33 @@ mod tests {
         assert_ne!(line(&reporter, old + 6), "");
         reporter.update(&settings, false, false, old + 7);
         assert_eq!(line(&reporter, old + 7), "", "read, and Peeko has left");
+    }
+
+    #[test]
+    fn an_agent_that_waits_for_hours_leaves_room_for_a_tip() {
+        let settings = Settings::default();
+        let mut reporter = Reporter::default();
+        assert!(reporter.is_told(true, NOW));
+        reporter.meet(&[session("a", Waiting)], NOW);
+        reporter.update(&settings, false, false, NOW + 10);
+        assert!(
+            !reporter.is_told(false, NOW + 100),
+            "Peeko has not come out for it"
+        );
+        assert_eq!(reporter.call(), Some(Act::Ask));
+        assert!(!reporter.is_told(false, NOW + 9 + TELL_FOR));
+        assert!(reporter.is_told(false, NOW + 10 + TELL_FOR));
+        let read = NOW + 200;
+        reporter.update(&settings, true, true, read);
+        assert!(!reporter.is_told(true, read + TELL_FOR - 1));
+        assert!(reporter.is_told(true, read + TELL_FOR));
+        assert_ne!(line(&reporter, read + TELL_FOR), "", "it still waits");
+        // Other news comes first again
+        reporter.measure(&[limit(50)], read);
+        reporter.measure(&[limit(82)], read + 40);
+        assert!(!reporter.is_told(true, read + 40));
+        assert!(reporter.call().is_some());
+        assert!(!reporter.is_told(false, read + 400));
     }
 
     #[test]

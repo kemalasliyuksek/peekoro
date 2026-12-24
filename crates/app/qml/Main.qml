@@ -7,7 +7,10 @@ QtObject {
     readonly property PetView pet: App.pet
     property bool ready: false
     readonly property int stageHeight: Math.ceil(pet.stageHeight * pet.pixel)
-    readonly property int topMargin: pet.topMargin(stage.Screen.height, stageHeight, anchor)
+    readonly property int topMargin: pet.topMargin(stage.Screen.height, stageHeight, Math.ceil(below * pet.pixel), anchor)
+    /// How far the panel can reach below Peeko's stage, and long answers above it, in sprite pixels.
+    readonly property int below: 60
+    readonly property int above: 14
     // Peeko's place on the edge. Follows the setting once nobody presses its arrows any more:
     // they move along, away from under the pointer.
     property real anchor: 0
@@ -106,7 +109,7 @@ QtObject {
     function openWindow(section) {
         study.active = true;
         study.item.open(section);
-        // The bubble would cover the window
+        // The panel would cover the window
         pet.close();
     }
 
@@ -157,33 +160,33 @@ QtObject {
         height: 1
         topMargin: root.topMargin
         takesFocus: true
-        visible: root.ready && root.pet.talking && (bubble.typing || root.touched && root.pet.closesOutside)
+        visible: root.ready && root.pet.talking && (panel.typing || root.touched && root.pet.closesOutside)
         onVisibleChanged: held = false
         onActiveChanged: {
             if (active)
                 held = true;
             else if (held && visible)
-                Qt.callLater(root.pet.closesOutside ? root.pet.close : bubble.stopTyping);
+                Qt.callLater(root.pet.closesOutside ? root.pet.close : panel.stopTyping);
         }
 
         TextInput {
             id: written
 
             focus: true
-            readOnly: !bubble.typing
-            maximumLength: bubble.longest
-            Keys.onEscapePressed: bubble.stopTyping()
+            readOnly: !panel.typing
+            maximumLength: panel.longest
+            Keys.onEscapePressed: panel.stopTyping()
         }
     }
 
     // Always on the screen, holding just the paw tips while the pet hides. Opening a window for
     // each visit would let the desktop fade and scale it.
     readonly property EdgeWindow stage: EdgeWindow {
-        // Room for the bubble is always there: resizing would blink. Clicks go through it.
+        // Room for the bubble and the panel is always there: resizing would blink. Clicks go through it.
         width: Math.ceil((root.pet.stageWidth + 115) * root.pet.pixel)
-        height: Math.ceil((root.pet.stageHeight + 16) * root.pet.pixel)
-        topMargin: root.pet.topMargin(Screen.height, height, root.anchor)
-        /// Where Peeko's part begins. At the ends of the edge the room is on one side only.
+        height: Math.ceil((root.above + root.pet.stageHeight + root.below) * root.pet.pixel)
+        topMargin: Math.max(0, root.topMargin - root.above * root.pet.pixel)
+        /// Where Peeko's part begins. At the top of the edge there is less room above.
         readonly property real petTop: Math.round((root.topMargin - topMargin) / root.pet.pixel) * root.pet.pixel
         visible: root.ready
         onClosing: root.reopen()
@@ -196,20 +199,21 @@ QtObject {
             readonly property bool near: containsMouse || whisper.hovered
             onNearChanged: root.pet.setHovered(near)
             onClicked: mouse => {
-                // Clicks on the bubble are not meant for Peeko
-                if (!root.pet.talking || mouse.x > bubble.x + bubble.width)
+                // Clicks on what it says or stands on are not meant for Peeko
+                const beside = [speech, panel].some(item => item.contains(mapToItem(item, mouse.x, mouse.y)));
+                if (!root.pet.talking || !beside)
                     root.pet.click();
             }
         }
 
-        Bubble {
-            id: bubble
+        Panel {
+            id: panel
 
             pet: root.pet
             input: written
             onWanted: section => root.openWindow(section)
-            faceY: stage.petTop + 38 * root.pet.pixel
-            x: parent.width - (root.pet.stageWidth + 114) * root.pet.pixel
+            x: parent.width - width - 2 * root.pet.pixel
+            y: stage.petTop + root.pet.ground * root.pet.pixel
             opacity: root.pet.talking ? 1 : 0
             visible: opacity > 0
 
@@ -218,13 +222,29 @@ QtObject {
                     duration: 120
                 }
             }
-            Binding {
-                target: root.pet
-                property: "bubble"
-                value: {
-                    const shown = root.pet.whispering ? whisper : bubble;
-                    return Qt.rect(shown.x, shown.y, shown.width, shown.height);
-                }
+        }
+
+        Speech {
+            id: speech
+
+            pet: root.pet
+            faceY: stage.petTop + 40 * root.pet.pixel
+            floor: panel.y - 2 * root.pet.pixel
+            edge: parent.width - (root.pet.stageWidth - 2) * root.pet.pixel
+            onWanted: section => root.openWindow(section)
+        }
+
+        Binding {
+            target: root.pet
+            property: "panel"
+            value: Qt.rect(panel.x, panel.y, panel.width, panel.height)
+        }
+        Binding {
+            target: root.pet
+            property: "bubble"
+            value: {
+                const shown = root.pet.whispering ? whisper : speech;
+                return Qt.rect(shown.x, shown.y, shown.width, shown.height);
             }
         }
 
@@ -232,7 +252,7 @@ QtObject {
             id: whisper
 
             p: root.pet.pixel
-            faceY: bubble.faceY
+            faceY: stage.petTop + 38 * root.pet.pixel
             edge: parent.width - root.pet.peekReach * p
             onWanted: section => root.openWindow(section)
         }

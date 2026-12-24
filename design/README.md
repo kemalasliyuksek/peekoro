@@ -83,6 +83,10 @@ While a question from the chat is open, Peeko thinks: a cloud grows (`ponder`) a
 
 The cloud never comes or goes at once. When nobody waits for the thought any more, or something else is more urgent, it shrinks the way it grew. A click does not disturb the thinking, but it cuts the talking short. The cloud takes no clicks.
 
+## Bubble and panel
+
+The bubble has only what Peeko says, with its tail at the mouth. Everything to read or to press is in the panel below, and Peeko stands on it: the shadow (row 41 of a pose) lies on its upper edge, so nothing is drawn below that row.
+
 ## Tips
 
 When the setting allows it, Peeko looks around the edge every few hours with a tip in a small bubble. It comes out as always, and only its mouth moves while the bubble is there (`peek_talk`). News takes its place at once.

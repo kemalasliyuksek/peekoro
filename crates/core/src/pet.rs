@@ -21,6 +21,8 @@ const PEEK_WIDTH: i32 = 52;
 const POSE_WIDTH: i32 = 52;
 const POSE_TOP: i32 = 14;
 const OUT_X: i32 = 2;
+/// What Peeko stands on outside. Its shadow falls onto the edge of that.
+pub const GROUND: i32 = 55;
 /// The peek sheet starts with the paws letting go of the edge, then the frame that looks like
 /// the resting hint, then the way out. Everything from `PEEK_LOOP` on repeats.
 const PEEK_HINT: usize = 2;

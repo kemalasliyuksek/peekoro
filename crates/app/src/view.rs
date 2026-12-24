@@ -14,7 +14,7 @@ use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
 use peekoro_core::chat::{Access, Chat, Offer, Sight, Trouble};
 use peekoro_core::memory::{Change, Notes};
 use peekoro_core::news::Reporter;
-use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet, peek_reach};
+use peekoro_core::pet::{GROUND, Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet, peek_reach};
 use peekoro_core::placement::top_margin;
 use peekoro_core::rates::{self, Rates, written_change};
 use peekoro_core::settings::{Closing, Setting, Settings, Theme};
@@ -115,6 +115,7 @@ pub mod ffi {
             top: f64,
             pixel: f64,
             bubble: &QRectF,
+            panel: &QRectF,
         );
 
         #[namespace = "peekoro"]
@@ -138,6 +139,8 @@ pub mod ffi {
         #[qproperty(f64, pixel, READ, NOTIFY)]
         #[qproperty(i32, stage_width, READ, CONSTANT)]
         #[qproperty(i32, stage_height, READ, CONSTANT)]
+        /// Where in the stage the panel begins.
+        #[qproperty(i32, ground, READ, CONSTANT)]
         /// Every sheet there is, to load them all before they are needed.
         #[qproperty(QStringList, sheets, READ, CONSTANT)]
         #[qproperty(QString, sheet, READ, NOTIFY)]
@@ -148,7 +151,7 @@ pub mod ffi {
         #[qproperty(i32, sprite_width, READ, NOTIFY)]
         #[qproperty(i32, sprite_height, READ, NOTIFY)]
         #[qproperty(bool, mirrored, READ, NOTIFY)]
-        /// The bubble's fixed texts by their names.
+        /// The fixed texts by their names.
         #[qproperty(QMap_QString_QVariant, words, READ, NOTIFY)]
         #[qproperty(bool, talking, READ, NOTIFY)]
         #[qproperty(QString, line, READ, NOTIFY)]
@@ -165,7 +168,7 @@ pub mod ffi {
         #[qproperty(i32, integrated_temp, READ, NOTIFY)]
         #[qproperty(i32, ram, READ, NOTIFY)]
         #[qproperty(i32, battery, READ, NOTIFY)]
-        /// The bubble shows the settings instead of the readings.
+        /// The panel shows the settings instead of the readings.
         #[qproperty(bool, settings_open, READ, NOTIFY)]
         /// What the settings are called in the file. All lists about them are in this order.
         #[qproperty(QStringList, setting_keys, READ, CONSTANT)]
@@ -233,6 +236,8 @@ pub mod ffi {
         #[qproperty(i32, peek_reach, READ, CONSTANT)]
         /// Where the bubble is in the window, so that it takes the pointer too.
         #[qproperty(QRectF, bubble)]
+        /// The same for the panel it stands on.
+        #[qproperty(QRectF, panel)]
         /// Where the pet's stage begins in the window.
         #[qproperty(f64, stage_top)]
         type PetView = super::PetViewRust;
@@ -343,7 +348,13 @@ pub mod ffi {
         unsafe fn tick(self: Pin<&mut Self>, window: *mut QQuickWindow);
 
         #[qinvokable]
-        fn top_margin(&self, screen_height: i32, window_height: i32, anchor: f64) -> i32;
+        fn top_margin(
+            &self,
+            screen_height: i32,
+            window_height: i32,
+            below: i32,
+            anchor: f64,
+        ) -> i32;
     }
 
     impl cxx_qt::Threading for PetView {}
@@ -367,6 +378,7 @@ pub struct PetViewRust {
     pixel: f64,
     stage_width: i32,
     stage_height: i32,
+    ground: i32,
     sheets: QStringList,
     sheet: QString,
     mood: QString,
@@ -431,6 +443,7 @@ pub struct PetViewRust {
     anchor: f64,
     closes_outside: bool,
     bubble: QRectF,
+    panel: QRectF,
     stage_top: f64,
 
     language: Words,
@@ -459,7 +472,7 @@ pub struct PetViewRust {
     tip_section: QString,
     peek_reach: i32,
     reporter: Reporter,
-    /// The bubble shows the chat.
+    /// The panel shows the chat.
     chatting: bool,
     section: Section,
     chat: Chat,
@@ -480,7 +493,7 @@ pub struct PetViewRust {
     /// While above zero, the trigger still holds the pointer for the window.
     handover: u8,
     /// What the window's input shape was last built from.
-    shape: (Vec<i32>, f64, f64, QRectF),
+    shape: (Vec<i32>, f64, f64, QRectF, QRectF),
 }
 
 impl PetViewRust {
@@ -617,6 +630,7 @@ impl Default for PetViewRust {
             pixel: SPRITE_SCALE,
             stage_width: STAGE_WIDTH,
             stage_height: STAGE_HEIGHT,
+            ground: GROUND,
             sheets: SHEETS
                 .iter()
                 .map(|&(mood, sheet)| sheet_name(mood, sheet))
@@ -683,6 +697,7 @@ impl Default for PetViewRust {
             anchor: settings.anchor(),
             closes_outside: settings.closing == Closing::Outside,
             bubble: QRectF::default(),
+            panel: QRectF::default(),
             stage_top: 0.0,
             language,
             spoken,
@@ -722,7 +737,7 @@ impl Default for PetViewRust {
             readings: None,
             last_tick: None,
             handover: 0,
-            shape: (Vec::new(), 0.0, 0.0, QRectF::default()),
+            shape: (Vec::new(), 0.0, 0.0, QRectF::default(), QRectF::default()),
         }
     }
 }
@@ -1246,10 +1261,23 @@ impl ffi::PetView {
             } else {
                 QRectF::default()
             };
-            let shape = (rects, self.stage_top, pixel, bubble);
+            let panel = if self.pet.is_out() {
+                self.panel.clone()
+            } else {
+                QRectF::default()
+            };
+            let shape = (rects, self.stage_top, pixel, bubble, panel);
             if self.shape != shape {
                 let stage_width = f64::from(STAGE_WIDTH) * pixel;
-                ffi::set_input_shape(window, &shape.0, stage_width, shape.1, pixel, &shape.3);
+                ffi::set_input_shape(
+                    window,
+                    &shape.0,
+                    stage_width,
+                    shape.1,
+                    pixel,
+                    &shape.3,
+                    &shape.4,
+                );
                 self.as_mut().rust_mut().shape = shape;
             }
         }
@@ -1259,8 +1287,8 @@ impl ffi::PetView {
         self.pet.next_tap(random).as_millis() as i32
     }
 
-    fn top_margin(&self, screen_height: i32, window_height: i32, anchor: f64) -> i32 {
-        top_margin(screen_height, window_height, anchor)
+    fn top_margin(&self, screen_height: i32, window_height: i32, below: i32, anchor: f64) -> i32 {
+        top_margin(screen_height, window_height, below, anchor)
     }
 
     /// Peeko starts talking once it stands outside. Everything is read from its first step on, so
@@ -1350,8 +1378,9 @@ impl ffi::PetView {
         rust.reporter.trade(jump, now);
         rust.reporter.update(&settings, out, heard, now);
         let story = rust.reporter.current(now);
+        let told = rust.reporter.is_told(out, now);
         rust.speech
-            .set_news(story.map(|story| story.line().clone()));
+            .set_news(story.map(|story| story.line().clone()), told);
         rust.pet.set_news(story.map(|story| story.act()));
         rust.speech.set_outlook(outlook);
         if let Some((weather, act)) = weather.zip(act)
