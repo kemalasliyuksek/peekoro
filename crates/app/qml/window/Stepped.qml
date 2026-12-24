@@ -14,6 +14,10 @@ Item {
 
     // Its parts overlap, which would show while it is half transparent
     layer.enabled: opacity > 0 && opacity < 1
+    layer.textureMirroring: ShaderEffectSource.NoMirroring
+    transform: Upright {
+        item: shape
+    }
 
     Repeater {
         model: 2

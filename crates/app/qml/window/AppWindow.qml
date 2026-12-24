@@ -189,7 +189,7 @@ Window {
         Flickable {
             y: 78
             width: parent.width
-            height: parent.height - y
+            height: version.y - y
             contentHeight: list.height + 12
             boundsBehavior: Flickable.StopAtBounds
             clip: true
@@ -280,6 +280,17 @@ Window {
                     }
                 }
             }
+        }
+        Phrase {
+            id: version
+
+            x: 24
+            y: parent.height - height
+            height: 40
+            verticalAlignment: Text.AlignVCenter
+            text: Application.version
+            color: App.note
+            font.pixelSize: 11
         }
     }
 

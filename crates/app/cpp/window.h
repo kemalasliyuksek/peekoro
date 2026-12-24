@@ -19,9 +19,10 @@ namespace peekoro {
 
 // Qt's tray icon falls back to widgets where the desktop has no tray, and a widget without a
 // QApplication ends the program.
-inline std::unique_ptr<QApplication> newApplication(const QString &id)
+inline std::unique_ptr<QApplication> newApplication(const QString &id, const QString &version)
 {
     QGuiApplication::setApplicationName(QStringLiteral("Peekoro"));
+    QGuiApplication::setApplicationVersion(version);
     QGuiApplication::setDesktopFileName(id);
     // The pet's window closes whenever its monitor goes away
     QGuiApplication::setQuitOnLastWindowClosed(false);

@@ -14,6 +14,10 @@ T.Button {
     implicitHeight: 34
     // Fades as a whole, or overlapping parts would show
     layer.enabled: opacity > 0 && opacity < 1
+    layer.textureMirroring: ShaderEffectSource.NoMirroring
+    transform: Upright {
+        item: push
+    }
 
     HoverHandler {
         cursorShape: Qt.PointingHandCursor

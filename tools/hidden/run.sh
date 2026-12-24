@@ -10,6 +10,7 @@
 # SETTINGS  lines for settings.toml, such as $'rates_in = "TRY"\nenergy = "calm"'
 # SETUP     a script to source before the app starts, for fake programs or files in $HOME
 # APP       another build of the app
+# SCALE     of the screen, such as 1.25; the steps then count in its larger units
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
 mkdir -p "$1"; out=$(realpath "$1"); name=$2; steps=$3
@@ -31,6 +32,6 @@ chmod +x "$start"
 steps=$(sed -E "s#shot:([^ ]+)#shot:$out/$name-\1.png#g" <<< "$steps")
 rm -f "$out/$name"-*.png "$out/$name.log"
 APP=$start STEPS=$steps RAW=1 LIMIT=${LIMIT:-85} QT_FORCE_STDERR_LOGGING=1 \
-  "$root/spikes/edge-box/run.sh" "$probe" app > "$out/$name.log" 2>&1 || true
+  "$root/spikes/edge-box/run.sh" "$probe" app "${SCALE:-1}" > "$out/$name.log" 2>&1 || true
 grep -aE '\.qml|panicked|peekoro:' "$out/$name.log" || true
 ls "$out/$name"-*.png

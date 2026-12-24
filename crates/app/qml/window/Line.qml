@@ -18,6 +18,10 @@ Item {
     opacity: live ? 1 : 0.4
     // Fades as a whole, or overlapping parts would show
     layer.enabled: opacity < 1
+    layer.textureMirroring: ShaderEffectSource.NoMirroring
+    transform: Upright {
+        item: line
+    }
 
     Behavior on opacity {
         NumberAnimation {

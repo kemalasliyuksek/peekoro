@@ -62,7 +62,7 @@ pub mod ffi {
 
         #[namespace = "peekoro"]
         #[cxx_name = "newApplication"]
-        fn new_application(id: &QString) -> UniquePtr<QApplication>;
+        fn new_application(id: &QString, version: &QString) -> UniquePtr<QApplication>;
 
         /// Returns when the application is to end.
         #[namespace = "peekoro"]

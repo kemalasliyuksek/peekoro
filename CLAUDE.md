@@ -58,6 +58,10 @@ These steps make Peeko come out and talk. Everything else depends on the layout 
 - No text for the user in the code. The words are in `crates/core/words/`, one Fluent file per language; Rust passes a `Text` around and only `view.rs` turns it into words, QML takes them from `App.words`.
 - The window and the tray are ordinary Qt, so the app needs a `QApplication`: without one, Qt's tray icon ends the program on desktops that have no tray.
 
+## Version
+
+It is in the root `Cargo.toml` and the window shows it below its menu. Raise it in the commit that changes something the user can notice, and `Cargo.lock` with it: the last number for a fix, the middle one for something new. Not for docs, tests or CI.
+
 ## Adding a language
 
 Copy `crates/core/words/en.ftl`, write it anew in Peeko's voice instead of translating word by word, and add it to `Language` in `crates/core/src/words.rs`. The tests find what is missing or too long. Then look at all pages in the hidden session.
