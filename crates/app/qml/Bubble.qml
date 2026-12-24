@@ -324,12 +324,16 @@ Item {
         height: 17
         visible: bubble.pet.sky !== ""
 
-        Label {
+        Link {
+            // Open-Meteo asks for a link next to its data. The settings name it.
             width: 50
+            height: implicitHeight
             text: bubble.words.outside
-            color: bubble.soft
+            target: "https://open-meteo.com/"
+            font.pixelSize: 13
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
+            Accessible.description: "Open-Meteo"
         }
         PixelPicture {
             cell: Math.round(bubble.p * Screen.devicePixelRatio / 2) / Screen.devicePixelRatio
