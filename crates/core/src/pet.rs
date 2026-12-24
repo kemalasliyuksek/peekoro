@@ -127,6 +127,8 @@ pub enum Sheet {
     /// The same with a coin on a little wave.
     PeekRise,
     PeekSink,
+    /// Says a few words.
+    PeekTalk,
     Act(Act),
 }
 
@@ -154,6 +156,7 @@ impl Sheet {
             Sheet::PeekFed => "peek_fed",
             Sheet::PeekRise => "peek_rise",
             Sheet::PeekSink => "peek_sink",
+            Sheet::PeekTalk => "peek_talk",
             Sheet::Act(act) => act.name(),
         }
     }
@@ -171,7 +174,8 @@ impl Sheet {
             | Sheet::PeekHungry
             | Sheet::PeekFed
             | Sheet::PeekRise
-            | Sheet::PeekSink => (PEEK_WIDTH, STAGE_HEIGHT),
+            | Sheet::PeekSink
+            | Sheet::PeekTalk => (PEEK_WIDTH, STAGE_HEIGHT),
             // What enters and leaves here is not cut off before the edge
             Sheet::Act(
                 Act::Work
@@ -818,8 +822,10 @@ impl Pet {
         // Nobody waits for the thought any more
         let dropped = self.in_thought && self.chatting == Chatting::Quiet;
         // Not every mood has the drawings
+        let talk = self.is_whispering().then_some(Sheet::PeekTalk);
         let herald = self
             .herald
+            .or(talk)
             .filter(|&sheet| place == Place::Peeking && !frames(self.shown, sheet).is_empty());
         if !(leaving || changing || dropped || idea.is_some() || herald.is_some()) {
             self.resting = self.resting.saturating_add(elapsed);
@@ -942,7 +948,8 @@ impl Pet {
                 let hushed = self.chatting == Chatting::Quiet
                     && matches!(sheet, Sheet::Act(Act::Talk | Act::TalkPaw));
                 let waiting = self.wanted.is_some() || asked || hushed;
-                (leaving || changing || waiting, back)
+                let unheard = sheet == Sheet::PeekTalk && !self.is_whispering();
+                (leaving || changing || waiting || unheard, back)
             }
         };
         let before = playing.frame();
@@ -1483,6 +1490,9 @@ mod tests {
             assert!(pet.whisper() && !pet.is_trigger_shown());
             run(&mut pet, 1000);
             assert!(pet.is_whispering());
+            soon(&mut pet, Sheet::PeekTalk);
+            run(&mut pet, 5000);
+            soon(&mut pet, Sheet::PeekTalk);
             pet
         };
         let mut pet = whispering();

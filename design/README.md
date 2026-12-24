@@ -83,6 +83,10 @@ While a question from the chat is open, Peeko thinks: a cloud grows (`ponder`) a
 
 The cloud never comes or goes at once. When nobody waits for the thought any more, or something else is more urgent, it shrinks the way it grew. A click does not disturb the thinking, but it cuts the talking short. The cloud takes no clicks.
 
+## Tips
+
+When the setting allows it, Peeko looks around the edge every few hours with a tip in a small bubble. It comes out as always, and only its mouth moves while the bubble is there (`peek_talk`). News takes its place at once.
+
 ## Acts
 
 An act is a little thing Peeko does once while it stands outside: a reaction to a click, or something that comes to its mind when nothing happens. Acts belong to a mood. A change of mood and the close button always come first, and what Peeko says about an act never hides news about the computer.

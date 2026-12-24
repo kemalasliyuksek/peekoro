@@ -122,6 +122,15 @@ def looking(mouth=None, watches=False):
     ]
 
 
+MOUTH = {"s": "smile", "o": "o", "a": None, "m": "flat"}
+WORDS = "aasoaomaoassoaamoaosaoamsoaaomaaaaaa"
+
+
+def peek_talk():
+    """Two rounds of the calm loop in which only the mouth moves, so it can be said again and again."""
+    return [peek(16 + f % 18, mouth=MOUTH[sound]) for f, sound in enumerate(WORDS)]
+
+
 def peek_enter():
     """One round of the calm loop in which it blushes. The hot loop follows."""
     return [peek(16 + f, hot=f > 7, heat=min(1, max(0, f - 1) / 11), shut=5 <= f <= 7) for f in range(18)]
@@ -222,7 +231,7 @@ SHEET_NAMES = (
     "hint", "peek", "walk", "idle", "sleep", "turn", "arrive",
     "enter", "leave", "peek_enter", "peek_leave", "hint_enter", "hint_leave",
     "peek_rain", "peek_snow", "peek_ask", "peek_done", "peek_hungry", "peek_fed",
-    "peek_rise", "peek_sink",
+    "peek_rise", "peek_sink", "peek_talk",
 )  # fmt: skip
 
 # A mood is a full set of sheets, so that Peeko looks the same way wherever it is. "enter" and
@@ -255,6 +264,7 @@ MOODS = {
         **{name: about_the_weather(name) for name in weather.ACTS},
         **{name: on_the_wide_stage(name) for name in SCENES},
         **{name: chatting(name) for name in chat.ACTS},
+        "peek_talk": peek_talk(),
         **{f"peek_{kind}": weather.clouded(looking(), kind) for kind in ("rain", "snow")},
         **{f"peek_{kind}": agents.heralded(looking(agents.HERALDS[kind], True), kind) for kind in agents.HERALDS},
         **{f"peek_{kind}": money.heralded(looking(money.HERALDS[kind], True), kind) for kind in money.HERALDS},

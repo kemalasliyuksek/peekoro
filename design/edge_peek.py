@@ -111,7 +111,7 @@ def edge(q,f,bg=BG,scene=True,e=None,hot=False,heat=None,shake=0,shut=False,gaze
                     for i in range(2 if k<4 else 1):
                         for j in range(2): p(cx-8+a_+i+(k//2)%2,cy-8-k*1.6+j,(196,196,204))
         elif mouth:   # about the news
-            for u,v in {"sad":((-2,1),(-1,0),(0,0),(1,0),(2,1)),"o":((0,0),(1,0),(0,1),(1,1))}[mouth]: p(x+u,y+v,q["m"])
+            for u,v in {"sad":((-2,1),(-1,0),(0,0),(1,0),(2,1)),"o":((0,0),(1,0),(0,1),(1,1)),"smile":((-2,0),(-1,1),(0,1),(1,1),(2,0)),"flat":((-1,1),(0,1),(1,1))}[mouth]: p(x+u,y+v,q["m"])
         elif 16<=f<34:   # happy open mouth once it has seen us
             for a_,b_,w_ in((-2,0,5),(-2,1,5),(-1,2,3)):
                 for i in range(w_): p(x+a_+i,y+b_,q["m"])
