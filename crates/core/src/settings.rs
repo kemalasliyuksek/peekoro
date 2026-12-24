@@ -49,6 +49,14 @@ pub enum Theme {
     Dark,
 }
 
+/// When it has a tip if there is nothing else to say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tips {
+    Never,
+    /// While it stands outside anyway.
+    Outside,
+}
+
 /// How long a job has to take before its end is worth a word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Done {
@@ -116,6 +124,10 @@ const THEME: &Choices<Theme> = &[
     (Theme::System, "system", "value-as_system"),
     (Theme::Light, "light", "value-light"),
     (Theme::Dark, "dark", "value-dark"),
+];
+const TIPS: &Choices<Tips> = &[
+    (Tips::Never, "never", "value-off"),
+    (Tips::Outside, "outside", "value-when_out"),
 ];
 const DONE: &Choices<Done> = &[
     (Done::Never, "never", "value-no"),
@@ -220,10 +232,11 @@ pub enum Setting {
     Curiosity,
     Remembers,
     Theme,
+    Tips,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 26] = [
+    pub const ALL: [Setting; 27] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -250,6 +263,7 @@ impl Setting {
         Setting::Curiosity,
         Setting::Remembers,
         Setting::Theme,
+        Setting::Tips,
     ];
 
     /// Its name in the file.
@@ -281,6 +295,7 @@ impl Setting {
             Setting::Curiosity => "curiosity",
             Setting::Remembers => "remembers",
             Setting::Theme => "theme",
+            Setting::Tips => "tips",
         }
     }
 
@@ -312,6 +327,7 @@ impl Setting {
             Setting::Curiosity => "set-curiosity",
             Setting::Remembers => "set-remembers",
             Setting::Theme => "set-theme",
+            Setting::Tips => "set-tips",
         })
     }
 
@@ -340,6 +356,7 @@ impl Setting {
             | Setting::Warmth
             | Setting::Curiosity => TRAIT.values(),
             Setting::Theme => names(THEME),
+            Setting::Tips => names(TIPS),
             Setting::ShowsHeat
             | Setting::ShowsRain
             | Setting::WatchesClaude
@@ -386,6 +403,7 @@ pub struct Settings {
     /// Whether it takes notes about the user in a chat and sends them along.
     pub remembers: bool,
     pub theme: Theme,
+    pub tips: Tips,
 }
 
 impl Default for Settings {
@@ -413,6 +431,7 @@ impl Default for Settings {
             personality: Personality::default(),
             remembers: false,
             theme: Theme::System,
+            tips: Tips::Outside,
         }
     }
 }
@@ -468,6 +487,7 @@ impl Settings {
             Setting::Curiosity => shown_percent(self.personality.curiosity),
             Setting::Remembers => Text::new(SWITCH[find(SWITCH, self.remembers)].2),
             Setting::Theme => Text::new(THEME[find(THEME, self.theme)].2),
+            Setting::Tips => Text::new(TIPS[find(TIPS, self.tips)].2),
         }
     }
 
@@ -563,6 +583,7 @@ impl Settings {
             Setting::Curiosity => put(&mut self.personality.curiosity, read_trait(value)),
             Setting::Remembers => put(&mut self.remembers, read(SWITCH, value)),
             Setting::Theme => put(&mut self.theme, read(THEME, value)),
+            Setting::Tips => put(&mut self.tips, read(TIPS, value)),
         }
     }
 
@@ -603,6 +624,7 @@ impl Settings {
             Setting::Curiosity => self.personality.curiosity.to_string(),
             Setting::Remembers => self.remembers.to_string(),
             Setting::Theme => format!("\"{}\"", THEME[find(THEME, self.theme)].1),
+            Setting::Tips => format!("\"{}\"", TIPS[find(TIPS, self.tips)].1),
         }
     }
 }

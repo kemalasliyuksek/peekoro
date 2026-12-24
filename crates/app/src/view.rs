@@ -19,6 +19,7 @@ use peekoro_core::placement::top_margin;
 use peekoro_core::rates::{self, Rates, written_change};
 use peekoro_core::settings::{Closing, Setting, Settings, Theme};
 use peekoro_core::speech::Speech;
+use peekoro_core::tips::{Scene, Tipster};
 use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
 use peekoro_core::weather::{Herald, Place, Sky, Weather};
 use peekoro_core::words::{Language, Text, Words, two_letters};
@@ -88,6 +89,14 @@ pub mod ffi {
         #[namespace = "peekoro"]
         #[cxx_name = "setStartsWithWindows"]
         fn set_starts_with_windows(command: &QString) -> bool;
+
+        #[namespace = "peekoro"]
+        #[cxx_name = "hasTray"]
+        fn has_tray() -> bool;
+
+        #[namespace = "peekoro"]
+        #[cxx_name = "hourNow"]
+        fn hour_now() -> i32;
 
         #[namespace = "peekoro"]
         #[cxx_name = "systemLanguages"]
@@ -450,6 +459,8 @@ pub struct PetViewRust {
 
     pet: Pet,
     speech: Speech,
+    tips: Tipster,
+    has_battery: bool,
     heat: HeatWatch,
     hot: Heat,
     vitals: Vitals,
@@ -459,6 +470,14 @@ pub struct PetViewRust {
     handover: u8,
     /// What the window's input shape was last built from.
     shape: (Vec<i32>, f64, f64, QRectF),
+}
+
+impl PetViewRust {
+    fn remember_tips(&self) {
+        if let Err(error) = storage::save_tips(&self.tips) {
+            eprintln!("peekoro: tips not remembered: {error}");
+        }
+    }
 }
 
 fn system_languages() -> Vec<String> {
@@ -661,6 +680,8 @@ impl Default for PetViewRust {
             not_saved: false,
             pet,
             speech: Speech::default(),
+            tips: storage::load_tips(),
+            has_battery: false,
             heat: HeatWatch::default(),
             hot: Heat::default(),
             vitals: Vitals::default(),
@@ -1159,6 +1180,14 @@ impl ffi::PetView {
         let thinking = rust.chat.is_thinking() && rust.chatting && rust.pet.is_out();
         rust.pet.set_thinking(thinking);
         rust.pet.tick(elapsed.min(LONGEST_TICK));
+        if rust.pet.take_idea() {
+            let rust = &mut *rust;
+            let now = self::now();
+            if rust.tips.tell(now) {
+                rust.speech.set_tip(rust.tips.line(now));
+                rust.remember_tips();
+            }
+        }
         // SAFETY: guaranteed by the caller.
         unsafe { self.as_mut().update_shape(window) };
         self.publish();
@@ -1237,6 +1266,7 @@ impl ffi::PetView {
         if out && !self.preparing {
             let mut rust = self.as_mut().rust_mut();
             rust.speech.begin();
+            rust.tips.end();
             rust.vitals = Vitals::default();
             self.as_mut().show_settings(false);
         } else if !out && (self.settings_open || self.chatting) {
@@ -1305,6 +1335,24 @@ impl ffi::PetView {
                 eprintln!("peekoro: news not remembered: {error}");
             }
         }
+        rust.has_battery |= reading.vitals.battery.is_some();
+        if rust.tips.watch(&reading.vitals, hot, now) {
+            rust.remember_tips();
+        }
+        let free = out && usual && rust.speech.is_free();
+        if rust.tips.is_due(&settings, free, now) && rust.pet.muse() {
+            let scene = Scene {
+                settings: &settings,
+                has_place: rust.place.is_some(),
+                starts_itself: rust.starts_itself,
+                has_tray: ffi::has_tray(),
+                has_battery: rust.has_battery,
+                hour: ffi::hour_now(),
+            };
+            rust.tips
+                .think(&scene, RandomState::new().hash_one(now) as usize);
+        }
+        rust.speech.set_tip(rust.tips.line(now));
         if !was_visible && rust.pet.is_visible() {
             // It came out by itself. The trigger leaves once the window is in place.
             rust.handover = HANDOVER_FRAMES;

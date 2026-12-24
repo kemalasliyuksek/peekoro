@@ -7,6 +7,7 @@ use std::{env, fs, io};
 use peekoro_core::memory::Notes;
 use peekoro_core::rates::{Date, date, written_day};
 use peekoro_core::settings::Settings;
+use peekoro_core::tips::Tipster;
 use peekoro_core::weather::Place;
 
 fn folder() -> Option<PathBuf> {
@@ -47,6 +48,20 @@ pub fn save_rate_day(day: Date) -> io::Result<()> {
     let folder = memory().ok_or(io::ErrorKind::NotFound)?;
     fs::create_dir_all(&folder)?;
     fs::write(folder.join(RATE_DAY), written_day(day))
+}
+
+const TIPS: &str = "tips";
+
+/// Which tips were told, and on which days the computer had trouble.
+pub fn load_tips() -> Tipster {
+    let text = memory().and_then(|folder| fs::read(folder.join(TIPS)).ok());
+    Tipster::parse(&String::from_utf8_lossy(&text.unwrap_or_default()))
+}
+
+pub fn save_tips(tips: &Tipster) -> io::Result<()> {
+    let folder = memory().ok_or(io::ErrorKind::NotFound)?;
+    fs::create_dir_all(&folder)?;
+    fs::write(folder.join(TIPS), tips.to_text())
 }
 
 const NOTES: &str = "notes";

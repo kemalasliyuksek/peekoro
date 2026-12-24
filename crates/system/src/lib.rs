@@ -64,6 +64,15 @@ impl Sampler {
         }
     }
 
+    /// How full the memory and the battery are, for a look now and then.
+    pub fn supplies(&self) -> Vitals {
+        Vitals {
+            ram: System::new().ok().as_mut().and_then(ram),
+            battery: self.battery(),
+            ..Vitals::default()
+        }
+    }
+
     /// Only the temperatures, cheap enough to ask for all day. Never keeps a graphics card awake
     /// that could sleep.
     pub fn temperatures(&self) -> Vitals {
@@ -158,9 +167,12 @@ impl Sampler {
 
 fn cpu_and_ram(system: &mut System) -> (Option<f32>, Option<f32>) {
     system.refresh_cpu_usage();
-    system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
     let cpu = (!system.cpus().is_empty()).then(|| system.global_cpu_usage());
+    (cpu, ram(system))
+}
+
+fn ram(system: &mut System) -> Option<f32> {
+    system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
     let total = system.total_memory() as f64;
-    let ram = (total > 0.0).then(|| (system.used_memory() as f64 / total * 100.0) as f32);
-    (cpu, ram)
+    (total > 0.0).then(|| (system.used_memory() as f64 / total * 100.0) as f32)
 }

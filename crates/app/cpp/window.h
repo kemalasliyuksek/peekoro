@@ -4,12 +4,14 @@
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QStringList>
+#include <QtCore/QTime>
 #include <QtGui/QIcon>
 #include <QtGui/QRegion>
 #include <QtNetwork/QLocalServer>
 #include <QtNetwork/QLocalSocket>
 #include <QtQuick/QQuickWindow>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QSystemTrayIcon>
 
 #include <memory>
 
@@ -135,6 +137,17 @@ inline bool setStartsWithWindows([[maybe_unused]] const QString &command)
 #else
     return false;
 #endif
+}
+
+inline bool hasTray()
+{
+    return QSystemTrayIcon::isSystemTrayAvailable();
+}
+
+// By the user's own clock, 0 to 23.
+inline std::int32_t hourNow()
+{
+    return QTime::currentTime().hour();
 }
 
 // The languages the user prefers, the best one first.

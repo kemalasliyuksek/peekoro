@@ -86,6 +86,8 @@ pub struct Speech {
     outlook: Option<Text>,
     /// What is new about AI agents.
     news: Option<Text>,
+    /// For when there is nothing else.
+    tip: Option<Text>,
 }
 
 impl Speech {
@@ -113,13 +115,23 @@ impl Speech {
         self.news = news;
     }
 
+    pub fn set_tip(&mut self, tip: Option<Text>) {
+        self.tip = tip;
+    }
+
+    /// Whether there is nothing to say but how calm it is.
+    pub fn is_free(&self) -> bool {
+        self.subject() == Some(Subject::Calm) && self.news.is_none() && self.outlook.is_none()
+    }
+
     /// Whether there is room for news besides the computer's own troubles.
     pub fn tells_news(&self) -> bool {
         self.subject().is_some_and(|s| !s.is_warning())
     }
 
     /// `aside` is what goes with something Peeko is doing. What is wrong with the computer comes
-    /// first, then news about agents, then how busy the computer is, then the weather.
+    /// first, then news about agents, then how busy the computer is, then the weather,
+    /// and a tip last.
     pub fn line<'a>(&'a self, aside: Option<&'a Text>) -> &'a Text {
         let Some((subject, line)) = &self.current else {
             return &LOOKING;
@@ -128,7 +140,10 @@ impl Speech {
         match (aside, news) {
             (Some(aside), _) if !self.has_news() => aside,
             (_, Some(news)) => news,
-            _ if *subject == Subject::Calm => self.outlook.as_ref().unwrap_or(line),
+            _ if *subject == Subject::Calm => {
+                let other = self.outlook.as_ref().or(self.tip.as_ref());
+                other.unwrap_or(line)
+            }
             _ => line,
         }
     }
@@ -276,6 +291,28 @@ mod tests {
         speech.begin();
         speech.update(&busy(), COOL);
         assert!(says(&speech, Subject::BusyCpu));
+    }
+
+    #[test]
+    fn a_tip_comes_last() {
+        let mut speech = Speech::default();
+        assert!(!speech.is_free());
+        speech.update(&Vitals::default(), COOL);
+        assert!(speech.is_free());
+        speech.set_tip(Some(text("Tip.")));
+        assert_eq!(*speech.line(None), text("Tip."));
+        assert_eq!(*speech.line(Some(&text("Wheee!"))), text("Wheee!"));
+        speech.set_outlook(Some(text("Rain.")));
+        assert_eq!(*speech.line(None), text("Rain."));
+        assert!(!speech.is_free());
+        speech.set_outlook(None);
+        speech.set_news(Some(text("Done.")));
+        assert_eq!(*speech.line(None), text("Done."));
+        assert!(!speech.is_free());
+        speech.set_news(None);
+        speech.begin();
+        speech.update(&busy(), COOL);
+        assert!(says(&speech, Subject::BusyCpu) && !speech.is_free());
     }
 
     #[test]

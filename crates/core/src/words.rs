@@ -372,7 +372,7 @@ mod tests {
                     let (all, lines) = match id.split('-').collect::<Vec<_>>()[..] {
                         ["act", ..] => (24, 1),
                         ["say", "rate" | "gold", _] => (52, 2),
-                        ["say", ..] => (48, 1),
+                        ["say" | "tip", ..] => (48, 1),
                         // These have a place in the bubble
                         ["set", "position" | "energy" | "watches_claude" | "chats"] => (18, 1),
                         ["set", _] => (28, 1),
@@ -399,7 +399,9 @@ mod tests {
                 used.insert(id);
             };
             for quoted in code.split('"').skip(1).step_by(2) {
-                let kinds = ["act-", "say-", "note-", "sky-", "set-", "value-", "limit-"];
+                let kinds = [
+                    "act-", "say-", "note-", "sky-", "set-", "value-", "limit-", "tip-",
+                ];
                 if kinds.iter().any(|kind| quoted.starts_with(kind)) || known.contains(quoted) {
                     take(quoted.to_owned());
                 }

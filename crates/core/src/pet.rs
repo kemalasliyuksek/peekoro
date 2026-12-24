@@ -260,7 +260,7 @@ enum Place {
     Outside,
 }
 
-/// How far it is with a question from the chat.
+/// How far it is with a question from the chat, or with a thought of its own.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum Chatting {
     #[default]
@@ -270,6 +270,14 @@ enum Chatting {
     Answered(usize),
     /// There is no answer.
     Lost,
+    /// Comes up with something to say by itself.
+    Musing,
+}
+
+impl Chatting {
+    fn is_thinking(self) -> bool {
+        matches!(self, Chatting::Thinking | Chatting::Musing)
+    }
 }
 
 #[derive(Debug)]
@@ -318,6 +326,8 @@ pub struct Pet {
     chatting: Chatting,
     /// The thought cloud is there. Like sleep, it is left only through an animation.
     in_thought: bool,
+    /// It has just thought of what to say by itself.
+    has_idea: bool,
     /// Clicks in a row and the time since the last one.
     clicks: (u8, Duration),
     dice: Dice,
@@ -355,6 +365,7 @@ impl Default for Pet {
             attentive: false,
             chatting: Chatting::Quiet,
             in_thought: false,
+            has_idea: false,
             clicks: (0, Duration::ZERO),
             dice: Dice::new(0),
             since_shown: SHOW_PAUSE,
@@ -439,6 +450,7 @@ impl Pet {
     pub fn set_attentive(&mut self, attentive: bool) {
         if attentive && !self.attentive {
             self.rouse();
+            self.hush();
         }
         self.attentive = attentive;
     }
@@ -462,6 +474,27 @@ impl Pet {
         }
     }
 
+    /// Lets it think of something to say, if it has nothing else to do. `take_idea` tells when it
+    /// has.
+    pub fn muse(&mut self) -> bool {
+        let idle = self.is_out()
+            && (self.mood, self.shown) == (Mood::Calm, Mood::Calm)
+            && self.chatting == Chatting::Quiet
+            && self.playing.is_none()
+            && self.wanted.is_none()
+            && self.news.or(self.promised.map(|act| (0, act))).is_none()
+            && !(self.asleep || self.attentive || self.in_thought);
+        if idle {
+            self.chatting = Chatting::Musing;
+        }
+        idle
+    }
+
+    /// True once, when it has thought of something.
+    pub fn take_idea(&mut self) -> bool {
+        std::mem::take(&mut self.has_idea)
+    }
+
     /// Nobody listens to the answer any more.
     pub fn hush(&mut self) {
         self.chatting = Chatting::Quiet;
@@ -470,7 +503,11 @@ impl Pet {
     /// What a question from the chat makes it do next, standing outside.
     fn chat_idea(&self) -> Option<Act> {
         match (self.chatting, self.in_thought) {
-            (Chatting::Thinking | Chatting::Lost, false) => Some(Act::Ponder),
+            (Chatting::Thinking | Chatting::Lost | Chatting::Musing, false) => Some(Act::Ponder),
+            // The thought cloud goes round once
+            (Chatting::Musing, true) => {
+                (self.resting >= self.round(Place::Outside).1).then_some(Act::Found)
+            }
             (Chatting::Answered(_), true) => Some(Act::Found),
             (Chatting::Lost, true) => Some(Act::GiveUp),
             (Chatting::Answered(1..), false) => Some(if self.last_act == Some(Act::TalkPaw) {
@@ -509,6 +546,9 @@ impl Pet {
             return;
         }
         self.mood = mood;
+        if self.chatting == Chatting::Musing {
+            self.hush();
+        }
         self.aside = None;
         self.wanted = None;
         self.undisturbed = Duration::ZERO;
@@ -610,9 +650,11 @@ impl Pet {
             (line, SAY_FOR.max(playing.length()))
         });
         self.asleep &= act == Act::Dream;
+        self.has_idea |= act == Act::Found && self.chatting == Chatting::Musing;
         self.in_thought = false;
         self.chatting = match (act, self.chatting) {
             (Act::GiveUp, Chatting::Lost) => Chatting::Quiet,
+            (Act::Found, Chatting::Musing) => Chatting::Answered(1),
             (Act::Talk | Act::TalkPaw, Chatting::Answered(left)) => {
                 Chatting::Answered(left.saturating_sub(1))
             }
@@ -641,6 +683,7 @@ impl Pet {
     }
 
     pub fn close(&mut self) {
+        self.hush();
         self.presence.close();
     }
 
@@ -858,7 +901,7 @@ impl Pet {
             Sheet::Turn | Sheet::Arrive => (false, false),
             Sheet::Act(Act::Ponder) => {
                 let dropped = leaving || changing || self.chatting == Chatting::Quiet;
-                (dropped || self.chatting != Chatting::Thinking, dropped)
+                (dropped || !self.chatting.is_thinking(), dropped)
             }
             sheet => {
                 // Nobody falls asleep in a hurry, and waking up cannot be taken back
@@ -983,7 +1026,7 @@ impl Pet {
     /// Something moves too fast for the slow pace that is enough for standing still.
     pub fn is_lively(&self) -> bool {
         let turning = self.is_playing(Sheet::Arrive) || self.is_playing(Sheet::Turn);
-        let hurried = (self.chatting == Chatting::Thinking) != self.in_thought;
+        let hurried = self.chatting.is_thinking() != self.in_thought;
         turning || hurried || self.wanted.is_some() || self.shown != self.mood || !self.is_out()
     }
 
@@ -1407,6 +1450,49 @@ mod tests {
     }
 
     #[test]
+    fn thinks_of_something_to_say_by_itself() {
+        let idle = || {
+            let mut pet = out();
+            while !pet.muse() {
+                pet.tick(FRAME);
+            }
+            pet
+        };
+        let mut pet = idle();
+        assert!(!pet.muse(), "one thing at a time");
+        let mut seen = Vec::new();
+        while !pet.take_idea() {
+            seen.extend(acts(&mut pet, 16));
+            assert!(seen.len() < 1000, "{seen:?}");
+        }
+        seen.dedup();
+        assert_eq!(seen, [Act::Ponder, Act::Think, Act::Found]);
+        assert!(!pet.take_idea());
+        assert_eq!(acts(&mut pet, 5000), [Act::Found, Act::TalkPaw]);
+
+        // Whatever comes in between, it has not thought of anything
+        let interruptions: [fn(&mut Pet); 4] = [
+            Pet::click,
+            Pet::close,
+            |pet| pet.set_attentive(true),
+            |pet| pet.feel(Mood::Hot, SECOND),
+        ];
+        for interrupt in interruptions {
+            let mut pet = idle();
+            run(&mut pet, 200);
+            interrupt(&mut pet);
+            run(&mut pet, 6000);
+            assert!(!pet.take_idea());
+            assert_eq!(pet.chatting, Chatting::Quiet);
+        }
+
+        let mut asleep = out();
+        asleep.asleep = true;
+        assert!(!asleep.muse());
+        assert!(!peeking().muse());
+    }
+
+    #[test]
     fn a_thought_or_an_answer_nobody_waits_for_ends_soon() {
         let thinking = || {
             let mut pet = out();
@@ -1463,7 +1549,10 @@ mod tests {
                 if next.is_zero() {
                     next = dice.between(FRAME, Duration::from_millis(2500));
                     match dice
-                        .pick(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], None)
+                        .pick(
+                            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+                            None,
+                        )
                         .unwrap()
                     {
                         0 | 1 => pet.click(),
@@ -1478,6 +1567,7 @@ mod tests {
                         12 => pet.answer(Some(200)),
                         13 => pet.answer(None),
                         14 => pet.hush(),
+                        15 => _ = pet.muse(),
                         _ => pet.rouse(),
                     }
                 }

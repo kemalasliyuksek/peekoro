@@ -13,6 +13,7 @@ pub mod settings;
 mod shapes;
 pub mod speech;
 pub mod startup;
+pub mod tips;
 pub mod trigger;
 pub mod vitals;
 pub mod weather;

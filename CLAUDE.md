@@ -8,7 +8,7 @@ Read `design/README.md` before touching Peeko's looks, movements or words. It ha
 
 | Crate | Does |
 | --- | --- |
-| `core` | All behaviour, without Qt or the system: what Peeko does (`pet`), says (`speech`) and comes out for (`news`), what an AI is told in a chat (`chat`) and what is noted from it (`memory`), the settings. Tested. |
+| `core` | All behaviour, without Qt or the system: what Peeko does (`pet`), says (`speech`) and comes out for (`news`), its tips (`tips`), what an AI is told in a chat (`chat`) and what is noted from it (`memory`), the settings. Tested. |
 | `app` | What is on the screen: `view.rs` is the bridge to QML; the other files are background threads that ask and report. `qml/Main.qml` and `Bubble.qml` are Peeko at the edge, `qml/window/` is the window with all settings, `App.qml` has what both share: the words and the colours, `Tray.qml` is the icon in the system tray |
 | `system`, `agents`, `weather`, `rates` | Ask the computer, Claude Code, Open-Meteo and Frankfurter. Each can be replaced by another source with the same functions |
 | `chat` | Lets Claude answer as Peeko, and keeps the user's key in the system's password store |
@@ -55,7 +55,7 @@ These steps make Peeko come out and talk. Everything else depends on the layout 
 - New drawings are shown to Kemal as a GIF first and go into the app after his OK.
 - Peeko is honest: exchange rates are daily reference rates, so it never talks as if they were live, and never hints at buying or selling.
 - Whatever asks the internet or another program is off until the user turns it on, and sends as little as possible. Claude's sign-in token is never touched. A chat uses an API key of the user's own, which is never logged or written to a file. What Peeko remembers about the user stays in a file only they can read, is never logged, and the user can delete all of it.
-- When Peeko has several things to say, the order is: computer, agents, weather, exchange rates.
+- When Peeko has several things to say, the order is: computer, agents, weather, exchange rates, tips.
 - What Peeko says fits two lines of the bubble: 24 characters for an act, 48 for news. The tests check it.
 - No text for the user in the code. The words are in `crates/core/words/`, one Fluent file per language; Rust passes a `Text` around and only `view.rs` turns it into words, QML takes them from `App.words`.
 - The window and the tray are ordinary Qt, so the app needs a `QApplication`: without one, Qt's tray icon ends the program on desktops that have no tray.
@@ -67,6 +67,10 @@ It is in the root `Cargo.toml` and the window shows it below its menu. Raise it 
 ## Adding a language
 
 Copy `crates/core/words/en.ftl`, write it anew in Peeko's voice instead of translating word by word, and add it to `Language` in `crates/core/src/words.rs`. The tests find what is missing or too long. Then look at all pages in the hidden session.
+
+## Adding a tip
+
+Put its words into every language as `tip-…` and a line into `TIPS` in `crates/core/src/tips.rs`, which says when it fits. Its name is written down once it was told, so never rename it. What it claims has to be checked first.
 
 ## Adding a setting
 

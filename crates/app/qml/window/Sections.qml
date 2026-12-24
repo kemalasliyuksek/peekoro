@@ -66,6 +66,11 @@ Item {
                 about: App.words.more_sleep
             }
             OptionLine {
+                key: "tips"
+                kind: "pick"
+                about: App.words.more_tips
+            }
+            OptionLine {
                 key: "closing"
                 kind: "pick"
                 last: true
