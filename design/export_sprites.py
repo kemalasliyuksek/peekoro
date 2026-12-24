@@ -216,6 +216,7 @@ SHEET_NAMES = (
     "hint", "peek", "walk", "idle", "sleep", "turn", "arrive",
     "enter", "leave", "peek_enter", "peek_leave", "hint_enter", "hint_leave",
     "peek_rain", "peek_snow", "peek_ask", "peek_done", "peek_hungry", "peek_fed",
+    "peek_rise", "peek_sink",
 )  # fmt: skip
 
 # A mood is a full set of sheets, so that Peeko looks the same way wherever it is. "enter" and
@@ -249,6 +250,7 @@ MOODS = {
         **{name: on_the_wide_stage(name) for name in SCENES},
         **{f"peek_{kind}": weather.clouded(looking(), kind) for kind in ("rain", "snow")},
         **{f"peek_{kind}": agents.heralded(looking(agents.HERALDS[kind], True), kind) for kind in agents.HERALDS},
+        **{f"peek_{kind}": money.heralded(looking(money.HERALDS[kind], True), kind) for kind in money.HERALDS},
     },
     "hot": {
         "hint": [sweating(f) for f in range(27)],
@@ -272,7 +274,7 @@ MOODS = {
 SHAPES = {
     **{("calm", name): about_the_weather(name, air=False) for name in weather.ACTS},
     **{("calm", name): on_the_wide_stage(name, alone=True) for name in SCENES},
-    **{("calm", f"peek_{kind}"): looking() for kind in ("rain", "snow", *agents.HERALDS)},
+    **{("calm", f"peek_{kind}"): looking() for kind in ("rain", "snow", *agents.HERALDS, *money.HERALDS)},
 }
 
 

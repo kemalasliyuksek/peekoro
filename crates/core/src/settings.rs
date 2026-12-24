@@ -108,6 +108,8 @@ const DONE: &Choices<Done> = &[
     (Done::Medium, "medium", "after 2 min"),
     (Done::Long, "long", "after 5 min"),
 ];
+/// The number is `rates::BIG`.
+const RATES: &Choices<bool> = &[(false, "false", "nothing"), (true, "true", "2% a day")];
 const SWITCH: &Choices<bool> = &[(false, "false", "no"), (true, "true", "yes")];
 
 fn read<T: Copy>(choices: &Choices<T>, text: &str) -> Option<T> {
@@ -169,10 +171,11 @@ pub enum Setting {
     FirstRate,
     SecondRate,
     ThirdRate,
+    TellsRates,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 16] = [
+    pub const ALL: [Setting; 17] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -189,6 +192,7 @@ impl Setting {
         Setting::FirstRate,
         Setting::SecondRate,
         Setting::ThirdRate,
+        Setting::TellsRates,
     ];
 
     fn key(self) -> &'static str {
@@ -209,6 +213,7 @@ impl Setting {
             Setting::FirstRate => "first_rate",
             Setting::SecondRate => "second_rate",
             Setting::ThirdRate => "third_rate",
+            Setting::TellsRates => "tells_rates",
         }
     }
 
@@ -230,6 +235,7 @@ impl Setting {
             Setting::FirstRate => "First",
             Setting::SecondRate => "Second",
             Setting::ThirdRate => "Third",
+            Setting::TellsRates => "Come out for",
         }
     }
 }
@@ -258,6 +264,8 @@ pub struct Settings {
     pub rates_in: Option<Money>,
     /// What they show the price of.
     pub rates: [Option<Money>; 3],
+    /// Whether it comes out by itself when one of them changed a lot.
+    pub tells_rates: bool,
 }
 
 impl Default for Settings {
@@ -279,6 +287,7 @@ impl Default for Settings {
             tells_done: Done::Short,
             rates_in: None,
             rates: [Some(USD), Some(EUR), Some(GOLD)],
+            tells_rates: true,
         }
     }
 }
@@ -320,6 +329,7 @@ impl Settings {
             Setting::FirstRate => shown_money(self.rates[0]).into(),
             Setting::SecondRate => shown_money(self.rates[1]).into(),
             Setting::ThirdRate => shown_money(self.rates[2]).into(),
+            Setting::TellsRates => RATES[find(RATES, self.tells_rates)].2.into(),
         }
     }
 
@@ -342,6 +352,7 @@ impl Settings {
             Setting::FirstRate => self.rates[0] = turn_money(self.rates[0], true, up),
             Setting::SecondRate => self.rates[1] = turn_money(self.rates[1], true, up),
             Setting::ThirdRate => self.rates[2] = turn_money(self.rates[2], true, up),
+            Setting::TellsRates => self.tells_rates = turn(RATES, self.tells_rates, up),
         }
     }
 
@@ -385,6 +396,7 @@ impl Settings {
             Setting::FirstRate => put(&mut self.rates[0], read_money(value)),
             Setting::SecondRate => put(&mut self.rates[1], read_money(value)),
             Setting::ThirdRate => put(&mut self.rates[2], read_money(value)),
+            Setting::TellsRates => put(&mut self.tells_rates, read(RATES, value)),
         }
     }
 
@@ -409,6 +421,7 @@ impl Settings {
                     Setting::FirstRate => written_money(self.rates[0]),
                     Setting::SecondRate => written_money(self.rates[1]),
                     Setting::ThirdRate => written_money(self.rates[2]),
+                    Setting::TellsRates => RATES[find(RATES, self.tells_rates)].1.into(),
                 };
                 format!("{} = {value}\n", setting.key())
             })

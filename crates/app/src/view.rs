@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QRectF, QString, QStringList};
+use peekoro_core::acts::Act;
 use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
 use peekoro_core::news::Reporter;
 use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
@@ -344,6 +345,8 @@ fn sheet_name(mood: Mood, sheet: Sheet) -> QString {
 impl Default for PetViewRust {
     fn default() -> Self {
         let (settings, place) = storage::load();
+        let mut reporter = Reporter::default();
+        reporter.remember(storage::load_rate_day());
         // The standard library's own source of a different number on every start
         let mut pet = Pet::new(RandomState::new().hash_one(0));
         pet.configure(settings);
@@ -426,7 +429,7 @@ impl Default for PetViewRust {
             exchange: None,
             rates: Rates::default(),
             rates_missing: false,
-            reporter: Reporter::default(),
+            reporter,
             not_saved: false,
             pet,
             speech: Speech::default(),
@@ -632,7 +635,7 @@ impl ffi::PetView {
         if turned {
             rust.sessions = None;
             rust.limits.clear();
-            rust.reporter = Reporter::default();
+            rust.reporter.forget_agents();
             rust.claude_missing = false;
             if let Some(agents) = &rust.agents {
                 agents.watch(watching);
@@ -802,12 +805,16 @@ impl ffi::PetView {
         rust.pet.follow(topics);
         let out = rust.pet.is_out();
         let heard = out && !rust.settings_open && rust.speech.tells_news();
+        let outlook = weather.and_then(|weather| weather.news(now));
+        rust.reporter.let_weather_first(outlook.is_some());
+        let jump = settings.rates_in;
+        let jump = jump.and_then(|home| rust.rates.jump(home, &settings.rates, now));
+        rust.reporter.trade(jump, now);
         rust.reporter.update(&settings, out, heard, now);
         let story = rust.reporter.current(now);
         rust.speech.set_news(story.map(|story| story.line()));
         rust.pet.set_news(story.map(|story| story.act()));
-        rust.speech
-            .set_outlook(weather.and_then(|weather| weather.news(now)));
+        rust.speech.set_outlook(outlook);
         if let Some((weather, act)) = weather.zip(act)
             && rust.herald.is_due(weather, now)
         {
@@ -815,6 +822,12 @@ impl ffi::PetView {
         }
         if let Some(act) = rust.reporter.call() {
             rust.pet.call(act);
+            if matches!(act, Act::Rise | Act::Sink)
+                && let Some(day) = rust.reporter.rate_day()
+                && let Err(error) = storage::save_rate_day(day)
+            {
+                eprintln!("peekoro: news not remembered: {error}");
+            }
         }
         if !was_visible && rust.pet.is_visible() {
             // It came out by itself. The trigger leaves once the window is in place.

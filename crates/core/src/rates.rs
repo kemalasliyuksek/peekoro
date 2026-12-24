@@ -78,7 +78,16 @@ impl Money {
 pub struct Rates(BTreeMap<Date, BTreeMap<Money, f64>>);
 
 /// Year, month, day
-type Date = (u16, u8, u8);
+pub type Date = (u16, u8, u8);
+
+/// Something that changed a lot in a day.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Jump {
+    /// The day of the rates.
+    pub day: Date,
+    pub act: Act,
+    pub line: String,
+}
 
 /// One line about something and what it costs.
 #[derive(Debug, Clone, PartialEq)]
@@ -91,7 +100,7 @@ pub struct Row {
     pub graph: Vec<u8>,
 }
 
-fn date(text: &str) -> Option<Date> {
+pub fn date(text: &str) -> Option<Date> {
     let mut parts = text.split('-');
     let (year, month, day) = (parts.next()?, parts.next()?, parts.next()?);
     let date: Date = (year.parse().ok()?, month.parse().ok()?, day.parse().ok()?);
@@ -151,6 +160,42 @@ impl Rates {
         rows
     }
 
+    /// The biggest change of today, or else of yesterday, if it is worth a word. The rates of a new
+    /// day are there early in the morning, before everybody has heard about the evening.
+    /// `now` is in seconds since 1970.
+    pub fn jump(&self, home: Money, shown: &[Option<Money>], now: u64) -> Option<Jump> {
+        let today = (now / 86_400) as i64;
+        let shown: Vec<_> = shown.iter().copied().flatten().collect();
+        let recent = self.0.keys().rev().copied();
+        recent
+            .take_while(|&day| today - days(day) <= 1)
+            .find_map(|day| self.jump_on(day, home, &shown))
+    }
+
+    fn jump_on(&self, day: Date, home: Money, shown: &[Money]) -> Option<Jump> {
+        let changes = shown.iter().filter_map(|&money| {
+            let prices = self.prices(money, home);
+            let at = prices.iter().position(|price| price.0 == day)?;
+            let before = prices[at.checked_sub(1)?].1;
+            Some((money, prices[at].1, (prices[at].1 / before - 1.0) * 100.0))
+        });
+        let big = changes.filter(|(_, _, change)| change.abs() >= BIG);
+        let (money, price, change) = big.max_by(|a, b| a.2.abs().total_cmp(&b.2.abs()))?;
+        let (act, verb) = if change > 0.0 {
+            (Act::Rise, "rose")
+        } else {
+            (Act::Sink, "fell")
+        };
+        let (name, one) = if money == GOLD {
+            ("Gold", "A gram")
+        } else {
+            (money.code(), "It")
+        };
+        let (change, price, home) = (change.abs(), written(price), home.code());
+        let line = format!("{name} {verb} {change:.1}% in a day.\n{one} costs {price} {home}.");
+        Some(Jump { day, act, line })
+    }
+
     /// The last day, like 23 Dec.
     pub fn day(&self) -> Option<String> {
         const MONTHS: [&str; 12] = [
@@ -159,6 +204,22 @@ impl Rates {
         let (&(_, month, day), _) = self.0.last_key_value()?;
         Some(format!("{day} {}", MONTHS[usize::from(month) - 1]))
     }
+}
+
+/// Since 1970. Howard Hinnant's days_from_civil.
+fn days((year, month, day): Date) -> i64 {
+    let (year, month, day) = (i64::from(year), i64::from(month), i64::from(day));
+    // The year begins in March, so that the leap day is its last one
+    let year = if month <= 2 { year - 1 } else { year };
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let era = year.div_euclid(400);
+    let year = year.rem_euclid(400);
+    era * 146_097 + year * 365 + year / 4 - year / 100 + day_of_year - 719_468
+}
+
+/// Like 2026-12-23.
+pub fn written_day((year, month, day): Date) -> String {
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// What Peeko shows about them now and then.
@@ -294,6 +355,74 @@ mod tests {
         assert_eq!(after(&[Some(-3.0), Some(4.0)]), [Act::Rise, Act::Sink]);
         assert_eq!(after(&[None]), [], "nothing is known about the day before");
         assert_eq!(after(&[]), []);
+    }
+
+    /// Seconds since 1970 on the evening of 23 December 2026.
+    const NOW: u64 = 1_798_056_000;
+
+    fn moved(money: Money, ounce: f64) -> Rates {
+        let mut rates = rates();
+        rates.add("2026-12-23", money, ounce);
+        rates
+    }
+
+    #[test]
+    fn counts_the_days() {
+        assert_eq!(days((1970, 1, 1)), 0);
+        assert_eq!(days((2000, 2, 29)), 11_016);
+        assert_eq!(days((2000, 3, 1)), 11_017);
+        assert_eq!(days((2026, 12, 23)), (NOW / 86_400) as i64);
+        assert_eq!(date(&written_day((2026, 2, 3))), Some((2026, 2, 3)));
+    }
+
+    #[test]
+    fn a_big_change_is_news_until_the_day_after() {
+        let shown = [Some(USD), Some(EUR), Some(GOLD)];
+        assert_eq!(rates().jump(TRY, &shown, NOW), None);
+        let rates = moved(USD, 3400.0);
+        let jump = rates.jump(TRY, &shown, NOW).unwrap();
+        assert_eq!((jump.day, jump.act), ((2026, 12, 23), Act::Rise));
+        assert_eq!(jump.line, "USD rose 5.9% in a day.\nIt costs 54.47 TRY.");
+        assert_eq!(rates.jump(TRY, &shown, NOW + 86_400), Some(jump));
+        assert_eq!(rates.jump(TRY, &shown, NOW + 2 * 86_400), None, "too old");
+        assert_eq!(rates.jump(TRY, &[Some(EUR)], NOW), None, "not chosen");
+        assert_eq!(rates.jump(USD, &shown, NOW).unwrap().act, Act::Sink);
+    }
+
+    #[test]
+    fn the_biggest_change_has_the_word() {
+        let mut rates = moved(USD, 3700.0);
+        rates.add("2026-12-23", TRY, 170_000.0);
+        let jump = rates.jump(TRY, &[Some(USD), Some(GOLD)], NOW).unwrap();
+        assert_eq!(jump.line, "USD fell 10.7% in a day.\nIt costs 45.95 TRY.");
+        let jump = rates.jump(TRY, &[Some(GOLD)], NOW).unwrap();
+        assert_eq!(
+            jump.line,
+            "Gold fell 8.6% in a day.\nA gram costs 5,466 TRY."
+        );
+    }
+
+    #[test]
+    fn a_quiet_morning_does_not_hide_the_evening_before() {
+        let mut rates = moved(USD, 3400.0);
+        let morning = NOW + 40_000;
+        rates.add("2026-12-24", TRY, 185_200.0);
+        let evening = rates.jump(TRY, &[Some(USD)], morning).unwrap();
+        assert_eq!(evening.day, (2026, 12, 23), "nothing known about today");
+        rates.add("2026-12-24", USD, 3401.0);
+        assert_eq!(rates.jump(TRY, &[Some(USD)], morning), Some(evening));
+        rates.add("2026-12-24", USD, 3800.0);
+        let today = rates.jump(TRY, &[Some(USD)], morning).unwrap();
+        assert_eq!((today.day, today.act), ((2026, 12, 24), Act::Sink));
+    }
+
+    #[test]
+    fn the_longest_news_fits_the_bubble() {
+        let mut rates = Rates::default();
+        rates.add("2026-12-22", CURRENCIES[26], 5_000_000.0);
+        rates.add("2026-12-23", CURRENCIES[26], 6_000_000.0);
+        let line = rates.jump(CURRENCIES[26], &[Some(GOLD)], NOW).unwrap().line;
+        assert!(line.lines().all(|line| line.len() <= 26), "{line}");
     }
 
     #[test]

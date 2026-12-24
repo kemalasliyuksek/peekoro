@@ -120,6 +120,9 @@ pub enum Sheet {
     PeekDone,
     PeekHungry,
     PeekFed,
+    /// The same with a coin on a little wave.
+    PeekRise,
+    PeekSink,
     Act(Act),
 }
 
@@ -145,6 +148,8 @@ impl Sheet {
             Sheet::PeekDone => "peek_done",
             Sheet::PeekHungry => "peek_hungry",
             Sheet::PeekFed => "peek_fed",
+            Sheet::PeekRise => "peek_rise",
+            Sheet::PeekSink => "peek_sink",
             Sheet::Act(act) => act.name(),
         }
     }
@@ -160,7 +165,9 @@ impl Sheet {
             | Sheet::PeekAsk
             | Sheet::PeekDone
             | Sheet::PeekHungry
-            | Sheet::PeekFed => (PEEK_WIDTH, STAGE_HEIGHT),
+            | Sheet::PeekFed
+            | Sheet::PeekRise
+            | Sheet::PeekSink => (PEEK_WIDTH, STAGE_HEIGHT),
             // What enters and leaves here is not cut off before the edge
             Sheet::Act(
                 Act::Work
@@ -367,6 +374,8 @@ impl Pet {
                 Act::Done => Some(Sheet::PeekDone),
                 Act::Hungry => Some(Sheet::PeekHungry),
                 Act::Fed => Some(Sheet::PeekFed),
+                Act::Rise => Some(Sheet::PeekRise),
+                Act::Sink => Some(Sheet::PeekSink),
                 _ => None,
             };
         }

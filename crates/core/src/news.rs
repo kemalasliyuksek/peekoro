@@ -1,10 +1,11 @@
-//! What is new about AI agents and worth coming out for: someone waits, a limit runs low or starts
-//! anew, a long job is done.
+//! What is new and worth coming out for: an AI agent waits, a limit runs low or starts anew, a long
+//! job is done, an exchange rate changed a lot.
 
 use std::mem;
 
 use crate::acts::Act;
 use crate::agents::{Limit, Session, State};
+use crate::rates::{Date, Jump};
 use crate::settings::Settings;
 
 /// A state has to last this many seconds. Some questions answer themselves, and an agent often
@@ -17,6 +18,8 @@ const TALK: u64 = 20;
 const TELL_FOR: u64 = 30;
 /// After this long, nobody wants to hear about it any more.
 const OLD: u64 = 60 * 60;
+/// The rates come once a day, and the weather may have the word for hours.
+const OLD_RATE: u64 = 12 * 60 * 60;
 /// Percent of a limit worth a warning.
 const STAGES: [u8; 2] = [80, 95];
 /// Longer names of folders are cut.
@@ -28,6 +31,8 @@ enum Topic {
     Waits,
     Limit,
     Done,
+    /// Only this one comes after the weather.
+    Rate,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +82,10 @@ pub struct Reporter {
     limits: Vec<Limit>,
     stories: Vec<Story>,
     count: u64,
+    /// The last day whose rates were news.
+    rate_day: Option<Date>,
+    /// The weather has something to say.
+    weather: bool,
 }
 
 fn stage(percent: u8) -> usize {
@@ -133,8 +142,9 @@ impl Reporter {
             })
             .collect();
         // Whoever answered it or gave it new work knows
-        self.stories
-            .retain(|story| story.topic == Topic::Limit || same.contains(&story.about));
+        self.stories.retain(|story| {
+            matches!(story.topic, Topic::Limit | Topic::Rate) || same.contains(&story.about)
+        });
     }
 
     pub fn measure(&mut self, limits: &[Limit], now: u64) {
@@ -161,6 +171,48 @@ impl Reporter {
                 self.add(Topic::Limit, &limit.name, Act::Fed, line, now);
             }
         }
+    }
+
+    /// The rates of a day are news once. Later on they may still be corrected.
+    pub fn trade(&mut self, jump: Option<Jump>, now: u64) {
+        let Some(jump) = jump else {
+            self.stories.retain(|story| story.topic != Topic::Rate);
+            return;
+        };
+        if self.rate_day.is_none_or(|last| jump.day > last) {
+            self.stories.retain(|story| story.topic != Topic::Rate);
+            self.rate_day = Some(jump.day);
+            self.add(Topic::Rate, "", jump.act, jump.line, now);
+        } else if self.rate_day == Some(jump.day)
+            && let Some(story) = self.stories.iter_mut().find(|s| s.topic == Topic::Rate)
+        {
+            story.act = jump.act;
+            story.line = jump.line;
+        }
+    }
+
+    /// The last day whose rates were news, also before the last start.
+    pub fn rate_day(&self) -> Option<Date> {
+        self.rate_day
+    }
+
+    pub fn remember(&mut self, day: Option<Date>) {
+        self.rate_day = day;
+    }
+
+    /// While the weather has something to say, the rates wait.
+    pub fn let_weather_first(&mut self, weather: bool) {
+        self.weather = weather;
+    }
+
+    pub fn forget_agents(&mut self) {
+        self.jobs.clear();
+        self.limits.clear();
+        self.stories.retain(|story| story.topic == Topic::Rate);
+    }
+
+    fn has_turn(&self, story: &Story) -> bool {
+        story.topic != Topic::Rate || !self.weather
     }
 
     /// `heard` is whether the user can read the news right now, `out` whether Peeko is there.
@@ -202,10 +254,16 @@ impl Reporter {
                 Topic::Waits => settings.tells_waiting,
                 Topic::Limit => settings.tells_limits,
                 Topic::Done => done_after.is_some(),
+                Topic::Rate => settings.tells_rates,
+            };
+            let old = if story.topic == Topic::Rate {
+                OLD_RATE
+            } else {
+                OLD
             };
             // Someone who waits stays worth a word
             let over = story.is_over(now) || story.told.is_some() && !out;
-            wanted && (story.topic == Topic::Waits || !over && now.saturating_sub(story.born) < OLD)
+            wanted && (story.topic == Topic::Waits || !over && now.saturating_sub(story.born) < old)
         });
         let current = self.current(now).map(|story| story.id);
         if heard && let Some(story) = self.stories.iter_mut().find(|s| Some(s.id) == current) {
@@ -217,12 +275,15 @@ impl Reporter {
     pub fn current(&self, now: u64) -> Option<&Story> {
         self.stories
             .iter()
+            .filter(|story| self.has_turn(story))
             .min_by_key(|story| (story.is_over(now), story.topic, story.id))
     }
 
     /// Something to come out for, once for every story.
     pub fn call(&mut self) -> Option<Act> {
-        let new = self.stories.iter_mut().filter(|story| !story.called);
+        let weather = self.weather;
+        let new = self.stories.iter_mut();
+        let new = new.filter(|story| !story.called && (story.topic != Topic::Rate || !weather));
         let story = new.min_by_key(|story| (story.topic, story.id))?;
         story.called = true;
         Some(story.act)
@@ -481,6 +542,73 @@ mod tests {
             assert_eq!(calls.len(), 2);
             assert!(!calls.contains(&act));
         }
+    }
+
+    fn jump(day: u8, act: Act) -> Option<Jump> {
+        Some(Jump {
+            day: (2026, 12, day),
+            act,
+            line: format!("{act:?} on {day}"),
+        })
+    }
+
+    #[test]
+    fn the_rates_of_a_day_are_news_once() {
+        let mut reporter = Reporter::default();
+        reporter.trade(None, NOW);
+        assert_eq!(reporter.call(), None);
+        reporter.trade(jump(23, Act::Rise), NOW);
+        assert_eq!(reporter.call(), Some(Act::Rise));
+        reporter.trade(jump(23, Act::Sink), NOW);
+        assert_eq!(line(&reporter, NOW), "Sink on 23", "corrected");
+        assert_eq!(reporter.call(), None);
+        reporter.trade(None, NOW);
+        assert_eq!(line(&reporter, NOW), "", "no longer chosen");
+        reporter.trade(jump(23, Act::Sink), NOW);
+        assert_eq!(line(&reporter, NOW), "");
+        reporter.trade(jump(24, Act::Sink), NOW);
+        assert_eq!(reporter.call(), Some(Act::Sink));
+
+        reporter.trade(jump(23, Act::Rise), NOW);
+        assert_eq!(line(&reporter, NOW), "Sink on 24", "old news");
+
+        let mut restarted = Reporter::default();
+        restarted.remember(reporter.rate_day());
+        restarted.trade(jump(24, Act::Sink), NOW);
+        assert_eq!(restarted.call(), None);
+    }
+
+    #[test]
+    fn rates_come_last_and_let_the_weather_speak_first() {
+        let settings = Settings::default();
+        let mut reporter = Reporter::default();
+        reporter.trade(jump(23, Act::Rise), NOW);
+        reporter.meet(&[session("a", Waiting)], NOW);
+        reporter.update(&settings, false, false, NOW + 10);
+        assert_eq!(line(&reporter, NOW + 10), "a waits for your answer.");
+        reporter.meet(&[session("a", Working)], NOW + 11);
+        reporter.let_weather_first(true);
+        reporter.update(&settings, true, true, NOW + 7000);
+        assert_eq!(line(&reporter, NOW + 7000), "");
+        assert_eq!(reporter.call(), None);
+        reporter.let_weather_first(false);
+        assert_eq!(line(&reporter, NOW + 7000), "Rise on 23");
+        assert_eq!(reporter.call(), Some(Act::Rise));
+        reporter.forget_agents();
+        assert_eq!(line(&reporter, NOW + 7000), "Rise on 23");
+        reporter.update(&settings, true, true, NOW + 7000);
+        reporter.update(&settings, true, true, NOW + 7000 + TELL_FOR);
+        assert_eq!(line(&reporter, NOW + 7000 + TELL_FOR), "", "read");
+    }
+
+    #[test]
+    fn rates_can_be_switched_off() {
+        let mut settings = Settings::default();
+        settings.step(Setting::TellsRates, true);
+        let mut reporter = Reporter::default();
+        reporter.trade(jump(23, Act::Rise), NOW);
+        reporter.update(&settings, false, false, NOW);
+        assert_eq!(reporter.call(), None);
     }
 
     #[test]

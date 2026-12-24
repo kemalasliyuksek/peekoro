@@ -1,7 +1,7 @@
 """What Peeko does about exchange rates: tosses a coin, or watches one rise on a wave or sink."""
 import math
 from poses import CX, GY
-from agents import EDGE, TIN as GOLD, TIN_D as GOLD_D, TIN_L as GOLD_L, Scene, between, ease
+from agents import EDGE, TIN as GOLD, TIN_D as GOLD_D, TIN_L as GOLD_L, Scene, Sky, between, ease
 
 WATER, WATER_L, WATER_D, FOAM = (84, 144, 214), (118, 178, 236), (62, 112, 182), (214, 234, 252)
 SMALL = [".LLLLL.", "LMMMMMD", "LMLLLMD", "LMLMDMD", "LMLDDMD", "LMMMMMD", ".DDDDD."]
@@ -21,15 +21,20 @@ def spin(t, turns):
     return max(0.1, abs(math.cos(math.pi * turns * t)))
 
 
-def coin(s, x, y, art=SMALL, wide=1.0, deep=0.0):
-    """x, y: middle; wide: 1 facing us, near 0 seen from the edge; deep: how far under water."""
+def coin(s, x, y, art=SMALL, wide=1.0, deep=0.0, under=None):
+    """x, y: middle; wide: 1 facing us, near 0 seen from the edge; deep: how far under water;
+    under: height of the water at some x, which then covers the lower part."""
     n = len(art)
     half = max(0.5, n / 2 * wide)
     for j in range(n):
         for i in range(-math.floor(half), math.floor(half) + 1):
             k = art[j][min(n - 1, max(0, round(n // 2 + i / half * (n / 2 - 0.5))))]
             if k != ".":
-                s.dot(round(x) + i, round(y) + j - n // 2, mix(INK[k], SUNK, deep))
+                at, row = round(x) + i, round(y) + j - n // 2
+                if under and row == under(at):
+                    continue  # the foam runs across
+                wet = 0.35 if under and row > under(at) else deep
+                s.dot(at, row, mix(INK[k], SUNK, wet))
 
 
 HELD = 24  # how far out the paw holds the coin, clear of the face
@@ -184,3 +189,53 @@ def sink(q, bg, gr):
 
 
 ACTS = {"toss": toss, "rise": rise, "sink": sink}
+
+
+# With the mouth Peeko makes about it
+HERALDS = {"rise": "o", "sink": "o"}
+SEA, REACH = 23, 12  # where the little wave above Peeko ends, below and to the left
+
+
+def heralded(frames, kind):
+    """A little wave comes in above Peeko while it looks out, with a coin that goes up or down."""
+    out = []
+    for f, frame in enumerate(frames):
+        s = Sky(frame)
+        away = 1 - min(ease(f / 8), ease((35 - f) / 8))
+        t = ease((f - (9 if kind == "rise" else 7)) / 10)
+        level = between(5, 13, t) if kind == "rise" else 13
+        front = REACH + 42 * away
+
+        def top(x):
+            face = min(1, max(0, (x - front) / 9))
+            bob = math.sin(x / 2.6 - f / 2.2) * 0.8 if face == 1 else 0
+            return SEA - round(level * (0.3 * face + 0.7 * face**2.4) + bob)
+
+        x = round(front + 15)
+        middle = between(top(x) - 2, SEA - 5, t if kind == "sink" else 0)
+        sway = round(math.sin(f / 2.5)) if kind == "sink" and 0 < t < 1 else 0
+        for column in range(math.ceil(front), s.im.width):
+            # hangs in the air, so its lower side is round and never still
+            low = SEA - round(4 * max(0, 1 - (column - front) / 14) ** 1.5) + (math.sin(column / 2.9 + f / 3) > 0.2)
+            high = top(column)
+            for y in range(high, low):
+                j = y - high
+                stripe = j in (4, 8) and (column * 2 + f * 2 + j * 5) % 13 < 6
+                s.dot(column, y, FOAM if j == 0 else WATER_L if j < 2 or stripe else WATER_D if j > 9 or y == low - 1 else WATER)
+        coin(s, x + sway, middle, under=top if kind == "sink" else None)
+        # the crest leans over
+        crest = round(front + 9)
+        if level > 8:
+            for i in range(4):
+                s.box(crest - i, top(crest) + i * i // 4, 1, 1 if i == 3 else 2, FOAM)
+        if kind == "sink":
+            for i in range(3):  # bubbles
+                age = f - 12 - 4 * i
+                if 0 <= age < 5:
+                    s.dot(x - 1 + i, SEA - 8 - age, FOAM)
+        for i in range(2):  # drips
+            fall = (f + 6 * i) % 12
+            if fall < 5 and away == 0:
+                s.box(REACH + 7 + 11 * i, SEA - 1 + i + fall, 1, 2, WATER_L)
+        out.append(s.im)
+    return out

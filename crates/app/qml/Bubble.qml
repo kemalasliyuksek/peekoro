@@ -808,12 +808,6 @@ Item {
                         && (index <= options.rates || bubble.pet.ratesShown)
                 }
             }
-            Item {
-                // All pages are equally tall, so the tabs stay under the pointer
-                visible: options.page === 1
-                width: 1
-                height: 17
-            }
             Label {
                 // The switches for the news take its place
                 visible: options.page === 3 && !bubble.pet.agentsShown
@@ -922,6 +916,14 @@ Item {
                         }
                     }
                 }
+            }
+            Item {
+                // All pages are as tall as the longest, so the tabs stay under the pointer
+                readonly property int rows: [1, 2, 1, 1, bubble.pet.ratesShown ? 0 : 1][options.page]
+
+                visible: rows > 0
+                width: 1
+                height: rows * 17 + (rows - 1) * options.spacing
             }
             Row {
                 topPadding: 3

@@ -73,6 +73,8 @@ Each kind of agent gets its own robot sea animal. The mascots of other companies
 
 A coin stands for the exchange rates the user has chosen. On a calm day Peeko tosses it (`toss`). When one of them moved at least 2% since the day before, a wave from the edge carries the coin up (`rise`) or the coin sinks through the water (`sink`). Peeko watches both with the same curiosity: a rise is good news for one user and bad news for another. The coin has no currency sign, and it and the water take no clicks.
 
+After such a change Peeko also comes out, once for the rates of one day, with the coin on a little wave above it (`peek_rise`, `peek_sink`), and then says what changed. It only says what happened, never what to do about it. Rates come last: trouble with the computer, agents and the weather speak first.
+
 ## Acts
 
 An act is a little thing Peeko does once while it stands outside: a reaction to a click, or something that comes to its mind when nothing happens. Acts belong to a mood. A change of mood and the close button always come first, and what Peeko says about an act never hides news about the computer.
