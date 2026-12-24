@@ -46,17 +46,21 @@ pub struct Scene<'a> {
     pub starts_itself: bool,
     pub has_tray: bool,
     pub has_battery: bool,
+    /// KDE Plasma 6, whose shortcuts Peeko knows.
+    pub has_plasma: bool,
+    /// Shortcuts use Ctrl, unlike on a Mac.
+    pub has_ctrl: bool,
     /// Of the user's own clock, 0 to 23.
     pub hour: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// Shows what Peekoro can do. Said once and never again.
+    /// Shows what Peekoro or the desktop can do. Said once and never again.
     Feature,
     /// About the computer or the time. Goes first, because it only fits now.
     Now,
-    /// About Peeko itself.
+    /// About Peeko itself and whatever else it likes to tell.
     Own,
 }
 
@@ -124,6 +128,14 @@ const TIPS: &[Tip] = &[
         s.settings.energy != Energy::Calm
     }),
     feature("tip-dizzy", None, |_, _| true),
+    feature("tip-clipboard", None, |s, _| s.has_plasma),
+    feature("tip-emoji", None, |s, _| s.has_plasma),
+    feature("tip-overview", None, |s, _| s.has_plasma),
+    feature("tip-tiles", None, |s, _| s.has_plasma),
+    feature("tip-desktop", None, |s, _| s.has_plasma),
+    feature("tip-half", None, |s, _| s.has_plasma),
+    feature("tip-tab", None, |s, _| s.has_ctrl),
+    feature("tip-address", None, |s, _| s.has_ctrl),
     current("tip-dust", |_, t| t.is_often(Trouble::Hot)),
     current("tip-surface", |s, t| {
         s.has_battery && t.is_often(Trouble::Hot)
@@ -141,6 +153,34 @@ const TIPS: &[Tip] = &[
     own("tip-night"),
     own("tip-lungs"),
     own("tip-worms"),
+    own("tip-slurp"),
+    own("tip-genes"),
+    own("tip-heart"),
+    own("tip-skin"),
+    own("tip-brown"),
+    own("tip-peso"),
+    own("tip-rare"),
+    own("tip-egg"),
+    own("tip-tiger"),
+    own("tip-age"),
+    own("tip-feel"),
+    own("tip-octopus"),
+    own("tip-blue"),
+    own("tip-otter"),
+    own("tip-seahorse"),
+    own("tip-jelly"),
+    own("tip-star"),
+    own("tip-shark"),
+    own("tip-clown"),
+    own("tip-moth"),
+    own("tip-mouse"),
+    own("tip-webcam"),
+    own("tip-email"),
+    own("tip-penguin"),
+    own("tip-pixels"),
+    own("tip-hide"),
+    own("tip-blink"),
+    own("tip-window"),
 ];
 
 fn find(words: &str) -> Option<&'static Tip> {
@@ -332,6 +372,8 @@ mod tests {
             starts_itself: true,
             has_tray: false,
             has_battery: false,
+            has_plasma: false,
+            has_ctrl: false,
             hour: 15,
         }
     }
@@ -365,6 +407,8 @@ mod tests {
             has_place: false,
             starts_itself: false,
             has_tray: true,
+            has_plasma: true,
+            has_ctrl: true,
             ..scene(&usual)
         };
         let all = TIPS.iter().filter(|tip| tip.kind == Kind::Feature);

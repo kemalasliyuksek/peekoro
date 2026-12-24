@@ -492,6 +492,8 @@ impl PetViewRust {
             starts_itself: self.starts_itself,
             has_tray: ffi::has_tray(),
             has_battery: self.has_battery,
+            has_plasma: std::env::var("KDE_SESSION_VERSION").is_ok_and(|v| v == "6"),
+            has_ctrl: !cfg!(target_os = "macos"),
             hour: ffi::hour_now(),
         };
         self.tips.think(&scene, random());
