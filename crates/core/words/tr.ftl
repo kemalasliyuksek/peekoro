@@ -179,6 +179,18 @@ say-gold-fell =
     Altın günde %{ $change } düştü.
     Gramı { $price } { $home }.
 
+## When Peeko cannot answer in a chat. At most 48 characters.
+
+say-chat-no_key = Konuşmak için bir anahtar lazım.
+say-chat-no_wallet = Sistemin parola kasasına ulaşamıyorum.
+say-chat-bad_key = Bu anahtar hiçbir kapıyı açmadı. Başka var mı?
+say-chat-no_credit = Claude hesabında kredi kalmamış.
+say-chat-too_fast = Sorular birikti. Bir dakika soluklanayım.
+say-chat-offline = Ulaşamadım. İnternet var mı?
+say-chat-busy = Claude'un işi başından aşkın. Birazdan?
+say-chat-refused = Buna cevap vermesem daha iyi.
+say-chat-lost = Lafın ucunu kaçırdım. Bir daha sorar mısın?
+
 ## Small lines on the pages
 
 note-no_sessions = Açık oturum yok.

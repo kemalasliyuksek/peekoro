@@ -194,6 +194,19 @@ say-gold-fell =
     Gold fell { $change }% in a day.
     A gram costs { $price } { $home }.
 
+## When Peeko cannot answer in a chat. At most 48 characters.
+
+# The key of the user's own account with Claude
+say-chat-no_key = I need a key before we can talk.
+say-chat-no_wallet = I can't get at the system's password store.
+say-chat-bad_key = That key doesn't open anything. Got another?
+say-chat-no_credit = The Claude account has no credit left.
+say-chat-too_fast = Questions are piling up. Give me a minute.
+say-chat-offline = I can't get through. Is the internet there?
+say-chat-busy = Claude is swamped. Try again in a bit?
+say-chat-refused = I'd rather not answer that one.
+say-chat-lost = I lost my train of thought. Once more?
+
 ## Small lines on the pages
 
 note-no_sessions = No session is open.

@@ -29,7 +29,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked -p peekoro-agents -p peekoro-core -p peekoro-rates -p peekoro-weather
+      - run: cargo test --locked -p peekoro-agents -p peekoro-chat -p peekoro-core -p peekoro-rates -p peekoro-weather -p peekoro-web
       - run: cargo build --locked --release
       - run: .github/smoke.sh target/release/peekoro
 
@@ -60,6 +60,6 @@ jobs:
           cache: true
           # aqt 3.3.0 cannot find Qt 6.11 and later for Windows. Use a release again once there is a newer one
           aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
-      - run: cargo test --locked -p peekoro-core
+      - run: cargo test --locked -p peekoro-chat -p peekoro-core
       - run: cargo build --locked --release
       - run: .github/smoke.sh target/release/peekoro
