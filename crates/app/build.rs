@@ -15,6 +15,9 @@ fn main() {
         [
             "qml/Main.qml",
             "qml/Asking.qml",
+            "qml/Cards.qml",
+            "qml/Digits.qml",
+            "qml/EdgeTime.qml",
             "qml/Panel.qml",
             "qml/PixelPicture.qml",
             "qml/Speech.qml",

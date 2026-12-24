@@ -209,7 +209,7 @@ impl Rates {
 }
 
 /// Since 1970. Howard Hinnant's days_from_civil.
-fn days((year, month, day): Date) -> i64 {
+pub(crate) fn days((year, month, day): Date) -> i64 {
     let (year, month, day) = (i64::from(year), i64::from(month), i64::from(day));
     // The year begins in March, so that the leap day is its last one
     let year = if month <= 2 { year - 1 } else { year };

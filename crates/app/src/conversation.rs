@@ -3,7 +3,7 @@
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 
-use peekoro_chat::{Error, Key, answer, key};
+use peekoro_chat::{Error, Key, Spent, answer, key};
 use peekoro_core::chat::{Question, Reply, Trouble};
 
 enum Job {
@@ -16,8 +16,8 @@ enum Job {
 pub enum Report {
     /// Whether there is a key.
     Key(Result<bool, Trouble>),
-    /// With the number of the question.
-    Answer(u64, Result<Reply, Trouble>),
+    /// With the number of the question and what was paid for it.
+    Answer(u64, Result<Reply, Trouble>, Spent),
 }
 
 /// Stops when dropped, after what it is just asking for, and forgets the key.
@@ -51,9 +51,14 @@ impl Conversation {
                         Report::Key(forgotten.map(|()| false))
                     }
                     Job::Ask(number, question) => {
-                        let key = find(&mut known);
-                        let answer = key.and_then(|key| answer(&key, &question).map_err(told));
-                        Report::Answer(number, answer.map(|(reply, _)| reply))
+                        let (reply, spent) = match find(&mut known) {
+                            Ok(key) => {
+                                let (reply, spent) = answer(&key, &question);
+                                (reply.map_err(told), spent)
+                            }
+                            Err(trouble) => (Err(trouble), Spent::default()),
+                        };
+                        Report::Answer(number, reply, spent)
                     }
                 });
             }

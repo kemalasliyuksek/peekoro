@@ -3,6 +3,7 @@ mod conversation;
 mod exchange;
 mod forecasts;
 mod readings;
+mod sound;
 mod startup;
 mod storage;
 mod view;

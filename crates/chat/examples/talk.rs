@@ -9,14 +9,11 @@ use std::io::{self, BufRead, Write};
 use std::time::{Duration, Instant};
 use std::{env, thread};
 
-use peekoro_chat::{Key, Spent, answer, key};
+use peekoro_chat::{Key, answer, key};
 use peekoro_core::chat::{Personality, Sight, Talk, Trouble};
 use peekoro_core::memory::Notes;
 use peekoro_core::words::{Language, Words};
 use peekoro_system::Sampler;
-
-/// Dollars for a million tokens: fresh, written to the cache, read from it, and answered
-const PRICES: [f64; 4] = [2.0, 2.5, 0.1, 10.0];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     match env::args().nth(1).as_deref() {
@@ -31,20 +28,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(other) => return Err(format!("{other}? Only key, notes or forget.").into()),
     }
     Ok(())
-}
-
-fn cents(spent: Spent) -> f64 {
-    let tokens = [
-        spent.input_tokens,
-        spent.cache_creation_input_tokens,
-        spent.cache_read_input_tokens,
-        spent.output_tokens,
-    ];
-    let dollars = tokens
-        .iter()
-        .zip(PRICES)
-        .map(|(&n, price)| n as f64 * price);
-    dollars.sum::<f64>() / 1e4
 }
 
 fn talk(mut notes: Option<Notes>) -> io::Result<()> {
@@ -84,13 +67,17 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
             continue;
         };
         let begun = Instant::now();
-        match answer(&key, &question) {
-            Ok((reply, spent)) => {
+        let (reply, spent) = answer(&key, &question);
+        match reply {
+            Ok(reply) => {
                 let (said, time) = (&reply.text, begun.elapsed().as_secs_f32());
                 println!(
                     "Peeko: {said} [{time:.1} s, {:.2} cents, {spent:?}]",
-                    cents(spent)
+                    spent.micros() as f64 / 1e4
                 );
+                if !reply.wishes.is_empty() {
+                    println!("{:?}", reply.wishes);
+                }
                 talk.answered(&text, said);
                 if let Some(notes) = &mut notes {
                     let sent = notes.clone();

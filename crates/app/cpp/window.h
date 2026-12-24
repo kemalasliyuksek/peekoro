@@ -1,4 +1,5 @@
 #pragma once
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QLocale>
 #include <QtCore/QSettings>
@@ -16,6 +17,15 @@
 #include <memory>
 
 #include "rust/cxx.h"
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <mmsystem.h>
+#pragma comment(lib, "winmm")
+#endif
 
 namespace peekoro {
 
@@ -149,6 +159,20 @@ inline std::int32_t hourNow()
 {
     return QTime::currentTime().hour();
 }
+
+// How many seconds the user's clock is ahead of UTC at a moment, given in milliseconds since 1970.
+inline std::int32_t clockOffset(std::int64_t moment)
+{
+    return QDateTime::fromMSecsSinceEpoch(moment).offsetFromUtc();
+}
+
+#ifdef Q_OS_WIN
+// Returns at once, so the file has to stay where it is.
+inline void playSound(rust::Slice<const std::uint8_t> file)
+{
+    PlaySoundW(reinterpret_cast<LPCWSTR>(file.data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+}
+#endif
 
 // The languages the user prefers, the best one first.
 inline QStringList systemLanguages()

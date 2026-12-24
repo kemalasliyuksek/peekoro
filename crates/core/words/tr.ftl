@@ -190,6 +190,7 @@ say-chat-offline = Ulaşamadım. İnternet var mı?
 say-chat-busy = Claude'un işi başından aşkın. Birazdan?
 say-chat-refused = Buna cevap vermesem daha iyi.
 say-chat-lost = Lafın ucunu kaçırdım. Bir daha sorar mısın?
+say-chat-spent = Bu ayın bütçesi bitti. Artıralım mı?
 
 say-chat-hello = Buradayım. Ne var ne yok?
 say-chat-thinking = Düşünüyorum...
@@ -197,6 +198,40 @@ say-memory-ask = Seni hatırlayayım mı?
 say-memory-kept = Duruyorlar ama göndermiyorum.
 say-memory-empty = Aklım bomboş.
 say-memory-some = Aklımda bunlar var.
+
+## Geri sayım, alarm ve kronometre. $name kullanıcının verdiği ad, en çok 20 karakter.
+## En çok 48 karakter.
+
+# Biri bitince
+say-rings-countdown = Süre doldu! { $length } bitti.
+say-rings-countdown_named = Süre doldu! { $name } seni bekliyor.
+say-rings-alarm = Saat { $time }! Alarmın çalıyor.
+say-rings-alarm_named = Saat { $time }! { $name }.
+# Peekoro kapalıyken ya da bilgisayar uykudayken
+say-rings-countdown_missed = Geri sayım { $time } gibi bitti. Ben yoktum.
+say-rings-alarm_missed = { $time } alarmını kaçırdım. Ben yoktum.
+# Kurulamayınca
+say-timer-full = En çok { $n } tane tutabiliyorum. Birini silsek?
+say-timer-past = O saat çoktan geçti.
+say-timer-long = O çok uzun. En çok 24 saat sayarım.
+say-timer-far = O çok uzak. En çok bir yıl sonrası olur.
+say-timer-unknown = Hmm, bu olmadı. Başka türlü söyler misin?
+
+# Ayarlarda, bütçenin altında
+note-spent = Bu ay şimdiye kadar yaklaşık { $dollars } dolar
+
+# Kartlar. Adlara 18, satırlara 20 karakter kadar yer var.
+note-countdown = Geri sayım
+note-alarm = Alarm
+note-stopwatch = Kronometre
+note-paused = durdu
+note-lap = tur { $lap } · { $time }
+note-alarm_today = bugün, { $left }
+note-alarm_tomorrow = yarın, { $left }
+note-alarm_later = { $days } gün sonra
+note-minutes = { $minutes } dk
+note-hours = { $hours } sa
+note-hours_minutes = { $hours } sa { $minutes } dk
 
 ## Small lines on the pages
 
@@ -260,6 +295,8 @@ set-curiosity = Merak
 set-remembers = Beni hatırla
 set-theme = Görünüm
 set-tips = İpuçları
+set-sounds = Ses
+set-budget = Aylık bütçe
 
 value-button = düğmeyle
 value-outside = dışarı tıklayarak
@@ -286,6 +323,8 @@ value-big_change = günde %2 ise
 value-as_system = sisteme göre
 value-light = açık
 value-dark = koyu
+value-no_limit = sınırsız
+value-budget = { $n } dolar
 
 ## Fixed texts of the bubble
 
@@ -308,10 +347,22 @@ page-hint_day = Bugün ne yaptın?
 page-retry = Tekrar dene
 page-add_key = Anahtar ekle
 page-new_key = Anahtarı değiştir
+page-more_budget_now = Bütçeyi değiştir
 page-key_about = Claude hesabından alacağın bir API anahtarıyla konuşurum. Her cevabın küçük bir ücreti var, o hesaptan düşer. Anahtar bilgisayarının parola kasasında durur.
 
 page-noted = aklımda
 page-forgotten = unuttum
+
+# Geri sayım, alarm ve kronometre kartlarında. İlk dördü az yeri olan düğmeler.
+page-add_minute = +1 dk
+page-snooze = +5 dk
+page-done = Tamam
+page-lap = Tur
+page-undo = Geri al
+page-deleted = silindi
+page-pause = Duraklat
+page-resume = Devam et
+page-delete = Sil
 
 page-computer = Bilgisayar
 page-agents = Agent'lar
@@ -343,7 +394,7 @@ page-about_agents = Claude'un oturumlarına, limitlerine ve son cevabın soru ol
 page-line_rates = Yazı mı, tura mı?
 page-about_rates = Merkez bankalarının günlük referans kurlarını internetten sorarım. Bankalar ve dövizciler başka fiyat verir.
 page-line_chat = Konuşalım mı?
-page-about_chat = Yazdıkların, bilgisayarının durumu, hava ve kurlar Claude'a gider. Hafızam açıksa notlarım da gider. Cevapların ücreti Claude hesabından düşer.
+page-about_chat = Yazdıkların, saat, bilgisayarının durumu, hava, kurlar ve kurduğun alarmlarla sayaçlar Claude'a gider. Hafızam açıksa notlarım da gider. Cevapların ücreti Claude hesabından düşer.
 page-line_personality = Sohbette nasıl biri olayım?
 page-about_personality = Her özellik ayrı ayarlanır ve bir sonraki cevabımda belli olur.
 page-about_memory = Sohbette öğrendiğim birkaç şeyi not ederim. Notlar bu bilgisayarda durur ve her soruyla birlikte Claude'a gider.
@@ -360,6 +411,7 @@ page-more_starts_itself = Kenarda beklerim, pencere açılmaz
 page-more_energy = Kendi kendime ne kadar oynadığım
 page-more_sleep = Dışarıdayken benimle ilgilenmezsen
 page-more_tips = Başka sözüm yokken, en çok iki saatte bir
+page-more_sounds = Alarm ya da geri sayım bitince
 page-more_shows_heat = Sınır aşılınca kenardan çıkıp haber veririm
 page-more_limits = Bazı dizüstü bilgisayarlar yük altında kendini 93-94°C'de tutar. Daha yüksek bir sınıra orada hiç ulaşılmaz.
 page-more_shows_rain = İki saat içinde yağmur ya da kar bekleniyorsa

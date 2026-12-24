@@ -3,11 +3,13 @@
 
 use crate::memory::{Change, Notes};
 use crate::rates::Row;
+use crate::timers::Wish;
 use crate::vitals::{Gpu, GpuKind, Vitals};
 use crate::weather::{Sky, Weather};
 use crate::words::{Language, Text, Words};
 
 const RULES: &str = include_str!("../persona/rules.md");
+const ACTIONS: &str = include_str!("../persona/actions.md");
 const FORGETS: &str = include_str!("../persona/forgets.md");
 const REMEMBERS: &str = include_str!("../persona/remembers.md");
 const CHARACTER: &str = include_str!("../persona/peeko.md");
@@ -94,6 +96,10 @@ pub struct Sight<'a> {
     pub rates: &'a [Row],
     /// In seconds since 1970.
     pub now: u64,
+    /// Day and time on the user's clock.
+    pub clock: &'a str,
+    /// A line for each countdown, alarm and stopwatch.
+    pub timers: &'a [String],
 }
 
 impl Sight<'_> {
@@ -106,6 +112,8 @@ impl Sight<'_> {
                 lines.push(format!("{name}: {}", facts.join(", ")));
             }
         };
+        let clock = (!self.clock.is_empty()).then(|| self.clock.to_owned());
+        add("Date and time", clock.into_iter().collect());
         add("CPU", heat_and_load(vitals.cpu_temp, vitals.cpu));
         for gpu in [vitals.gpu, vitals.integrated].into_iter().flatten() {
             let name = match gpu.kind() {
@@ -153,6 +161,7 @@ impl Sight<'_> {
             }
             add(&name, facts);
         }
+        lines.extend(self.timers.iter().cloned());
         format!("# What you see right now\n\n- {}", lines.join("\n- "))
     }
 }
@@ -208,6 +217,7 @@ impl Talk {
         let text = asked(text)?;
         let parts = [
             RULES.trim(),
+            ACTIONS.trim(),
             notes.map_or(FORGETS, |_| REMEMBERS).trim(),
             CHARACTER.trim(),
             TRAITS.trim(),
@@ -247,6 +257,8 @@ fn asked(text: &str) -> Option<String> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reply {
     pub text: String,
+    /// What it wants to be done, before anything of it was looked at.
+    pub wishes: Vec<Wish>,
     pub remember: Vec<String>,
     /// Numbers of notes, from 1
     pub forget: Vec<usize>,
@@ -283,6 +295,8 @@ pub enum Trouble {
     BadKey,
     NoCredit,
     TooFast,
+    /// What the user wants to spend in a month is spent.
+    Spent,
     Offline,
     /// The service has a problem of its own.
     Busy,
@@ -300,6 +314,7 @@ impl Trouble {
             Trouble::BadKey => "say-chat-bad_key",
             Trouble::NoCredit => "say-chat-no_credit",
             Trouble::TooFast => "say-chat-too_fast",
+            Trouble::Spent => "say-chat-spent",
             Trouble::Offline => "say-chat-offline",
             Trouble::Busy => "say-chat-busy",
             Trouble::Refused => "say-chat-refused",
@@ -336,6 +351,7 @@ pub enum Offer {
     Retry,
     AddKey,
     NewKey,
+    MoreBudget,
 }
 
 /// The page on which the user talks with Peeko.
@@ -378,6 +394,28 @@ impl Chat {
         Some((self.number, question))
     }
 
+    /// Does not even ask.
+    pub fn decline(&mut self, text: &str, trouble: Trouble, now: u64) -> bool {
+        let Some(text) = asked(text).filter(|_| !self.is_thinking()) else {
+            return false;
+        };
+        self.asked = text;
+        self.change = None;
+        self.state = State::Failed(trouble);
+        self.last = now;
+        true
+    }
+
+    /// Whether the answer to this question is still wanted.
+    pub fn awaits(&self, number: u64) -> bool {
+        number == self.number && self.is_thinking()
+    }
+
+    /// When something happened last, in seconds since 1970.
+    pub fn last(&self) -> u64 {
+        self.last
+    }
+
     /// Writes down what is worth it, if there are still notes to write to. Returns whether they
     /// have changed.
     pub fn answer(
@@ -387,7 +425,7 @@ impl Chat {
         now: u64,
         notes: Option<&mut Notes>,
     ) -> bool {
-        if number != self.number || !self.is_thinking() {
+        if !self.awaits(number) {
             return false;
         }
         if let (Ok(reply), Some(notes), Some(sent)) = (&answer, notes, self.sent.take()) {
@@ -507,6 +545,7 @@ impl Chat {
         match trouble {
             Trouble::NoKey => Offer::AddKey,
             Trouble::BadKey => Offer::NewKey,
+            Trouble::Spent => Offer::MoreBudget,
             Trouble::Refused => Offer::Nothing,
             _ => Offer::Retry,
         }
@@ -583,6 +622,8 @@ mod tests {
             graph: Vec::new(),
         };
         let sight = Sight {
+            clock: "Thursday, 2026-12-24, 10:41",
+            timers: &["timer 1, countdown: 5:00 left".into()],
             vitals: Vitals {
                 cpu: Some(87.6),
                 cpu_temp: Some(91.0),
@@ -694,6 +735,7 @@ mod tests {
         let reply = || {
             let remember = vec!["Adı Deniz".to_owned()];
             Ok(Reply {
+                wishes: Vec::new(),
                 text: "Hey!".into(),
                 remember,
                 forget: vec![1],
@@ -740,6 +782,7 @@ mod tests {
         chat.start_over();
         assert!(chat.is_thinking());
         let reply = Reply {
+            wishes: Vec::new(),
             text: "Hey!".into(),
             remember: vec!["Adı Deniz".into()],
             forget: Vec::new(),

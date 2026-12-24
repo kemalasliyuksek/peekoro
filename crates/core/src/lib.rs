@@ -2,7 +2,9 @@
 
 pub mod acts;
 pub mod agents;
+pub mod budget;
 pub mod chat;
+pub mod chime;
 pub mod memory;
 pub mod news;
 pub mod pet;
@@ -13,6 +15,7 @@ pub mod settings;
 mod shapes;
 pub mod speech;
 pub mod startup;
+pub mod timers;
 pub mod tips;
 pub mod trigger;
 pub mod vitals;

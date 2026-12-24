@@ -11,6 +11,7 @@ Item {
     property color tint: App.soft
     readonly property var colours: ({
             "#": tint,
+            "o": App.bar,
             "y": "#f2b84b",
             "b": "#6f9fe8",
             "w": App.snow

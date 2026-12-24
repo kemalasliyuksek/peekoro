@@ -11,6 +11,7 @@ use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QRectF, QString, QStringList, 
 use peekoro_chat::Key;
 use peekoro_core::acts::Act;
 use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
+use peekoro_core::budget::Purse;
 use peekoro_core::chat::{Access, Chat, Offer, Sight, Trouble};
 use peekoro_core::memory::{Change, Notes};
 use peekoro_core::news::Reporter;
@@ -19,6 +20,7 @@ use peekoro_core::placement::top_margin;
 use peekoro_core::rates::{self, Rates, written_change};
 use peekoro_core::settings::{Closing, Setting, Settings, Theme};
 use peekoro_core::speech::Speech;
+use peekoro_core::timers::{self, Button, Timers};
 use peekoro_core::tips::{Scene, Tipster};
 use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
 use peekoro_core::weather::{Herald, Place, Sky, Weather};
@@ -30,7 +32,7 @@ use crate::conversation::{self, Conversation};
 use crate::exchange::Exchange;
 use crate::forecasts::{Forecasts, Report};
 use crate::readings::{Reading, Readings};
-use crate::{startup, storage};
+use crate::{sound, startup, storage};
 
 /// Size of one sprite pixel, before rounding it to whole screen pixels.
 const SPRITE_SCALE: f64 = 3.0;
@@ -97,6 +99,15 @@ pub mod ffi {
         #[namespace = "peekoro"]
         #[cxx_name = "hourNow"]
         fn hour_now() -> i32;
+
+        #[namespace = "peekoro"]
+        #[cxx_name = "clockOffset"]
+        fn clock_offset(moment: i64) -> i32;
+
+        #[cfg(windows)]
+        #[namespace = "peekoro"]
+        #[cxx_name = "playSound"]
+        fn play_sound(file: &[u8]);
 
         #[namespace = "peekoro"]
         #[cxx_name = "systemLanguages"]
@@ -208,7 +219,7 @@ pub mod ffi {
         #[qproperty(bool, chat_shown, READ, NOTIFY)]
         /// What the user has asked last, until it is forgotten.
         #[qproperty(QString, chat_question, READ, NOTIFY)]
-        /// What there is to click on: hints, retry, add_key, new_key or nothing.
+        /// What there is to click on: hints, retry, add_key, new_key, budget or nothing.
         #[qproperty(QString, chat_offer, READ, NOTIFY)]
         #[qproperty(bool, thinking, READ, NOTIFY)]
         /// What the last answer has done to the notes: noted, forgotten or nothing.
@@ -217,6 +228,17 @@ pub mod ffi {
         #[qproperty(QStringList, notes, READ, NOTIFY)]
         /// Whether it takes notes and sends them along.
         #[qproperty(bool, notes_used, READ, NOTIFY)]
+        /// Says what the chat has cost this month.
+        #[qproperty(QString, spent, READ, NOTIFY)]
+        /// Whether there is any countdown, alarm or stopwatch.
+        #[qproperty(bool, timing, READ, NOTIFY)]
+        /// Their cards. Each line has, with tabs in between: number, kind, state, title, clock, tenths
+        /// of a second, tenths of a countdown that are left, and a note.
+        #[qproperty(QStringList, timer_cards, READ, NOTIFY)]
+        /// The time that stands at the edge while Peeko hides. Keeps it while it goes in.
+        #[qproperty(QString, tag, READ, NOTIFY)]
+        #[qproperty(bool, tag_shown, READ, NOTIFY)]
+        #[qproperty(bool, tag_rings, READ, NOTIFY)]
         /// What is known about the key: asking, stored or missing.
         #[qproperty(QString, key_state, READ, NOTIFY)]
         /// What Peeko has to say about the open section of the window, if anything.
@@ -239,6 +261,10 @@ pub mod ffi {
         #[qproperty(QRectF, panel)]
         /// And for what the user says, which is empty without a chat.
         #[qproperty(QRectF, asking)]
+        /// For all cards together.
+        #[qproperty(QRectF, cards)]
+        /// For the time at the edge.
+        #[qproperty(QRectF, tag_place)]
         /// Where the pet's stage begins in the window.
         #[qproperty(f64, stage_top)]
         type PetView = super::PetViewRust;
@@ -332,6 +358,14 @@ pub mod ffi {
 
         #[qinvokable]
         fn forget_notes(self: Pin<&mut Self>);
+
+        /// A button on a card, by the name it has in `Button`.
+        #[qinvokable]
+        fn press_timer(self: Pin<&mut Self>, id: &QString, button: &QString);
+
+        /// Looks at the clock. Returns after how many milliseconds to do so again.
+        #[qinvokable]
+        unsafe fn keep_time(self: Pin<&mut Self>, window: *mut QQuickWindow) -> i32;
 
         #[qinvokable]
         fn tap(self: Pin<&mut Self>);
@@ -438,6 +472,12 @@ pub struct PetViewRust {
     chat_change: QString,
     notes: QStringList,
     notes_used: bool,
+    spent: QString,
+    timing: bool,
+    timer_cards: QStringList,
+    tag: QString,
+    tag_shown: bool,
+    tag_rings: bool,
     key_state: QString,
     notice: QString,
     theme: QString,
@@ -446,6 +486,8 @@ pub struct PetViewRust {
     bubble: QRectF,
     panel: QRectF,
     asking: QRectF,
+    cards: QRectF,
+    tag_place: QRectF,
     stage_top: f64,
 
     language: Words,
@@ -479,6 +521,8 @@ pub struct PetViewRust {
     section: Section,
     chat: Chat,
     memory: Notes,
+    timers: Timers,
+    purse: Purse,
     conversation: Option<Conversation>,
     /// The last change could not be written down.
     not_saved: bool,
@@ -495,7 +539,7 @@ pub struct PetViewRust {
     /// While above zero, the trigger still holds the pointer for the window.
     handover: u8,
     /// What the window's input shape was last built from.
-    shape: (Vec<i32>, f64, f64, [QRectF; 3]),
+    shape: (Vec<i32>, f64, f64, [QRectF; 5]),
 }
 
 impl PetViewRust {
@@ -598,6 +642,16 @@ fn now() -> u64 {
     since.map_or(0, |since| since.as_secs())
 }
 
+fn now_millis() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| since.as_millis() as u64)
+}
+
+/// Seconds the user's clock is ahead of UTC.
+fn offset(moment: u64) -> i64 {
+    ffi::clock_offset(moment as i64).into()
+}
+
 fn sheet_name(mood: Mood, sheet: Sheet) -> QString {
     QString::from(&format!("{}-{}", mood.name(), sheet.name()))
 }
@@ -693,6 +747,12 @@ impl Default for PetViewRust {
             chat_change: QString::default(),
             notes: list(memory.list().iter().cloned()),
             notes_used: settings.chats && settings.remembers,
+            spent: QString::default(),
+            timing: false,
+            timer_cards: QStringList::default(),
+            tag: QString::default(),
+            tag_shown: false,
+            tag_rings: false,
             key_state: QString::default(),
             notice: QString::default(),
             theme: theme(&settings),
@@ -701,6 +761,8 @@ impl Default for PetViewRust {
             bubble: QRectF::default(),
             panel: QRectF::default(),
             asking: QRectF::default(),
+            cards: QRectF::default(),
+            tag_place: QRectF::default(),
             stage_top: 0.0,
             language,
             spoken,
@@ -724,6 +786,8 @@ impl Default for PetViewRust {
             section: Section::Usual,
             chat: Chat::default(),
             memory,
+            timers: storage::load_timers(),
+            purse: storage::load_purse(),
             conversation: None,
             not_saved: false,
             pet,
@@ -772,6 +836,10 @@ impl ffi::PetView {
     }
 
     fn close(mut self: Pin<&mut Self>) {
+        // Whoever sends it away has seen why it came
+        if self.pet.is_out() && self.as_mut().rust_mut().timers.answer_all() {
+            self.save_timers();
+        }
         self.as_mut().rust_mut().pet.close();
         self.publish();
     }
@@ -1008,7 +1076,64 @@ impl ffi::PetView {
         }
     }
 
+    fn save_timers(&self) {
+        if let Err(error) = storage::save_timers(&self.timers) {
+            eprintln!("peekoro: timers not saved: {error}");
+        }
+    }
+
+    fn press_timer(mut self: Pin<&mut Self>, id: &QString, button: &QString) {
+        let button = Button::from_name(&button.to_string());
+        if let Some((id, button)) = id.to_string().parse().ok().zip(button)
+            && self
+                .as_mut()
+                .rust_mut()
+                .timers
+                .press(id, button, now_millis())
+        {
+            self.save_timers();
+            self.publish();
+        }
+    }
+
+    /// # Safety
+    /// `window` must be null or a live window.
+    unsafe fn keep_time(mut self: Pin<&mut Self>, window: *mut ffi::QQuickWindow) -> i32 {
+        self.as_mut().look_at_clock();
+        self.as_mut().publish();
+        // SAFETY: guaranteed by the caller.
+        unsafe { self.as_mut().update_shape(window) };
+        self.timers.next_look(now_millis()) as i32
+    }
+
+    fn look_at_clock(mut self: Pin<&mut Self>) {
+        if self.timers.is_empty() {
+            return;
+        }
+        let now = now_millis();
+        let was_visible = self.pet.is_visible();
+        let mut rust = self.as_mut().rust_mut();
+        if rust.timers.update(now) {
+            rust.pet.ring();
+            if !was_visible {
+                rust.handover = HANDOVER_FRAMES;
+            }
+        }
+        if rust.timers.chime(now) && rust.settings.sounds {
+            sound::chime();
+        }
+    }
+
     fn listen(mut self: Pin<&mut Self>, report: conversation::Report) {
+        if let conversation::Report::Answer(_, _, spent) = &report
+            && spent.micros() > 0
+        {
+            let month = timers::month(now_millis(), &offset);
+            self.as_mut().rust_mut().purse.spend(spent.micros(), month);
+            if let Err(error) = storage::save_purse(&self.purse) {
+                eprintln!("peekoro: costs not saved: {error}");
+            }
+        }
         if !self.settings.chats {
             // Came too late
             return;
@@ -1017,7 +1142,19 @@ impl ffi::PetView {
         let rust = &mut *rust;
         match report {
             conversation::Report::Key(key) => rust.chat.learn_access(key),
-            conversation::Report::Answer(number, answer) => {
+            conversation::Report::Answer(number, mut answer, _) => {
+                if rust.chat.awaits(number)
+                    && let Ok(reply) = &mut answer
+                    && !reply.wishes.is_empty()
+                {
+                    let done = rust.timers.fulfil(&reply.wishes, now_millis(), &offset);
+                    match done.map(|()| storage::save_timers(&rust.timers)) {
+                        Ok(Ok(())) => {}
+                        Ok(Err(error)) => eprintln!("peekoro: timers not saved: {error}"),
+                        // It has said that it was done
+                        Err(problem) => reply.text = rust.language.say(&problem.text()),
+                    }
+                }
                 let length = answer.as_ref().ok().map(|reply| reply.text.chars().count());
                 let notes = rust.settings.remembers.then_some(&mut rust.memory);
                 if rust.chat.answer(number, answer, now(), notes)
@@ -1041,6 +1178,15 @@ impl ffi::PetView {
         let mut rust = self.as_mut().rust_mut();
         let rust = &mut *rust;
         let settings = rust.settings;
+        let millis = now_millis();
+        let month = timers::month(millis, &offset);
+        if rust.purse.is_empty(settings.budget, month) {
+            let said = rust.chat.decline(&text.to_string(), Trouble::Spent, now());
+            self.publish();
+            return said;
+        }
+        let clock = timers::written_moment(millis, &offset);
+        let running = rust.timers.describe(millis, &offset);
         let rates = settings.rates_in;
         let rates = rates.map(|home| rust.rates.rows(home, &settings.rates));
         let sight = Sight {
@@ -1048,6 +1194,8 @@ impl ffi::PetView {
             weather: rust.weather.as_ref(),
             rates: rates.as_deref().unwrap_or_default(),
             now: now(),
+            clock: &clock,
+            timers: &running,
         };
         let notes = settings.remembers.then_some(&rust.memory);
         let asked = rust
@@ -1240,6 +1388,7 @@ impl ffi::PetView {
                 rust.remember_tips();
             }
         }
+        self.as_mut().look_at_clock();
         // SAFETY: guaranteed by the caller.
         unsafe { self.as_mut().update_shape(window) };
         self.publish();
@@ -1264,12 +1413,18 @@ impl ffi::PetView {
             } else {
                 QRectF::default()
             };
-            let (panel, asking) = if self.pet.is_out() {
-                (self.panel.clone(), self.asking.clone())
+            let (panel, asking, cards) = if self.pet.is_out() {
+                (self.panel.clone(), self.asking.clone(), self.cards.clone())
             } else {
                 Default::default()
             };
-            let shape = (rects, self.stage_top, pixel, [bubble, panel, asking]);
+            let tag = if self.pet.is_tag_shown() {
+                self.tag_place.clone()
+            } else {
+                QRectF::default()
+            };
+            let boxes = [bubble, panel, asking, cards, tag];
+            let shape = (rects, self.stage_top, pixel, boxes);
             if self.shape != shape {
                 let stage_width = f64::from(STAGE_WIDTH) * pixel;
                 ffi::set_input_shape(window, &shape.0, stage_width, shape.1, pixel, &shape.3);
@@ -1431,6 +1586,37 @@ impl ffi::PetView {
                 }
             };
         }
+        let millis = now_millis();
+        let ringing = self.timers.line(&offset);
+        let tag = self.timers.tag(millis, &offset);
+        let mut rust = self.as_mut().rust_mut();
+        rust.pet.set_tagged(tag.is_some());
+        if ringing.is_none() {
+            rust.pet.stop_ringing();
+        }
+        if let Some((time, rings)) = tag {
+            update!(tag, tag_changed, QString::from(&time));
+            update!(tag_rings, tag_rings_changed, rings);
+        }
+        update!(tag_shown, tag_shown_changed, self.pet.is_tag_shown());
+        update!(timing, timing_changed, !self.timers.is_empty());
+        let cards = self.timers.cards(millis, &offset);
+        let cards = cards.iter().map(|card| {
+            let note = card.note.as_ref().map(|note| self.language.say(note));
+            [
+                &*card.id.to_string(),
+                card.kind.name(),
+                card.state.name(),
+                &self.language.say(&card.title),
+                &card.clock,
+                &card.tenths,
+                &card.rest.to_string(),
+                &note.unwrap_or_default(),
+            ]
+            .join("\t")
+        });
+        let cards = list(cards);
+        update!(timer_cards, timer_cards_changed, cards);
         let sprite = self.pet.sprite();
         let (width, height) = sprite.sheet.size();
         let ticking = self.pet.needs_ticks();
@@ -1540,6 +1726,7 @@ impl ffi::PetView {
             Offer::Retry => "retry",
             Offer::AddKey => "add_key",
             Offer::NewKey => "new_key",
+            Offer::MoreBudget => "budget",
         };
         update!(chat_offer, chat_offer_changed, QString::from(offer));
         update!(thinking, thinking_changed, self.chat.is_thinking());
@@ -1553,6 +1740,11 @@ impl ffi::PetView {
         update!(notes_used, notes_used_changed, used);
         let notes = list(self.memory.list().iter().cloned());
         update!(notes, notes_changed, notes);
+        let spent = self.purse.written(timers::month(millis, &offset));
+        update!(spent, spent_changed, {
+            let text = Text::new("note-spent").number("dollars", spent);
+            self.said(Some(&text))
+        });
         let key = match self.chat.access() {
             Access::Unknown => "asking",
             Access::Stored => "stored",
@@ -1584,8 +1776,13 @@ impl ffi::PetView {
         if self.preparing {
             // While the bubble fades out it keeps what it said last
             let own = self.chatting.then(|| self.chat.line());
+            // Whoever goes on chatting has heard it
+            let asked = if self.chatting { self.chat.last() } else { 0 };
+            let ringing = ringing.filter(|(rang, _)| asked * 1000 < *rang);
             let line = if self.not_saved {
                 &NOT_SAVED
+            } else if let Some((_, ringing)) = &ringing {
+                ringing
             } else if let Some(own) = &own {
                 own
             } else {

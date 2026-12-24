@@ -28,6 +28,7 @@ QtObject {
     readonly property color soft: mix("#85707b", "#b39fa9")
     readonly property color empty: mix("#f1dcdf", "#443a48")
     readonly property color bar: mix("#e0587d", "#f47797")
+    readonly property color cord: mix("#a9808f", "#a8899a")
     readonly property color alarm: mix("#d2500a", "#ff8a3d")
     readonly property color snow: mix("#8fb4d8", "#ffffff")
 

@@ -5,6 +5,7 @@ use std::time::Duration;
 use std::{fmt, thread};
 
 use peekoro_core::chat::{Question, Reply, Speaker, Trouble, tidy};
+use peekoro_core::timers::Wish;
 use peekoro_web::Answer;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -57,8 +58,30 @@ pub struct Spent {
     pub output_tokens: u64,
 }
 
-/// Blocks until Peeko has an answer.
-pub fn answer(key: &Key, question: &Question) -> Result<(Reply, Spent), Error> {
+impl Spent {
+    /// Millionths of a dollar at the prices of `MODEL`, rounded up.
+    pub fn micros(&self) -> u64 {
+        // Tenths of a dollar for a million tokens
+        let kinds = [
+            (self.input_tokens, 20),
+            (self.cache_creation_input_tokens, 25),
+            (self.cache_read_input_tokens, 1),
+            (self.output_tokens, 100),
+        ];
+        let tenths = kinds.map(|(tokens, price)| tokens.saturating_mul(price));
+        tenths.into_iter().fold(0, u64::saturating_add).div_ceil(10)
+    }
+
+    fn add(&mut self, other: Spent) {
+        self.input_tokens += other.input_tokens;
+        self.cache_creation_input_tokens += other.cache_creation_input_tokens;
+        self.cache_read_input_tokens += other.cache_read_input_tokens;
+        self.output_tokens += other.output_tokens;
+    }
+}
+
+/// Blocks until Peeko has an answer. An answer that is of no use costs something too.
+pub fn answer(key: &Key, question: &Question) -> (Result<Reply, Error>, Spent) {
     let headers = [
         ("x-api-key", key.secret()),
         ("anthropic-version", VERSION),
@@ -66,11 +89,13 @@ pub fn answer(key: &Key, question: &Question) -> Result<(Reply, Spent), Error> {
     ];
     let request = request(question);
     let remembers = question.notes.is_some();
-    patiently(BREATH, || {
+    let mut spent = Spent::default();
+    let reply = patiently(BREATH, || {
         let answer = peekoro_web::post(MESSAGES, &headers, &request, PATIENCE);
         let answer = answer.map_err(|error| Error::new(Trouble::Offline, error.to_string()))?;
-        read(&answer, remembers)
-    })
+        read(&answer, remembers, &mut spent)
+    });
+    (reply, spent)
 }
 
 /// Tries once more when the service has a problem, which is often over a moment later.
@@ -103,10 +128,8 @@ fn request(question: &Question) -> String {
     system.extend(question.notes.as_ref().map(lasting));
     system.push(json!({"type": "text", "text": question.sight}));
     // A chat needs no deep thoughts, and they would take time and money
-    let mut output = json!({"effort": "low"});
-    if question.notes.is_some() {
-        output["format"] = json!({"type": "json_schema", "schema": schema()});
-    }
+    let format = json!({"type": "json_schema", "schema": schema(question.notes.is_some())});
+    let output = json!({"effort": "low", "format": format});
     json!({
         "model": MODEL,
         "max_tokens": MOST_TOKENS,
@@ -118,22 +141,109 @@ fn request(question: &Question) -> String {
     .to_string()
 }
 
-/// An answer together with what to remember. `persona/remembers.md` explains it.
-fn schema() -> Value {
+/// All fields are required.
+fn form(fields: Value) -> Value {
+    let names: Vec<_> = fields
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|f| f.0)
+        .collect();
     json!({
         "type": "object",
-        "properties": {
-            "answer": {"type": "string"},
-            "remember": {"type": "array", "items": {"type": "string"}},
-            "forget": {"type": "array", "items": {"type": "integer"}},
-        },
-        "required": ["answer", "remember", "forget"],
+        "properties": &fields,
+        "required": names,
         "additionalProperties": false,
     })
 }
 
-/// `remembers`: whether it was asked for in the form of `schema`.
-fn read(answer: &Answer, remembers: bool) -> Result<(Reply, Spent), Error> {
+/// An answer together with what to do and what to remember. `persona/actions.md` and
+/// `persona/remembers.md` explain it. What an answer can bring about ends here: there is nothing
+/// else it could ask for.
+fn schema(remembers: bool) -> Value {
+    let (text, number) = (json!({"type": "string"}), json!({"type": "integer"}));
+    let action = |name: &str, fields: &[(&str, &Value)]| {
+        let mut all = json!({"do": {"type": "string", "const": name}});
+        for (field, kind) in fields {
+            all[*field] = (*kind).clone();
+        }
+        form(all)
+    };
+    let actions = [
+        action("countdown", &[("seconds", &number), ("name", &text)]),
+        action(
+            "alarm",
+            &[("date", &text), ("time", &text), ("name", &text)],
+        ),
+        action("stopwatch", &[("name", &text)]),
+        action("extend", &[("timer", &number), ("seconds", &number)]),
+        action("pause", &[("timer", &number)]),
+        action("resume", &[("timer", &number)]),
+        action("lap", &[("timer", &number)]),
+        action("remove", &[("timer", &number)]),
+    ];
+    let mut fields = json!({
+        "actions": {"type": "array", "items": {"anyOf": actions}},
+        "answer": &text,
+    });
+    if remembers {
+        fields["remember"] = json!({"type": "array", "items": &text});
+        fields["forget"] = json!({"type": "array", "items": &number});
+    }
+    form(fields)
+}
+
+/// An entry of `actions` in the `schema`.
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+enum Action {
+    Countdown {
+        seconds: i64,
+        name: String,
+    },
+    Alarm {
+        date: String,
+        time: String,
+        name: String,
+    },
+    Stopwatch {
+        name: String,
+    },
+    Extend {
+        timer: i64,
+        seconds: i64,
+    },
+    Pause {
+        timer: i64,
+    },
+    Resume {
+        timer: i64,
+    },
+    Lap {
+        timer: i64,
+    },
+    Remove {
+        timer: i64,
+    },
+}
+
+impl From<Action> for Wish {
+    fn from(action: Action) -> Self {
+        match action {
+            Action::Countdown { seconds, name } => Wish::Countdown { seconds, name },
+            Action::Alarm { date, time, name } => Wish::Alarm { date, time, name },
+            Action::Stopwatch { name } => Wish::Stopwatch { name },
+            Action::Extend { timer, seconds } => Wish::Extend { timer, seconds },
+            Action::Pause { timer } => Wish::Pause(timer),
+            Action::Resume { timer } => Wish::Resume(timer),
+            Action::Lap { timer } => Wish::Lap(timer),
+            Action::Remove { timer } => Wish::Remove(timer),
+        }
+    }
+}
+
+/// `remembers`: whether it was asked for notes too. Adds to `spent` whatever becomes of it.
+fn read(answer: &Answer, remembers: bool, spent: &mut Spent) -> Result<Reply, Error> {
     if answer.status != 200 {
         return Err(refusal(answer));
     }
@@ -153,13 +263,15 @@ fn read(answer: &Answer, remembers: bool) -> Result<(Reply, Spent), Error> {
     }
     #[derive(Deserialize)]
     struct Form {
+        actions: Vec<Action>,
         answer: String,
-        remember: Vec<String>,
-        forget: Vec<i64>,
+        remember: Option<Vec<String>>,
+        forget: Option<Vec<i64>>,
     }
 
     let message: Message = serde_json::from_str(&answer.body)
         .map_err(|_| Error::new(Trouble::Lost, "unexpected answer"))?;
+    spent.add(message.usage);
     let stopped = message.stop_reason.as_deref();
     if stopped == Some("refusal") {
         return Err(Error::new(Trouble::Refused, "the model refused"));
@@ -168,25 +280,24 @@ fn read(answer: &Answer, remembers: bool) -> Result<(Reply, Spent), Error> {
         // Asking again usually helps
         return Err(Error::new(Trouble::Busy, "an answer in the wrong form"));
     }
-    if remembers && stopped != Some("end_turn") {
+    if stopped != Some("end_turn") {
         return Err(Error::new(Trouble::Lost, "half an answer"));
     }
     let texts = message.content.into_iter().filter(|b| b.r#type == "text");
     let text: String = texts.map(|block| block.text).collect();
-    let mut reply = Reply::from(text);
-    if remembers {
-        let form: Form = serde_json::from_str(&reply.text)
-            .map_err(|_| Error::new(Trouble::Lost, "an answer in the wrong form"))?;
-        let forget = form.forget.into_iter();
-        reply = Reply {
-            text: form.answer,
-            remember: form.remember,
-            forget: forget.filter_map(|n| n.try_into().ok()).collect(),
-        };
+    let wrong = || Error::new(Trouble::Lost, "an answer in the wrong form");
+    let form: Form = serde_json::from_str(&text).map_err(|_| wrong())?;
+    if remembers != (form.remember.is_some() && form.forget.is_some()) {
+        return Err(wrong());
     }
-    reply.text =
-        tidy(&reply.text).ok_or_else(|| Error::new(Trouble::Lost, "an answer without words"))?;
-    Ok((reply, message.usage))
+    let text = tidy(&form.answer);
+    let forget = form.forget.unwrap_or_default().into_iter();
+    Ok(Reply {
+        text: text.ok_or_else(|| Error::new(Trouble::Lost, "an answer without words"))?,
+        wishes: form.actions.into_iter().map(Wish::from).collect(),
+        remember: form.remember.unwrap_or_default(),
+        forget: forget.filter_map(|n| n.try_into().ok()).collect(),
+    })
 }
 
 fn refusal(answer: &Answer) -> Error {
@@ -231,9 +342,8 @@ mod tests {
 
     fn told(status: u16, body: &str) -> Result<String, Trouble> {
         let body = body.to_owned();
-        let read = read(&Answer { status, body }, false);
-        read.map(|(reply, _)| reply.text)
-            .map_err(|error| error.trouble)
+        let read = read(&Answer { status, body }, false, &mut Spent::default());
+        read.map(|reply| reply.text).map_err(|error| error.trouble)
     }
 
     fn question(talk: &Talk) -> Question {
@@ -261,7 +371,7 @@ mod tests {
                 .unwrap()
                 .contains("You are Peeko")
         );
-        assert_eq!(request["output_config"], json!({"effort": "low"}));
+        assert_eq!(request["output_config"]["effort"], "low");
     }
 
     fn remembering(notes: &str) -> Value {
@@ -297,13 +407,100 @@ mod tests {
                 .unwrap()
                 .contains("Adı Deniz")
         );
-        let format = &request["output_config"]["format"];
-        assert_eq!(format["type"], "json_schema");
-        // The service refuses a form in which these do not match
-        let form = &format["schema"];
-        let names = form["properties"].as_object().unwrap().len();
-        assert_eq!(form["required"].as_array().unwrap().len(), names);
-        assert_eq!(form["additionalProperties"], false);
+        let fields = |request: &Value| {
+            let format = &request["output_config"]["format"];
+            assert_eq!(format["type"], "json_schema");
+            let fields = format["schema"]["properties"].as_object().unwrap();
+            fields.keys().cloned().collect::<Vec<_>>()
+        };
+        assert_eq!(
+            fields(&request),
+            ["actions", "answer", "forget", "remember"]
+        );
+        let forgetful = serde_json::from_str(&super::request(&question(&Talk::default())));
+        // What it does comes first, so that the answer can say so
+        assert_eq!(fields(&forgetful.unwrap()), ["actions", "answer"]);
+    }
+
+    #[test]
+    fn the_form_is_one_the_service_takes() {
+        fn check(form: &Value) {
+            // It refuses a form in which these do not match
+            let names = form["properties"].as_object().unwrap().len();
+            assert_eq!(form["required"].as_array().unwrap().len(), names);
+            assert_eq!(form["additionalProperties"], false);
+        }
+        let schema = schema(true);
+        check(&schema);
+        let actions = &schema["properties"]["actions"]["items"]["anyOf"];
+        for action in actions.as_array().unwrap() {
+            check(action);
+            // Whatever fits the form has to be understood
+            let mut made = json!({});
+            for (name, field) in action["properties"].as_object().unwrap() {
+                made[name] = match (&field["const"], field["type"].as_str()) {
+                    (Value::String(name), _) => json!(name),
+                    (_, Some("integer")) => json!(1),
+                    _ => json!("x"),
+                };
+            }
+            assert!(
+                serde_json::from_value::<Action>(made.clone()).is_ok(),
+                "{made}"
+            );
+        }
+    }
+
+    #[test]
+    fn takes_the_wishes_out_of_the_answer() {
+        let told = |actions: &str| {
+            let text = format!(r#"{{"actions":{actions},"answer":"Kurdum."}}"#);
+            let body =
+                json!({"content": [{"type": "text", "text": text}], "stop_reason": "end_turn"});
+            let body = body.to_string();
+            let answer = Answer { status: 200, body };
+            read(&answer, false, &mut Spent::default()).map(|reply| reply.wishes)
+        };
+        let two = r#"[{"do":"countdown","seconds":300,"name":"Çay"},{"do":"pause","timer":2}]"#;
+        let expected = [
+            Wish::Countdown {
+                seconds: 300,
+                name: "Çay".into(),
+            },
+            Wish::Pause(2),
+        ];
+        assert_eq!(told(two).unwrap(), expected);
+        assert_eq!(told("[]").unwrap(), []);
+        // Nothing of an answer is used if a part of it is something else
+        for other in [
+            r#"[{"do":"countdown","seconds":300,"name":""},{"do":"run","command":"ls"}]"#,
+            r#"[{"do":"countdown","seconds":"300","name":""}]"#,
+            r#"[{"do":"pause"}]"#,
+            r#""countdown""#,
+        ] {
+            assert_eq!(told(other).unwrap_err().trouble, Trouble::Lost, "{other}");
+        }
+    }
+
+    #[test]
+    fn counts_what_an_answer_costs() {
+        let spent = Spent {
+            input_tokens: 1000,
+            cache_creation_input_tokens: 100,
+            cache_read_input_tokens: 2000,
+            output_tokens: 50,
+        };
+        assert_eq!(spent.micros(), 2000 + 250 + 200 + 500);
+        let once = Spent {
+            cache_read_input_tokens: 1,
+            ..Spent::default()
+        };
+        assert_eq!(once.micros(), 1, "never for nothing");
+        let body = json!({"content": [], "stop_reason": "refusal", "usage": {"output_tokens": 5}});
+        let body = body.to_string();
+        let mut all = spent;
+        assert!(read(&Answer { status: 200, body }, false, &mut all).is_err());
+        assert_eq!(all.output_tokens, 55, "a useless one has its price too");
     }
 
     #[test]
@@ -315,9 +512,14 @@ mod tests {
                 "usage": {"input_tokens": 7, "cache_read_input_tokens": 1800, "output_tokens": 30},
             });
             let body = body.to_string();
-            read(&Answer { status: 200, body }, true).map_err(|error| error.trouble)
+            let mut spent = Spent::default();
+            let reply = read(&Answer { status: 200, body }, true, &mut spent);
+            reply
+                .map(|reply| (reply, spent))
+                .map_err(|error| error.trouble)
         };
-        let good = r#"{"answer":" Memnun oldum. ","remember":["Adı Deniz"],"forget":[2,-1]}"#;
+        let good =
+            r#"{"actions":[],"answer":" Memnun oldum. ","remember":["Adı Deniz"],"forget":[2,-1]}"#;
         let (reply, spent) = told(good, "end_turn").unwrap();
         assert_eq!(reply.text, "Memnun oldum.");
         assert_eq!(
@@ -331,12 +533,13 @@ mod tests {
         assert_eq!(spent.cache_creation_input_tokens, 0);
 
         // Raw JSON must never end up in the bubble
-        let silent = r#"{"answer":"","remember":[],"forget":[]}"#;
+        let silent = r#"{"actions":[],"answer":"","remember":[],"forget":[]}"#;
         for text in [
             silent,
             "Memnun oldum.",
             r#"{"answer":"Mem"#,
             r#"{"answer":"Hi"}"#,
+            r#"{"actions":[],"answer":"Hi"}"#,
             "",
         ] {
             assert_eq!(told(text, "end_turn"), Err(Trouble::Lost), "{text}");
@@ -351,7 +554,8 @@ mod tests {
         let body = r#"{"type":"message","content":[
             {"type":"thinking","thinking":"","signature":"x"},
             {"type":"something_new","value":1},
-            {"type":"text","text":"İyiyim."},{"type":"text","text":" Sen?"}],
+            {"type":"text","text":"{\"actions\":[],\"answer\":\"İyiyim."},
+            {"type":"text","text":" Sen?\"}"}],
             "stop_reason":"end_turn","usage":{"output_tokens":9}}"#;
         assert_eq!(told(200, body), Ok("İyiyim. Sen?".into()));
     }
@@ -412,7 +616,7 @@ mod tests {
     #[ignore = "needs the internet"]
     fn the_service_turns_a_wrong_key_away() {
         let key = Key::new("wrong").unwrap();
-        let error = answer(&key, &question(&Talk::default())).unwrap_err();
+        let error = answer(&key, &question(&Talk::default())).0.unwrap_err();
         println!("{error}");
         assert_eq!(error.trouble, Trouble::BadKey);
     }

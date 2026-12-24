@@ -143,6 +143,14 @@ const RATES: &Choices<bool> = &[
     (false, "false", "value-nothing"),
     (true, "true", "value-big_change"),
 ];
+/// Dollars a month for the chat.
+const BUDGET: &Choices<Option<u8>> = &[
+    (None, "none", "value-no_limit"),
+    (Some(1), "1", "value-budget"),
+    (Some(2), "2", "value-budget"),
+    (Some(5), "5", "value-budget"),
+    (Some(10), "10", "value-budget"),
+];
 const SWITCH: &Choices<bool> = &[(false, "false", "value-no"), (true, "true", "value-yes")];
 
 fn read<T: Copy>(choices: &Choices<T>, text: &str) -> Option<T> {
@@ -236,10 +244,12 @@ pub enum Setting {
     Remembers,
     Theme,
     Tips,
+    Sounds,
+    Budget,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 27] = [
+    pub const ALL: [Setting; 29] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -267,6 +277,8 @@ impl Setting {
         Setting::Remembers,
         Setting::Theme,
         Setting::Tips,
+        Setting::Sounds,
+        Setting::Budget,
     ];
 
     /// Its name in the file.
@@ -299,6 +311,8 @@ impl Setting {
             Setting::Remembers => "remembers",
             Setting::Theme => "theme",
             Setting::Tips => "tips",
+            Setting::Sounds => "sounds",
+            Setting::Budget => "budget",
         }
     }
 
@@ -331,6 +345,8 @@ impl Setting {
             Setting::Remembers => "set-remembers",
             Setting::Theme => "set-theme",
             Setting::Tips => "set-tips",
+            Setting::Sounds => "set-sounds",
+            Setting::Budget => "set-budget",
         })
     }
 
@@ -360,13 +376,15 @@ impl Setting {
             | Setting::Curiosity => TRAIT.values(),
             Setting::Theme => names(THEME),
             Setting::Tips => names(TIPS),
+            Setting::Budget => names(BUDGET),
             Setting::ShowsHeat
             | Setting::ShowsRain
             | Setting::WatchesClaude
             | Setting::TellsWaiting
             | Setting::TellsLimits
             | Setting::Chats
-            | Setting::Remembers => names(SWITCH),
+            | Setting::Remembers
+            | Setting::Sounds => names(SWITCH),
         }
     }
 }
@@ -407,6 +425,10 @@ pub struct Settings {
     pub remembers: bool,
     pub theme: Theme,
     pub tips: Tips,
+    /// Whether alarms and countdowns can be heard.
+    pub sounds: bool,
+    /// Dollars a month after which the chat asks Claude nothing more.
+    pub budget: Option<u8>,
 }
 
 impl Default for Settings {
@@ -435,6 +457,8 @@ impl Default for Settings {
             remembers: false,
             theme: Theme::System,
             tips: Tips::Outside,
+            sounds: true,
+            budget: Some(2),
         }
     }
 }
@@ -491,6 +515,11 @@ impl Settings {
             Setting::Remembers => Text::new(SWITCH[find(SWITCH, self.remembers)].2),
             Setting::Theme => Text::new(THEME[find(THEME, self.theme)].2),
             Setting::Tips => Text::new(TIPS[find(TIPS, self.tips)].2),
+            Setting::Sounds => Text::new(SWITCH[find(SWITCH, self.sounds)].2),
+            Setting::Budget => {
+                let words = Text::new(BUDGET[find(BUDGET, self.budget)].2);
+                self.budget.into_iter().fold(words, |w, n| w.number("n", n))
+            }
         }
     }
 
@@ -587,6 +616,8 @@ impl Settings {
             Setting::Remembers => put(&mut self.remembers, read(SWITCH, value)),
             Setting::Theme => put(&mut self.theme, read(THEME, value)),
             Setting::Tips => put(&mut self.tips, read(TIPS, value)),
+            Setting::Sounds => put(&mut self.sounds, read(SWITCH, value)),
+            Setting::Budget => put(&mut self.budget, read(BUDGET, value)),
         }
     }
 
@@ -628,6 +659,8 @@ impl Settings {
             Setting::Remembers => self.remembers.to_string(),
             Setting::Theme => format!("\"{}\"", THEME[find(THEME, self.theme)].1),
             Setting::Tips => format!("\"{}\"", TIPS[find(TIPS, self.tips)].1),
+            Setting::Sounds => self.sounds.to_string(),
+            Setting::Budget => format!("\"{}\"", BUDGET[find(BUDGET, self.budget)].1),
         }
     }
 }

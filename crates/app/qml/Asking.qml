@@ -44,6 +44,8 @@ Item {
             list.push([words.retry, "again"]);
         } else if (offer === "new_key") {
             list.push([words.new_key, "chat"]);
+        } else if (offer === "budget") {
+            list.push([words.more_budget_now, "chat"]);
         } else if (offer === "add_key") {
             list.push([words.add_key, "chat"]);
         }

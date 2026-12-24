@@ -13,6 +13,9 @@ QtObject {
     readonly property int above: 100
     /// The longest line in a chat.
     readonly property int widest: 190
+    /// The room for cards below the panel, or in two columns to the left of it.
+    readonly property int hanging: 4 * 29
+    readonly property int across: 113 + 2 * 90 + 4
     // Peeko's place on the edge. Follows the setting once nobody presses its arrows any more:
     // they move along, away from under the pointer.
     property real anchor: 0
@@ -69,6 +72,22 @@ QtObject {
         repeat: true
         running: root.pet.ticking
         onTriggered: root.pet.tick(root.stage)
+    }
+
+    /// Goes on while Peeko hides, but only as often as something changes.
+    readonly property Timer beat: Timer {
+        readonly property var cards: root.pet.timerCards.length
+
+        interval: 1000
+        repeat: true
+        running: root.ready && root.pet.timing
+        onRunningChanged: if (running) Qt.callLater(look)
+        onCardsChanged: Qt.callLater(look)
+        onTriggered: look()
+
+        function look() {
+            interval = root.pet.keepTime(root.stage);
+        }
     }
 
     readonly property Timer tapping: Timer {
@@ -185,8 +204,8 @@ QtObject {
     // each visit would let the desktop fade and scale it.
     readonly property EdgeWindow stage: EdgeWindow {
         // Room for the bubble and the panel is always there: resizing would blink. Clicks go through it.
-        width: Math.min(Screen.width, Math.ceil((root.pet.stageWidth + root.widest + 20) * root.pet.pixel))
-        height: Math.ceil((root.above + root.pet.stageHeight + root.below) * root.pet.pixel)
+        width: Math.min(Screen.width, Math.ceil(Math.max(root.pet.stageWidth + root.widest + 20, root.across) * root.pet.pixel))
+        height: Math.min(Screen.height - topMargin, Math.ceil((root.above + root.pet.stageHeight + root.below + root.hanging) * root.pet.pixel))
         topMargin: Math.max(0, root.topMargin - root.above * root.pet.pixel)
         /// Where Peeko's part begins. At the top of the edge there is less room above.
         readonly property real petTop: Math.round((root.topMargin - topMargin) / root.pet.pixel) * root.pet.pixel
@@ -206,6 +225,26 @@ QtObject {
                 if (!root.pet.talking || !beside)
                     root.pet.click();
             }
+        }
+
+        // Behind the panel, from where they come out
+        Cards {
+            id: cards
+
+            pet: root.pet
+            board: Qt.rect(panel.x, panel.y, panel.width, panel.height)
+            floor: stage.height
+            open: panel.opacity === 1 && root.pet.talking
+            opacity: panel.opacity
+            visible: opacity > 0
+        }
+
+        EdgeTime {
+            pet: root.pet
+            edge: parent.width
+            y: stage.petTop + (root.pet.ground + 12) * root.pet.pixel
+            onPlaceChanged: root.pet.tagPlace = place
+            Component.onCompleted: root.pet.tagPlace = place
         }
 
         Panel {
@@ -273,6 +312,11 @@ QtObject {
             target: root.pet
             property: "panel"
             value: Qt.rect(panel.x, panel.y, panel.width, panel.height)
+        }
+        Binding {
+            target: root.pet
+            property: "cards"
+            value: cards.place
         }
         Binding {
             target: root.pet

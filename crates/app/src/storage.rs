@@ -4,9 +4,11 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::{env, fs, io};
 
+use peekoro_core::budget::Purse;
 use peekoro_core::memory::Notes;
 use peekoro_core::rates::{Date, date, written_day};
 use peekoro_core::settings::Settings;
+use peekoro_core::timers::Timers;
 use peekoro_core::tips::Tipster;
 use peekoro_core::weather::Place;
 
@@ -71,17 +73,54 @@ pub fn load_notes() -> Notes {
     Notes::parse(&String::from_utf8_lossy(&text.unwrap_or_default()))
 }
 
-/// Nobody else may read them. Without notes there is no file.
 pub fn save_notes(notes: &Notes) -> io::Result<()> {
+    save_private(NOTES, &notes.to_text())
+}
+
+const TIMERS: &str = "timers";
+
+/// Countdowns, alarms and stopwatches go on while Peekoro is closed.
+pub fn load_timers() -> Timers {
+    let text = memory().and_then(|folder| fs::read(folder.join(TIMERS)).ok());
+    Timers::parse(&String::from_utf8_lossy(&text.unwrap_or_default()))
+}
+
+pub fn save_timers(timers: &Timers) -> io::Result<()> {
+    save_private(TIMERS, &timers.to_text())
+}
+
+const SPENT: &str = "spent";
+
+pub fn load_purse() -> Purse {
+    let text = memory().and_then(|folder| fs::read_to_string(folder.join(SPENT)).ok());
+    Purse::parse(&text.unwrap_or_default())
+}
+
+pub fn save_purse(purse: &Purse) -> io::Result<()> {
+    save_private(SPENT, &purse.to_text())
+}
+
+/// Written anew at every start. Returns where it is.
+#[cfg(not(windows))]
+pub fn save_sound(file: &[u8]) -> io::Result<PathBuf> {
+    let folder = memory().ok_or(io::ErrorKind::NotFound)?;
+    fs::create_dir_all(&folder)?;
+    let path = folder.join("chime.wav");
+    fs::write(&path, file)?;
+    Ok(path)
+}
+
+/// Nobody else may read it. Without anything in it there is no file.
+fn save_private(name: &str, text: &str) -> io::Result<()> {
     let folder = memory().ok_or(io::ErrorKind::NotFound)?;
     let remove = |file: &PathBuf| match fs::remove_file(file) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
     };
-    let (file, draft) = (folder.join(NOTES), folder.join("notes.new"));
+    let (file, draft) = (folder.join(name), folder.join(format!("{name}.new")));
     // One that was left behind would keep its permissions
     remove(&draft)?;
-    if notes.list().is_empty() {
+    if text.is_empty() {
         return remove(&file);
     }
     fs::create_dir_all(&folder)?;
@@ -89,9 +128,7 @@ pub fn save_notes(notes: &Notes) -> io::Result<()> {
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options
-        .open(&draft)?
-        .write_all(notes.to_text().as_bytes())?;
+    options.open(&draft)?.write_all(text.as_bytes())?;
     fs::rename(draft, file)
 }
 

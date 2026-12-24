@@ -89,6 +89,14 @@ The bubble has only what Peeko says, with its tail at the mouth. Everything to r
 
 In a chat the user has a bubble of their own above Peeko's, in a dark pink nobody takes for Peeko's, with a smaller tail on the left. Both grow upwards. Once they no longer fit below the top of the screen their lines get longer, to the left, and only as much as needed.
 
+## Cards and the time at the edge
+
+Countdowns, alarms and stopwatches are cards that hang on two cords below the panel, one below the other. They come only once the panel is there: they fall out from behind it, swing a little and come to rest, and what moves does so in whole pixels. Where the screen ends too soon they hang to the left of the panel, two in a column. A card that rings swings until somebody answers, and Peeko waves up to three times. One that was deleted stays for a few seconds, so that it can be brought back.
+
+While Peeko hides, the countdown that ends first, or else a stopwatch, stands below its paws at the edge, without a cord. It goes in before Peeko comes out, never together with it.
+
+The sound is three soft wooden notes going up, every four seconds for a minute at most.
+
 ## Tips
 
 When the setting allows it, Peeko looks around the edge every few hours with a tip in a small bubble. It comes out as always, and only its mouth moves while the bubble is there (`peek_talk`). News takes its place at once.

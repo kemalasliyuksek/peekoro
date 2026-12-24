@@ -58,6 +58,10 @@ const SOON: Duration = Duration::from_millis(900);
 const SAY_FOR: Duration = Duration::from_millis(2500);
 /// After it has come out to show how it feels, it does not do so again for this long.
 const SHOW_PAUSE: Duration = Duration::from_secs(180);
+/// What stands below its paws at the edge needs this long to go in before Peeko comes out.
+const CLEARING: Duration = Duration::from_millis(320);
+/// How often it waves when a countdown or an alarm rings.
+const WAVES: u8 = 3;
 
 /// How Peeko feels. Every mood brings its own drawings for everything Peeko does, so it looks the
 /// same way whether it hides, peeks, walks or stands. How to add one: design/README.md.
@@ -339,6 +343,12 @@ pub struct Pet {
     dice: Dice,
     /// Time since it last came out to show its mood.
     since_shown: Duration,
+    /// While something rings: how often it still waves.
+    rings: Option<u8>,
+    /// A countdown stands below its paws.
+    tagged: bool,
+    /// How long that has been on its way in.
+    cleared: Duration,
 }
 
 impl Default for Pet {
@@ -375,6 +385,9 @@ impl Default for Pet {
             clicks: (0, Duration::ZERO),
             dice: Dice::new(0),
             since_shown: SHOW_PAUSE,
+            rings: None,
+            tagged: false,
+            cleared: Duration::ZERO,
         }
     }
 }
@@ -460,6 +473,39 @@ impl Pet {
             self.presence.wake();
             self.presence.click();
         }
+    }
+
+    /// A countdown or an alarm rings: comes out all the way and waves.
+    pub fn ring(&mut self) {
+        self.rings = Some(WAVES);
+        self.rouse();
+        self.invite();
+    }
+
+    /// Nothing rings any more.
+    pub fn stop_ringing(&mut self) {
+        self.rings = None;
+    }
+
+    /// Whether there is a countdown to show below the paws while it hides.
+    pub fn set_tagged(&mut self, tagged: bool) {
+        self.tagged = tagged;
+    }
+
+    /// It goes in before Peeko comes out, and comes back once Peeko is gone.
+    pub fn is_tag_shown(&self) -> bool {
+        self.tagged && !self.is_called_out() && self.presence.reveal() <= 1.0
+    }
+
+    /// Whether Peeko still waits for that.
+    fn makes_way(&mut self, elapsed: Duration) -> bool {
+        if !self.is_called_out() {
+            self.cleared = Duration::ZERO;
+            return false;
+        }
+        let waits = self.tagged && self.cleared < CLEARING && self.place().is_some();
+        self.cleared = self.cleared.saturating_add(elapsed);
+        waits && !self.is_out()
     }
 
     /// Something is coming that goes with this act.
@@ -677,7 +723,8 @@ impl Pet {
             self.shown_news = id;
         }
         let promised = self.promised.take_if(|promised| *promised == act);
-        let quiet = news.is_some() || promised.is_some();
+        let rings = act == Act::Wave && self.rings.is_some();
+        let quiet = news.is_some() || promised.is_some() || rings;
         self.aside = act.words().filter(|_| !quiet).map(|words| {
             let line = Text::one_of(words, self.dice.any());
             (line, SAY_FOR.max(playing.length()))
@@ -743,7 +790,9 @@ impl Pet {
             .map(|(line, left)| (line, left - elapsed));
 
         let mut next = self.presence.clone();
-        next.tick(elapsed);
+        if !self.makes_way(elapsed) {
+            next.tick(elapsed);
+        }
         let moves = next.reveal() != self.presence.reveal();
         match self.place() {
             // It goes only once its pose allows it
@@ -1019,6 +1068,14 @@ impl Pet {
 
     /// What comes to its mind, if it is time.
     fn idea(&mut self) -> Option<Act> {
+        let wave = Sheet::Act(Act::Wave);
+        if let Some(waves @ 1..) = self.rings
+            && !self.asleep
+            && !frames(self.shown, wave).is_empty()
+        {
+            self.rings = Some(waves - 1);
+            return Some(Act::Wave);
+        }
         if self.attentive {
             return None;
         }
@@ -1225,6 +1282,69 @@ mod tests {
         assert_eq!(pet.sprite().sheet, Sheet::Peek);
         assert!(pet.sprite().frame >= PEEK_LOOP);
         pet
+    }
+
+    #[test]
+    fn makes_room_for_itself_before_it_comes_out() {
+        let mut pet = Pet::default();
+        pet.set_tagged(true);
+        assert!(pet.is_tag_shown());
+        pet.invite();
+        assert!(!pet.is_tag_shown());
+        run(&mut pet, 256);
+        assert_eq!(pet.sprite().sheet, Sheet::Peek);
+        assert_eq!(pet.sprite().frame, PEEK_HINT, "still waits");
+        run(&mut pet, 2500);
+        assert!(pet.is_out());
+        pet.close();
+        run(&mut pet, 400);
+        assert!(!pet.is_tag_shown(), "still walks off");
+        run(&mut pet, 2500);
+        assert!(!pet.is_visible() && pet.is_tag_shown());
+
+        // While it only looks around the edge there is room for both
+        let mut pet = peeking();
+        pet.set_tagged(true);
+        assert!(pet.is_tag_shown());
+        pet.click();
+        run(&mut pet, 256);
+        assert_eq!(pet.sprite().sheet, Sheet::Peek);
+        run(&mut pet, 2500);
+        assert!(pet.is_out());
+    }
+
+    #[test]
+    fn comes_out_and_waves_when_something_rings() {
+        for attentive in [false, true] {
+            let mut pet = Pet::default();
+            pet.ring();
+            pet.set_attentive(attentive);
+            let mut waved = 0;
+            let mut before = None;
+            for _ in 0..1000 {
+                pet.tick(FRAME);
+                valid(&pet);
+                let now = Some(pet.sprite().sheet);
+                if now != before && now == Some(Sheet::Act(Act::Wave)) {
+                    waved += 1;
+                }
+                before = now;
+                assert_eq!(pet.aside(), None, "the bubble says what rings");
+            }
+            assert!(pet.is_out());
+            assert!(waved >= 1);
+            assert_eq!(pet.rings, Some(0));
+        }
+    }
+
+    #[test]
+    fn waves_no_more_once_it_was_heard() {
+        let mut pet = Pet::default();
+        pet.ring();
+        run(&mut pet, 2500);
+        pet.stop_ringing();
+        run(&mut pet, 4000);
+        assert!(!pet.is_playing(Sheet::Act(Act::Wave)));
     }
 
     fn valid(pet: &Pet) {

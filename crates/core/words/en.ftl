@@ -206,6 +206,7 @@ say-chat-offline = I can't get through. Is the internet there?
 say-chat-busy = Claude is swamped. Try again in a bit?
 say-chat-refused = I'd rather not answer that one.
 say-chat-lost = I lost my train of thought. Once more?
+say-chat-spent = That was this month's budget. Raise it?
 
 say-chat-hello = I'm here. What's up?
 say-chat-thinking = Let me think...
@@ -215,6 +216,40 @@ say-memory-ask = Shall I remember you?
 say-memory-kept = Kept, but not sent.
 say-memory-empty = My head is empty.
 say-memory-some = Here's what I know.
+
+## Countdowns, alarms and stopwatches. $name is what the user calls it, with up to 20 characters.
+## At most 48 characters.
+
+# When one ends
+say-rings-countdown = Time's up after { $length }!
+say-rings-countdown_named = Time's up! { $name }, please.
+say-rings-alarm = It's { $time }! Your alarm rings.
+say-rings-alarm_named = It's { $time }! { $name }.
+# While Peekoro was closed or the computer asleep
+say-rings-countdown_missed = The countdown ended at { $time }. I was away.
+say-rings-alarm_missed = I missed the alarm at { $time }. I was away.
+# When one cannot be set
+say-timer-full = I can only hold { $n } at once. Delete one?
+say-timer-past = That time is already over.
+say-timer-long = That's too long. I count up to 24 hours.
+say-timer-far = That's too far away. A year at most.
+say-timer-unknown = Hm, that doesn't work. Say it another way?
+
+# In the settings, below the budget
+note-spent = About { $dollars } dollars so far this month
+
+# The cards. The names have room for about 18 characters, the lines for about 20.
+note-countdown = Countdown
+note-alarm = Alarm
+note-stopwatch = Stopwatch
+note-paused = paused
+note-lap = lap { $lap } · { $time }
+note-alarm_today = today, { $left }
+note-alarm_tomorrow = tomorrow, { $left }
+note-alarm_later = in { $days } days
+note-minutes = { $minutes } min
+note-hours = { $hours } h
+note-hours_minutes = { $hours } h { $minutes } min
 
 ## Small lines on the pages
 
@@ -281,6 +316,8 @@ set-curiosity = Curiosity
 set-remembers = Remember me
 set-theme = Appearance
 set-tips = Tips
+set-sounds = Sound
+set-budget = Budget a month
 
 value-button = the button
 value-outside = a click elsewhere
@@ -307,6 +344,8 @@ value-big_change = 2% a day
 value-as_system = as the system
 value-light = light
 value-dark = dark
+value-no_limit = no limit
+value-budget = { $n } dollars
 
 ## Fixed texts of the bubble
 
@@ -333,11 +372,23 @@ page-hint_day = What did you do today?
 page-retry = Try again
 page-add_key = Add a key
 page-new_key = Change the key
+page-more_budget_now = Change the budget
 page-key_about = I talk with an API key from your Claude account. Every answer costs that account a little. The key stays in your system's password store.
 
 # Next to an answer that has added or deleted a note
 page-noted = noted
 page-forgotten = forgotten
+
+# On the cards of countdowns, alarms and stopwatches. The first four are buttons with little room.
+page-add_minute = +1 min
+page-snooze = +5 min
+page-done = OK
+page-lap = Lap
+page-undo = Undo
+page-deleted = deleted
+page-pause = Pause
+page-resume = Go on
+page-delete = Delete
 
 # Tabs
 page-computer = Computer
@@ -371,7 +422,7 @@ page-about_agents = I look at Claude's sessions, its limits and whether its last
 page-line_rates = Heads or tails?
 page-about_rates = I ask for the daily reference rates of central banks on the internet. Shops and banks ask other prices.
 page-line_chat = Shall we talk?
-page-about_chat = What you write, how your computer is doing, the weather and the rates go to Claude. So do my notes, if I take any. Your Claude account pays for the answers.
+page-about_chat = What you write, the time, how your computer is doing, the weather, the rates and your alarms and timers go to Claude. So do my notes, if I take any. Your Claude account pays for the answers.
 page-line_personality = Who should I be in a chat?
 page-about_personality = Each trait stands for itself and shows in my next answer.
 page-about_memory = I note a few things I learn in a chat. The notes stay on this computer and go to Claude with every question.
@@ -388,6 +439,7 @@ page-more_starts_itself = I wait at the edge, nothing opens
 page-more_energy = How much I play by myself
 page-more_sleep = When I am out and you leave me alone
 page-more_tips = When all is calm, every two hours at most
+page-more_sounds = When an alarm or a countdown ends
 page-more_shows_heat = I look out from the edge when a limit is passed
 page-more_limits = Some laptops hold themselves at 93 to 94°C under any load. A higher limit is never reached there.
 page-more_shows_rain = When rain or snow is likely within two hours

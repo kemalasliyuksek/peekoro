@@ -71,6 +71,11 @@ Item {
                 about: App.words.more_tips
             }
             OptionLine {
+                key: "sounds"
+                kind: "toggle"
+                about: App.words.more_sounds
+            }
+            OptionLine {
                 key: "closing"
                 kind: "pick"
                 last: true
@@ -262,6 +267,12 @@ Item {
             OptionLine {
                 key: "chats"
                 kind: "toggle"
+            }
+            OptionLine {
+                key: "budget"
+                kind: "dropdown"
+                live: App.pet.chatShown
+                about: App.pet.spent
             }
             Key {}
         }
