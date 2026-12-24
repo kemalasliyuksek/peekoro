@@ -101,6 +101,7 @@ int main(int argc, char **argv)
             else if (verb == "move") move(5, screen.width() - 0.5 - rest.section(',', 0, 0).toDouble(), rest.section(',', 1).toDouble());
             else if (verb == "click") click(5);
             else if (verb == "key") key(5);
+            else if (verb == "press") then(40, [&, rest] { input.keyboard_key(rest.toInt(), 1); input.keyboard_key(rest.toInt(), 0); });
             else if (verb == "wheel") then(5, [&, rest] { input.axis(0, wl_fixed_from_double(rest.toDouble())); });
             else if (verb == "type") {  // lower case letters
                 for (const QChar letter : rest) {

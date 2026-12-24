@@ -41,6 +41,14 @@ impl Sleep {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Theme {
+    /// Whatever the desktop uses
+    System,
+    Light,
+    Dark,
+}
+
 /// How long a job has to take before its end is worth a word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Done {
@@ -73,14 +81,12 @@ const TRAIT: Range = Range(0, 100, STEP);
 struct Range(u8, u8, u8);
 
 impl Range {
-    fn step(self, value: u8, up: bool) -> u8 {
+    fn values(self) -> Vec<String> {
         let Range(lowest, highest, step) = self;
-        let value = if up {
-            value.saturating_add(step)
-        } else {
-            value.saturating_sub(step)
-        };
-        value.clamp(lowest, highest)
+        (lowest..=highest)
+            .step_by(step.into())
+            .map(|value| value.to_string())
+            .collect()
     }
 
     fn read(self, text: &str) -> Option<u8> {
@@ -106,6 +112,11 @@ const SLEEP: &Choices<Sleep> = &[
     (Sleep::Late, "late", "value-late"),
     (Sleep::Never, "never", "value-never"),
 ];
+const THEME: &Choices<Theme> = &[
+    (Theme::System, "system", "value-as_system"),
+    (Theme::Light, "light", "value-light"),
+    (Theme::Dark, "dark", "value-dark"),
+];
 const DONE: &Choices<Done> = &[
     (Done::Never, "never", "value-no"),
     (Done::Short, "short", "value-short"),
@@ -128,20 +139,17 @@ fn find<T: Copy + PartialEq>(choices: &Choices<T>, value: T) -> usize {
     choices.iter().position(|c| c.0 == value).unwrap_or(0)
 }
 
-/// Goes round, so that both arrows always lead somewhere.
-fn turn<T: Copy + PartialEq>(choices: &Choices<T>, value: T, up: bool) -> T {
-    let step = if up { 1 } else { choices.len() - 1 };
-    choices[(find(choices, value) + step) % choices.len()].0
+fn names<T>(choices: &Choices<T>) -> Vec<String> {
+    choices.iter().map(|(_, name, _)| (*name).into()).collect()
 }
 
 const NO_MONEY: &str = "none";
 
-fn turn_money(value: Option<Money>, gold: bool, up: bool) -> Option<Money> {
-    let mut all = vec![None];
-    all.extend(CURRENCIES.map(Some));
-    all.extend(gold.then_some(Some(GOLD)));
-    let place = all.iter().position(|m| *m == value).unwrap_or(0);
-    all[(place + if up { 1 } else { all.len() - 1 }) % all.len()]
+fn moneys(gold: bool) -> Vec<String> {
+    let mut all = vec![NO_MONEY.into()];
+    all.extend(CURRENCIES.map(|money| money.code().into()));
+    all.extend(gold.then(|| GOLD.code().into()));
+    all
 }
 
 fn read_money(text: &str) -> Option<Option<Money>> {
@@ -163,10 +171,6 @@ fn shown_percent(value: u8) -> Text {
     Text::new("percent").number("n", value)
 }
 
-fn step_trait(value: &mut u8, up: bool) {
-    *value = TRAIT.step(*value, up);
-}
-
 /// Only the steps that have words in `persona/traits`.
 fn read_trait(text: &str) -> Option<u8> {
     TRAIT.read(text).filter(|value| value.is_multiple_of(STEP))
@@ -174,11 +178,10 @@ fn read_trait(text: &str) -> Option<u8> {
 
 const SYSTEM: &str = "system";
 
-fn turn_language(value: Option<Language>, up: bool) -> Option<Language> {
-    let mut all = vec![None];
-    all.extend(Language::ALL.map(Some));
-    let place = all.iter().position(|l| *l == value).unwrap_or(0);
-    all[(place + if up { 1 } else { all.len() - 1 }) % all.len()]
+fn languages() -> Vec<String> {
+    let mut all = vec![SYSTEM.into()];
+    all.extend(Language::ALL.map(|language| language.code().into()));
+    all
 }
 
 fn read_language(text: &str) -> Option<Option<Language>> {
@@ -216,10 +219,11 @@ pub enum Setting {
     Warmth,
     Curiosity,
     Remembers,
+    Theme,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 25] = [
+    pub const ALL: [Setting; 26] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -245,9 +249,11 @@ impl Setting {
         Setting::Warmth,
         Setting::Curiosity,
         Setting::Remembers,
+        Setting::Theme,
     ];
 
-    fn key(self) -> &'static str {
+    /// Its name in the file.
+    pub fn key(self) -> &'static str {
         match self {
             Setting::Closing => "closing",
             Setting::Position => "position",
@@ -274,6 +280,7 @@ impl Setting {
             Setting::Warmth => "warmth",
             Setting::Curiosity => "curiosity",
             Setting::Remembers => "remembers",
+            Setting::Theme => "theme",
         }
     }
 
@@ -304,7 +311,43 @@ impl Setting {
             Setting::Warmth => "set-warmth",
             Setting::Curiosity => "set-curiosity",
             Setting::Remembers => "set-remembers",
+            Setting::Theme => "set-theme",
         })
+    }
+
+    fn is_number(self) -> bool {
+        self.values()
+            .iter()
+            .all(|value| value.parse::<u8>().is_ok())
+    }
+
+    /// Everything it can be, as it stands in the file.
+    fn values(self) -> Vec<String> {
+        match self {
+            Setting::Closing => names(CLOSING),
+            Setting::Position => POSITION.values(),
+            Setting::Energy => names(ENERGY),
+            Setting::Sleep => names(SLEEP),
+            Setting::Language => languages(),
+            Setting::CpuLimit | Setting::GpuLimit => LIMIT.values(),
+            Setting::TellsDone => names(DONE),
+            Setting::RatesIn => moneys(false),
+            Setting::FirstRate | Setting::SecondRate | Setting::ThirdRate => moneys(true),
+            Setting::TellsRates => names(RATES),
+            Setting::Smarts
+            | Setting::Humor
+            | Setting::Seriousness
+            | Setting::Warmth
+            | Setting::Curiosity => TRAIT.values(),
+            Setting::Theme => names(THEME),
+            Setting::ShowsHeat
+            | Setting::ShowsRain
+            | Setting::WatchesClaude
+            | Setting::TellsWaiting
+            | Setting::TellsLimits
+            | Setting::Chats
+            | Setting::Remembers => names(SWITCH),
+        }
     }
 }
 
@@ -342,6 +385,7 @@ pub struct Settings {
     pub personality: Personality,
     /// Whether it takes notes about the user in a chat and sends them along.
     pub remembers: bool,
+    pub theme: Theme,
 }
 
 impl Default for Settings {
@@ -368,6 +412,7 @@ impl Default for Settings {
             chats: false,
             personality: Personality::default(),
             remembers: false,
+            theme: Theme::System,
         }
     }
 }
@@ -422,38 +467,50 @@ impl Settings {
             Setting::Warmth => shown_percent(self.personality.warmth),
             Setting::Curiosity => shown_percent(self.personality.curiosity),
             Setting::Remembers => Text::new(SWITCH[find(SWITCH, self.remembers)].2),
+            Setting::Theme => Text::new(THEME[find(THEME, self.theme)].2),
         }
     }
 
-    /// One step to the next or the previous value.
-    pub fn step(&mut self, setting: Setting, up: bool) {
-        match setting {
-            Setting::Closing => self.closing = turn(CLOSING, self.closing, up),
-            Setting::Position => self.position = POSITION.step(self.position, up),
-            Setting::Energy => self.energy = turn(ENERGY, self.energy, up),
-            Setting::Sleep => self.sleep = turn(SLEEP, self.sleep, up),
-            Setting::Language => self.language = turn_language(self.language, up),
-            Setting::ShowsHeat => self.shows_heat = turn(SWITCH, self.shows_heat, up),
-            Setting::CpuLimit => self.cpu_limit = LIMIT.step(self.cpu_limit, up),
-            Setting::GpuLimit => self.gpu_limit = LIMIT.step(self.gpu_limit, up),
-            Setting::ShowsRain => self.shows_rain = turn(SWITCH, self.shows_rain, up),
-            Setting::WatchesClaude => self.watches_claude = turn(SWITCH, self.watches_claude, up),
-            Setting::TellsWaiting => self.tells_waiting = turn(SWITCH, self.tells_waiting, up),
-            Setting::TellsLimits => self.tells_limits = turn(SWITCH, self.tells_limits, up),
-            Setting::TellsDone => self.tells_done = turn(DONE, self.tells_done, up),
-            Setting::RatesIn => self.rates_in = turn_money(self.rates_in, false, up),
-            Setting::FirstRate => self.rates[0] = turn_money(self.rates[0], true, up),
-            Setting::SecondRate => self.rates[1] = turn_money(self.rates[1], true, up),
-            Setting::ThirdRate => self.rates[2] = turn_money(self.rates[2], true, up),
-            Setting::TellsRates => self.tells_rates = turn(RATES, self.tells_rates, up),
-            Setting::Chats => self.chats = turn(SWITCH, self.chats, up),
-            Setting::Smarts => step_trait(&mut self.personality.smarts, up),
-            Setting::Humor => step_trait(&mut self.personality.humor, up),
-            Setting::Seriousness => step_trait(&mut self.personality.seriousness, up),
-            Setting::Warmth => step_trait(&mut self.personality.warmth, up),
-            Setting::Curiosity => step_trait(&mut self.personality.curiosity, up),
-            Setting::Remembers => self.remembers = turn(SWITCH, self.remembers, up),
+    /// Everything a setting can be, as it is shown.
+    pub fn choices(&self, setting: Setting) -> Vec<Text> {
+        let shown = |value: &String| {
+            let mut settings = *self;
+            settings.set(setting.key(), value);
+            settings.shown(setting)
+        };
+        setting.values().iter().map(shown).collect()
+    }
+
+    /// Which of the `choices` it is.
+    pub fn chosen(&self, setting: Setting) -> usize {
+        let value = self.written(setting);
+        let values = setting.values();
+        let same = values.iter().position(|v| *v == value.trim_matches('"'));
+        same.unwrap_or_else(|| {
+            // Somebody has written a number between two steps into the file
+            let number = |text: &str| text.parse().unwrap_or(0u8);
+            let below = values.partition_point(|v| number(v) <= number(&value));
+            below.saturating_sub(1)
+        })
+    }
+
+    pub fn choose(&mut self, setting: Setting, choice: usize) {
+        if let Some(value) = setting.values().get(choice) {
+            self.set(setting.key(), value);
         }
+    }
+
+    /// One step to the next or the previous value. Numbers stop at their ends, the others go
+    /// round, so that both arrows always lead somewhere.
+    pub fn step(&mut self, setting: Setting, up: bool) {
+        let (place, last) = (self.chosen(setting), setting.values().len() - 1);
+        let next = match (up, setting.is_number()) {
+            (true, true) => (place + 1).min(last),
+            (false, true) => place.saturating_sub(1),
+            (true, false) => (place + 1) % (last + 1),
+            (false, false) => place.checked_sub(1).unwrap_or(last),
+        };
+        self.choose(setting, next);
     }
 
     pub fn parse(text: &str) -> Self {
@@ -505,45 +562,48 @@ impl Settings {
             Setting::Warmth => put(&mut self.personality.warmth, read_trait(value)),
             Setting::Curiosity => put(&mut self.personality.curiosity, read_trait(value)),
             Setting::Remembers => put(&mut self.remembers, read(SWITCH, value)),
+            Setting::Theme => put(&mut self.theme, read(THEME, value)),
         }
     }
 
     pub fn to_text(&self) -> String {
         Setting::ALL
             .into_iter()
-            .map(|setting| {
-                let value = match setting {
-                    Setting::Closing => format!("\"{}\"", CLOSING[find(CLOSING, self.closing)].1),
-                    Setting::Position => self.position.to_string(),
-                    Setting::Energy => format!("\"{}\"", ENERGY[find(ENERGY, self.energy)].1),
-                    Setting::Sleep => format!("\"{}\"", SLEEP[find(SLEEP, self.sleep)].1),
-                    Setting::Language => {
-                        format!("\"{}\"", self.language.map_or(SYSTEM, Language::code))
-                    }
-                    Setting::ShowsHeat => self.shows_heat.to_string(),
-                    Setting::CpuLimit => self.cpu_limit.to_string(),
-                    Setting::GpuLimit => self.gpu_limit.to_string(),
-                    Setting::ShowsRain => self.shows_rain.to_string(),
-                    Setting::WatchesClaude => self.watches_claude.to_string(),
-                    Setting::TellsWaiting => self.tells_waiting.to_string(),
-                    Setting::TellsLimits => self.tells_limits.to_string(),
-                    Setting::TellsDone => format!("\"{}\"", DONE[find(DONE, self.tells_done)].1),
-                    Setting::RatesIn => written_money(self.rates_in),
-                    Setting::FirstRate => written_money(self.rates[0]),
-                    Setting::SecondRate => written_money(self.rates[1]),
-                    Setting::ThirdRate => written_money(self.rates[2]),
-                    Setting::TellsRates => RATES[find(RATES, self.tells_rates)].1.into(),
-                    Setting::Chats => self.chats.to_string(),
-                    Setting::Smarts => self.personality.smarts.to_string(),
-                    Setting::Humor => self.personality.humor.to_string(),
-                    Setting::Seriousness => self.personality.seriousness.to_string(),
-                    Setting::Warmth => self.personality.warmth.to_string(),
-                    Setting::Curiosity => self.personality.curiosity.to_string(),
-                    Setting::Remembers => self.remembers.to_string(),
-                };
-                format!("{} = {value}\n", setting.key())
-            })
+            .map(|setting| format!("{} = {}\n", setting.key(), self.written(setting)))
             .collect()
+    }
+
+    fn written(&self, setting: Setting) -> String {
+        match setting {
+            Setting::Closing => format!("\"{}\"", CLOSING[find(CLOSING, self.closing)].1),
+            Setting::Position => self.position.to_string(),
+            Setting::Energy => format!("\"{}\"", ENERGY[find(ENERGY, self.energy)].1),
+            Setting::Sleep => format!("\"{}\"", SLEEP[find(SLEEP, self.sleep)].1),
+            Setting::Language => {
+                format!("\"{}\"", self.language.map_or(SYSTEM, Language::code))
+            }
+            Setting::ShowsHeat => self.shows_heat.to_string(),
+            Setting::CpuLimit => self.cpu_limit.to_string(),
+            Setting::GpuLimit => self.gpu_limit.to_string(),
+            Setting::ShowsRain => self.shows_rain.to_string(),
+            Setting::WatchesClaude => self.watches_claude.to_string(),
+            Setting::TellsWaiting => self.tells_waiting.to_string(),
+            Setting::TellsLimits => self.tells_limits.to_string(),
+            Setting::TellsDone => format!("\"{}\"", DONE[find(DONE, self.tells_done)].1),
+            Setting::RatesIn => written_money(self.rates_in),
+            Setting::FirstRate => written_money(self.rates[0]),
+            Setting::SecondRate => written_money(self.rates[1]),
+            Setting::ThirdRate => written_money(self.rates[2]),
+            Setting::TellsRates => RATES[find(RATES, self.tells_rates)].1.into(),
+            Setting::Chats => self.chats.to_string(),
+            Setting::Smarts => self.personality.smarts.to_string(),
+            Setting::Humor => self.personality.humor.to_string(),
+            Setting::Seriousness => self.personality.seriousness.to_string(),
+            Setting::Warmth => self.personality.warmth.to_string(),
+            Setting::Curiosity => self.personality.curiosity.to_string(),
+            Setting::Remembers => self.remembers.to_string(),
+            Setting::Theme => format!("\"{}\"", THEME[find(THEME, self.theme)].1),
+        }
     }
 }
 
@@ -563,6 +623,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn every_choice_can_be_made() {
+        for setting in Setting::ALL {
+            let mut settings = Settings::default();
+            let choices = settings.choices(setting);
+            assert_eq!(settings.shown(setting), choices[settings.chosen(setting)]);
+            for (choice, shown) in choices.iter().enumerate() {
+                settings.choose(setting, choice);
+                assert_eq!(settings.chosen(setting), choice, "{setting:?}");
+                assert_eq!(settings.shown(setting), *shown);
+            }
+            let before = settings;
+            settings.choose(setting, choices.len());
+            assert_eq!(settings, before, "there is no such choice");
+        }
+        let between = Settings::parse("position = 62");
+        let choices = between.choices(Setting::Position);
+        let below = Text::new("percent").number("n", 60);
+        assert_eq!(choices[between.chosen(Setting::Position)], below);
     }
 
     #[test]

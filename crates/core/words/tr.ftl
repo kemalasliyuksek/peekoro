@@ -193,7 +193,6 @@ say-chat-lost = Lafın ucunu kaçırdım. Bir daha sorar mısın?
 
 say-chat-hello = Buradayım. Ne var ne yok?
 say-chat-thinking = Düşünüyorum...
-say-chat-personality = Sohbette nasıl biri olayım?
 say-memory-ask = Seni hatırlayayım mı?
 say-memory-kept = Duruyorlar ama göndermiyorum.
 say-memory-empty = Aklım bomboş.
@@ -234,24 +233,24 @@ money-gold = Altın 1 g
 
 ## The settings. The names have room for about 18 characters, the values for about 13.
 
-set-closing = Kapatma
-set-position = Yükseklik
+set-closing = Balonu kapatma
+set-position = Ekrandaki yerim
 set-energy = Enerji
 set-sleep = Uykuya dalma
 set-language = Dil
-set-shows_heat = Isınınca çık
+set-shows_heat = Isınınca haber ver
 set-cpu_limit = CPU sıcak sınırı
 set-gpu_limit = GPU sıcak sınırı
-set-shows_rain = Yağmurdan önce çık
+set-shows_rain = Yağmurdan önce haber ver
 set-watches_claude = Claude Code'u izle
-set-tells_waiting = Bekleyeni söyle
-set-tells_limits = Limitleri söyle
-set-tells_done = Biteni söyle
+set-tells_waiting = Bekleyen olunca
+set-tells_limits = Limit değişince
+set-tells_done = İş bitince
 set-rates_in = Para birimin
 set-first_rate = Birinci
 set-second_rate = İkinci
 set-third_rate = Üçüncü
-set-tells_rates = Kur için çık
+set-tells_rates = Kur oynayınca haber ver
 set-chats = Claude ile sohbet
 set-smarts = Zeka
 set-humor = Mizah
@@ -259,9 +258,10 @@ set-seriousness = Ciddiyet
 set-warmth = Samimiyet
 set-curiosity = Merak
 set-remembers = Beni hatırla
+set-theme = Görünüm
 
 value-button = düğmeyle
-value-outside = her tıkla
+value-outside = dışarı tıklayarak
 value-calm = sakin
 value-normal = normal
 value-playful = oyuncu
@@ -269,9 +269,9 @@ value-soon = 5 dk sonra
 value-late = 15 dk sonra
 value-never = hiç
 value-system = sistemin dili
-value-short = 30 sn sürerse
-value-medium = 2 dk sürerse
-value-long = 5 dk sürerse
+value-short = 30 sn
+value-medium = 2 dk
+value-long = 5 dk
 value-yes = evet
 value-no = hayır
 value-top = en üst
@@ -279,6 +279,9 @@ value-bottom = en alt
 value-nothing = hiçbiri
 value-no_currency = seçilmedi
 value-big_change = günde %2 ise
+value-as_system = sisteme göre
+value-light = açık
+value-dark = koyu
 
 ## Fixed texts of the bubble
 
@@ -291,13 +294,6 @@ page-waits = seni bekliyor
 page-works = çalışıyor
 page-graph_about = Son 7 gün ve bir önceki güne göre değişim.
 page-data_by = Kaynak:
-page-data_by_start = Kaynak:
-page-and = ve
-page-city = Şehir
-page-no_city = Seçmek için tıkla
-page-forget_city = Şehri unut
-page-agents_about = Claude'un açık oturumlarını ve planının ne kadarını kullandığını gösterir. Son cevap bir soru mu diye de bakarım. Hiçbirini saklamam, bir yere göndermem.
-page-rates_about = Döviz ve altının günlük referans kurları, merkez bankalarından. Bankalar ve dövizciler başka fiyat verir.
 
 page-chat = Sohbet
 page-you = Sen:
@@ -310,33 +306,89 @@ page-retry = Tekrar dene
 page-add_key = Anahtar ekle
 page-new_key = Anahtarı değiştir
 page-key_about = Claude hesabından alacağın bir API anahtarıyla konuşurum. Her cevabın küçük bir ücreti var, o hesaptan düşer. Anahtar bilgisayarının parola kasasında durur.
-page-personality = Kişilik
-page-key = Anahtar
-page-paste_key = Yapıştırmak için tıkla
-page-key_stored = parola kasasında
-page-key_asking = Bakıyorum...
-page-forget_key = Anahtarı sil
-page-chat_about = Yazdıkların, bilgisayarının durumu, hava ve kurlar Claude'a gider. Cevapların ücreti hesabından düşer.
-page-get_key = Anahtar almak için:
 
-page-memory = Hafıza
-page-memory_about = Sohbette öğrendiğim birkaç şeyi not ederim: adın, neyle uğraştığın, neyi sevdiğin. Notlar bu bilgisayarda durur, her soruyla birlikte Claude'a gider. İstediğini buradan silersin.
-page-memory_empty = Henüz not almadım. Öğrendikçe buraya yazarım. Notlar her soruyla birlikte Claude'a gider.
-page-memory_sent = Her soruyla Claude'a gider.
-page-forget_note = Bunu unut
-page-forget_notes = Hepsini unut
 page-noted = aklımda
 page-forgotten = unuttum
 
 page-computer = Bilgisayar
 page-agents = Agent'lar
 page-rates = Kurlar
-page-habits = Huylar
-page-heat = Isı
-page-weather = Hava
-page-reset = Sıfırla
-page-sure = Onay?
 
 page-close = Kapat
 page-settings = Ayarlar
 page-back = Geri
+
+# Below the quick settings in the bubble. It opens the window.
+page-all_settings = Tüm ayarları aç
+
+## The window: its sections, what Peeko says in each, and what is behind it
+
+page-general = Genel
+page-group_watch = Neye bakarım
+page-group_talk = Benimle konuş
+page-line_general = Burada ne istersen değiştir.
+page-about_general = Çoğu zaman kenarda dururum. Fareyi kenara getirince çıkarım.
+page-line_computer = Bir şey ısınırsa haber veririm.
+page-about_computer = İşlemciye ve ekran kartına bakarım. Bunun için internete çıkmam.
+page-line_weather = Şemsiyem hazır.
+page-about_weather = Havayı internetten sorarım. Bunun için yalnızca yazdığın şehri ve yerini gönderirim.
+page-line_agents = Onlar çalışır, ben gözlerim.
+page-about_agents = Claude'un oturumlarına, limitlerine ve son cevabın soru olup olmadığına bakarım. Hiçbirini saklamam, bir yere göndermem.
+page-line_rates = Yazı mı, tura mı?
+page-about_rates = Merkez bankalarının günlük referans kurlarını internetten sorarım. Bankalar ve dövizciler başka fiyat verir.
+page-line_chat = Konuşalım mı?
+page-about_chat = Yazdıkların, bilgisayarının durumu, hava ve kurlar Claude'a gider. Hafızam açıksa notlarım da gider. Cevapların ücreti Claude hesabından düşer.
+page-line_personality = Sohbette nasıl biri olayım?
+page-about_personality = Her özellik ayrı ayarlanır ve bir sonraki cevabımda belli olur.
+page-about_memory = Sohbette öğrendiğim birkaç şeyi not ederim. Notlar bu bilgisayarda durur ve her soruyla birlikte Claude'a gider.
+
+# Headings above a group of settings
+page-peeko = Peeko
+page-app = Uygulama
+page-tell_when = Ne zaman haber vereyim?
+page-notes = Notlar
+
+# The small line below a setting
+page-more_position = Kenar boyunca, yukarıdan aşağı
+page-more_energy = Kendi kendime ne kadar oynadığım
+page-more_sleep = Dışarıdayken benimle ilgilenmezsen
+page-more_shows_heat = Sınır aşılınca kenardan çıkıp haber veririm
+page-more_limits = Bazı dizüstü bilgisayarlar yük altında kendini 93-94°C'de tutar. Daha yüksek bir sınıra orada hiç ulaşılmaz.
+page-more_shows_rain = İki saat içinde yağmur ya da kar bekleniyorsa
+page-more_tells_waiting = Senden cevap bekliyorsa
+page-more_tells_limits = Azalınca ya da yenilenince
+page-more_tells_done = En az bu kadar sürdüyse
+page-more_rates_in = Seçmezsen kurları hiç sormam
+page-more_tells_rates = Bir kur günde en az %2 değişince
+
+# Everything else in the window
+page-rates_to_show = Gösterilecek kurlar
+page-reset_all = Ayarları sıfırla
+page-reset_about = Seçtiğin şehir de silinir. Anahtarın ve notların kalır.
+page-reset = Sıfırla
+page-reset_sure = Evet, sıfırla
+page-delete_sure = Evet, sil
+page-cancel = Vazgeç
+page-save = Kaydet
+page-city = Şehir
+page-write_city = Bir şehir yaz
+page-forget_city = Şehri unut
+page-key = Claude API anahtarı
+page-paste_key = Buraya yapıştır
+page-key_missing = Bilgisayarının parola kasasında duracak
+page-key_stored = Bilgisayarının parola kasasında duruyor
+page-key_asking = Bakıyorum...
+page-forget_key = Anahtarı sil
+# A link follows
+page-get_key = Anahtar almak için:
+page-chat_is_off = Bunlar sohbet için, o da şu an kapalı.
+page-go_to_chat = Sohbete git
+page-personality = Kişilik
+page-memory = Hafıza
+page-no_notes = Henüz not almadım. Öğrendikçe buraya yazarım.
+page-forget_note = Bunu unut
+page-forget_notes = Hepsini unut
+page-weather = Hava
+# At the start of a line, a link follows
+page-data_by_start = Kaynak:
+page-and = ve

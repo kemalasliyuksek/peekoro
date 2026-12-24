@@ -1,0 +1,295 @@
+import QtQuick
+import dev.peekoro.app
+
+// Everything that can be changed. Only the current section is shown.
+Item {
+    id: sections
+
+    required property string current
+    signal wanted(string section)
+
+    implicitHeight: childrenRect.height
+
+    component Section: Column {
+        required property string name
+
+        visible: sections.current === name
+        width: sections.width
+        spacing: 14
+    }
+    component Sources: Row {
+        required property string before
+
+        x: 2
+        spacing: 6
+
+        Phrase {
+            text: parent.before
+            color: App.note
+            font.pixelSize: 12
+        }
+    }
+    /// Says why the rest of the section has no effect.
+    component ChatIsOff: Card {
+        visible: !App.pet.chatShown
+
+        Line {
+            name: App.words.chat_is_off
+            last: true
+
+            Push {
+                text: App.words.go_to_chat
+                onClicked: sections.wanted("chat")
+            }
+        }
+    }
+
+    Section {
+        name: "general"
+
+        Card {
+            title: App.words.peeko
+
+            OptionLine {
+                key: "position"
+                kind: "slide"
+                about: App.words.more_position
+            }
+            OptionLine {
+                key: "energy"
+                kind: "pick"
+                about: App.words.more_energy
+            }
+            OptionLine {
+                key: "sleep"
+                kind: "pick"
+                about: App.words.more_sleep
+            }
+            OptionLine {
+                key: "closing"
+                kind: "pick"
+                last: true
+            }
+        }
+        Card {
+            title: App.words.app
+
+            OptionLine {
+                key: "theme"
+                kind: "pick"
+            }
+            OptionLine {
+                key: "language"
+                kind: "dropdown"
+                last: true
+            }
+        }
+        Card {
+            Line {
+                name: App.words.reset_all
+                about: App.words.reset_about
+                last: true
+
+                Ask {
+                    text: App.words.reset
+                    sure: App.words.reset_sure
+                    onConfirmed: App.pet.resetSettings()
+                }
+            }
+        }
+    }
+    Section {
+        name: "computer"
+
+        Card {
+            OptionLine {
+                key: "shows_heat"
+                kind: "toggle"
+                about: App.words.more_shows_heat
+            }
+            OptionLine {
+                key: "cpu_limit"
+                kind: "slide"
+            }
+            OptionLine {
+                key: "gpu_limit"
+                kind: "slide"
+                last: true
+            }
+        }
+        Phrase {
+            x: 2
+            width: parent.width - 4
+            wrapMode: Text.WordWrap
+            text: App.words.more_limits
+            color: App.note
+            font.pixelSize: 12
+        }
+    }
+    Section {
+        name: "weather"
+
+        Card {
+            City {}
+            OptionLine {
+                key: "shows_rain"
+                kind: "toggle"
+                live: App.pet.placeName !== ""
+                about: App.words.more_shows_rain
+                last: true
+            }
+        }
+        Sources {
+            before: App.words.data_by_start
+
+            Source {
+                text: "Open-Meteo"
+                target: "https://open-meteo.com/"
+            }
+            Phrase {
+                text: App.words.and
+                color: App.note
+                font.pixelSize: 12
+            }
+            Source {
+                text: "GeoNames"
+                target: "https://www.geonames.org/"
+            }
+        }
+    }
+    Section {
+        name: "agents"
+
+        Card {
+            OptionLine {
+                key: "watches_claude"
+                kind: "toggle"
+                last: true
+            }
+        }
+        Card {
+            title: App.words.tell_when
+
+            OptionLine {
+                key: "tells_waiting"
+                kind: "toggle"
+                live: App.pet.agentsShown
+                about: App.words.more_tells_waiting
+            }
+            OptionLine {
+                key: "tells_limits"
+                kind: "toggle"
+                live: App.pet.agentsShown
+                about: App.words.more_tells_limits
+            }
+            OptionLine {
+                key: "tells_done"
+                kind: "pick"
+                live: App.pet.agentsShown
+                about: App.words.more_tells_done
+                last: true
+            }
+        }
+    }
+    Section {
+        name: "rates"
+
+        Card {
+            OptionLine {
+                key: "rates_in"
+                kind: "dropdown"
+                about: App.words.more_rates_in
+                last: true
+            }
+        }
+        Card {
+            title: App.words.rates_to_show
+
+            OptionLine {
+                key: "first_rate"
+                kind: "dropdown"
+                live: App.pet.ratesShown
+            }
+            OptionLine {
+                key: "second_rate"
+                kind: "dropdown"
+                live: App.pet.ratesShown
+            }
+            OptionLine {
+                key: "third_rate"
+                kind: "dropdown"
+                live: App.pet.ratesShown
+                last: true
+            }
+        }
+        Card {
+            OptionLine {
+                key: "tells_rates"
+                kind: "toggle"
+                live: App.pet.ratesShown
+                about: App.words.more_tells_rates
+                last: true
+            }
+        }
+        Sources {
+            before: App.words.data_by_start
+
+            Source {
+                text: "Frankfurter"
+                target: "https://frankfurter.dev/"
+            }
+        }
+    }
+    Section {
+        name: "chat"
+
+        Card {
+            OptionLine {
+                key: "chats"
+                kind: "toggle"
+            }
+            Key {}
+        }
+        Sources {
+            before: App.words.get_key
+
+            Source {
+                text: "Claude Console"
+                target: "https://platform.claude.com/settings/keys"
+            }
+        }
+    }
+    Section {
+        name: "personality"
+
+        ChatIsOff {}
+        Card {
+            Repeater {
+                model: ["smarts", "humor", "seriousness", "warmth", "curiosity"]
+                OptionLine {
+                    required property string modelData
+                    required property int index
+
+                    key: modelData
+                    kind: "blocks"
+                    live: App.pet.chatShown
+                    last: index === 4
+                }
+            }
+        }
+    }
+    Section {
+        name: "memory"
+
+        ChatIsOff {}
+        Card {
+            OptionLine {
+                key: "remembers"
+                kind: "toggle"
+                live: App.pet.chatShown
+                last: true
+            }
+        }
+        Notes {}
+    }
+}

@@ -4,7 +4,7 @@ import dev.peekoro.app
 QtObject {
     id: root
 
-    readonly property PetView pet: PetView {}
+    readonly property PetView pet: App.pet
     property bool ready: false
     readonly property int stageHeight: Math.ceil(pet.stageHeight * pet.pixel)
     readonly property int topMargin: pet.topMargin(stage.Screen.height, stageHeight, anchor)
@@ -96,6 +96,20 @@ QtObject {
         }
     }
 
+    // The window with all settings. Takes about 17 MB, so not before somebody wants it.
+    readonly property Loader study: Loader {
+        active: false
+        source: "window/AppWindow.qml"
+    }
+
+    /// Without a section it opens where it was.
+    function openWindow(section) {
+        study.active = true;
+        study.item.open(section);
+        // The bubble would cover the window
+        pet.close();
+    }
+
     /// Peeko was clicked since it came out.
     property bool touched: false
     readonly property bool petShown: pet.petShown
@@ -127,7 +141,6 @@ QtObject {
             focus: true
             readOnly: !bubble.typing
             maximumLength: bubble.longest
-            echoMode: bubble.field === "key" ? TextInput.Password : TextInput.Normal
             Keys.onEscapePressed: bubble.stopTyping()
         }
     }
@@ -161,6 +174,7 @@ QtObject {
 
             pet: root.pet
             input: written
+            onWanted: section => root.openWindow(section)
             faceY: stage.petTop + 38 * root.pet.pixel
             x: parent.width - (root.pet.stageWidth + 114) * root.pet.pixel
             opacity: root.pet.talking ? 1 : 0

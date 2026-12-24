@@ -209,8 +209,6 @@ say-chat-lost = I lost my train of thought. Once more?
 
 say-chat-hello = I'm here. What's up?
 say-chat-thinking = Let me think...
-# On the page with the five traits
-say-chat-personality = Who should I be in a chat?
 # On the page with its notes about the user: may it take any, there are some that it does not use,
 # there are none, there are some
 say-memory-ask = Shall I remember you?
@@ -255,24 +253,24 @@ money-gold = Gold 1 g
 
 ## The settings. The names have room for about 18 characters, the values for about 13.
 
-set-closing = Close with
-set-position = Height
+set-closing = Close the bubble with
+set-position = My place
 set-energy = Energy
-set-sleep = Sleep after
+set-sleep = Fall asleep after
 set-language = Language
-set-shows_heat = Come out when hot
+set-shows_heat = Tell me when it gets hot
 set-cpu_limit = CPU is hot at
 set-gpu_limit = GPU is hot at
-set-shows_rain = Come out for rain
+set-shows_rain = Tell me before it rains
 set-watches_claude = Watch Claude Code
-set-tells_waiting = Tell who waits
-set-tells_limits = Tell about limits
-set-tells_done = Tell who is done
-set-rates_in = Show rates in
+set-tells_waiting = An agent waits
+set-tells_limits = A limit changes
+set-tells_done = A job is done
+set-rates_in = Your currency
 set-first_rate = First
 set-second_rate = Second
 set-third_rate = Third
-set-tells_rates = Come out for
+set-tells_rates = Tell me about big changes
 set-chats = Chat with Claude
 # How Peeko is in a chat
 set-smarts = Smarts
@@ -281,9 +279,10 @@ set-seriousness = Seriousness
 set-warmth = Warmth
 set-curiosity = Curiosity
 set-remembers = Remember me
+set-theme = Appearance
 
 value-button = the button
-value-outside = any click
+value-outside = a click elsewhere
 value-calm = calm
 value-normal = normal
 value-playful = playful
@@ -291,9 +290,9 @@ value-soon = 5 min
 value-late = 15 min
 value-never = never
 value-system = system
-value-short = after 30 s
-value-medium = after 2 min
-value-long = after 5 min
+value-short = 30 s
+value-medium = 2 min
+value-long = 5 min
 value-yes = yes
 value-no = no
 value-top = top
@@ -301,6 +300,9 @@ value-bottom = bottom
 value-nothing = nothing
 value-no_currency = no currency
 value-big_change = 2% a day
+value-as_system = as the system
+value-light = light
+value-dark = dark
 
 ## Fixed texts of the bubble
 
@@ -315,14 +317,6 @@ page-works = working
 page-graph_about = The last 7 days, and the change since the day before.
 # In the middle of a line. A link follows.
 page-data_by = data by
-# At the start of a line
-page-data_by_start = Data by
-page-and = and
-page-city = City
-page-no_city = Click to choose
-page-forget_city = Forget the city
-page-agents_about = Shows its open sessions and how much of your plan is used. I also look whether a last reply is a question. I keep and send none of it.
-page-rates_about = Daily reference rates of currencies and gold, from central banks. Shops and banks ask other prices.
 
 # The chat
 page-chat = Chat
@@ -337,38 +331,92 @@ page-retry = Try again
 page-add_key = Add a key
 page-new_key = Change the key
 page-key_about = I talk with an API key from your Claude account. Every answer costs that account a little. The key stays in your system's password store.
-page-personality = Personality
-page-key = Key
-page-paste_key = Click to paste it
-page-key_stored = in password store
-page-key_asking = Looking...
-page-forget_key = Delete key
-page-chat_about = What you write, how your computer is doing, the weather and the rates go to Claude. Your account pays for the answers.
-# A link follows
-page-get_key = Get a key at
 
-# What Peeko remembers about the user
-page-memory = Memory
-page-memory_about = I note a few things I learn in a chat: your name, what you work on, what you like. The notes stay on this computer and go to Claude with every question. You can delete them here.
-page-memory_empty = No notes yet. When I learn something, I write it here. Notes go to Claude with every question.
-page-memory_sent = Sent with every question.
-page-forget_note = Forget this
-page-forget_notes = Forget all
 # Next to an answer that has added or deleted a note
 page-noted = noted
 page-forgotten = forgotten
 
-# Tabs. Those of the settings fill two rows, with room for about 34 characters each.
+# Tabs
 page-computer = Computer
 page-agents = Agents
 page-rates = Rates
-page-habits = Habits
-page-heat = Heat
-page-weather = Weather
-page-reset = Reset
-page-sure = Sure?
 
 # Read out by screen readers
 page-close = Close
 page-settings = Settings
 page-back = Back
+
+# Below the quick settings in the bubble. It opens the window.
+page-all_settings = Open all settings
+
+## The window: its sections, what Peeko says in each, and what is behind it
+
+page-general = General
+page-group_watch = What I watch
+page-group_talk = Talk to me
+page-line_general = Change whatever you like.
+page-about_general = I spend most of my time behind the edge. Touch it with the pointer and I come out.
+page-line_computer = I tell you when something gets hot.
+page-about_computer = I look at the processor and the graphics card. That never needs the internet.
+page-line_weather = My umbrella is ready.
+page-about_weather = I ask for the weather on the internet. All I send is the city you write and where it is.
+page-line_agents = They work, I watch.
+page-about_agents = I look at Claude's sessions, its limits and whether its last reply is a question. I keep and send none of it.
+page-line_rates = Heads or tails?
+page-about_rates = I ask for the daily reference rates of central banks on the internet. Shops and banks ask other prices.
+page-line_chat = Shall we talk?
+page-about_chat = What you write, how your computer is doing, the weather and the rates go to Claude. So do my notes, if I take any. Your Claude account pays for the answers.
+page-line_personality = Who should I be in a chat?
+page-about_personality = Each trait stands for itself and shows in my next answer.
+page-about_memory = I note a few things I learn in a chat. The notes stay on this computer and go to Claude with every question.
+
+# Headings above a group of settings
+page-peeko = Peeko
+page-app = Application
+page-tell_when = When should I tell you?
+page-notes = Notes
+
+# The small line below a setting
+page-more_position = Along the edge, from top to bottom
+page-more_energy = How much I play by myself
+page-more_sleep = When I am out and you leave me alone
+page-more_shows_heat = I look out from the edge when a limit is passed
+page-more_limits = Some laptops hold themselves at 93 to 94°C under any load. A higher limit is never reached there.
+page-more_shows_rain = When rain or snow is likely within two hours
+page-more_tells_waiting = It needs your answer to go on
+page-more_tells_limits = It runs low or starts anew
+page-more_tells_done = If it took at least this long
+page-more_rates_in = Without one I never ask for rates
+page-more_tells_rates = A rate moved at least 2% in a day
+
+# Everything else in the window
+page-rates_to_show = Rates to show
+page-reset_all = Reset the settings
+page-reset_about = Your city is deleted too. The key and the notes stay.
+page-reset = Reset
+page-reset_sure = Yes, reset
+page-delete_sure = Yes, delete
+page-cancel = Cancel
+page-save = Save
+page-city = City
+page-write_city = Write a city
+page-forget_city = Forget the city
+page-key = Claude API key
+page-paste_key = Paste it here
+page-key_missing = It will stay in your system's password store
+page-key_stored = It is in your system's password store
+page-key_asking = Looking...
+page-forget_key = Delete the key
+# A link follows
+page-get_key = Get a key at
+page-chat_is_off = This is about chatting, which is off.
+page-go_to_chat = Go to chat
+page-personality = Personality
+page-memory = Memory
+page-no_notes = No notes yet. When I learn something, I write it here.
+page-forget_note = Forget this
+page-forget_notes = Forget all
+page-weather = Weather
+# At the start of a line, a link follows
+page-data_by_start = Data by
+page-and = and

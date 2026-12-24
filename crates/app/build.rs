@@ -1,4 +1,4 @@
-use cxx_qt_build::{CxxQtBuilder, QmlModule};
+use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
 fn main() {
     // How a window sits on the screen edge is the platform's business; the rest is shared.
@@ -9,20 +9,26 @@ fn main() {
     };
     println!("cargo::rerun-if-changed=cpp/window.h");
     println!("cargo::rerun-if-changed=assets");
-    let mut assets: Vec<String> = std::fs::read_dir("assets")
+    println!("cargo::rerun-if-changed=qml/window");
+    let mut qml = files("qml/window", ".qml");
+    qml.extend(["qml/Main.qml", "qml/Bubble.qml", edge_window].map(String::from));
+    let mut qml: Vec<QmlFile> = qml.into_iter().map(QmlFile::from).collect();
+    qml.push(QmlFile::from("qml/App.qml").singleton(true));
+    CxxQtBuilder::new_qml_module(QmlModule::new("dev.peekoro.app").qml_files(qml))
+        .qt_module("Quick")
+        .qt_module("Network")
+        .files(["src/view.rs"])
+        .include_dir("cpp")
+        .qrc_resources(files("assets", ".png"))
+        .build();
+}
+
+fn files(folder: &str, ending: &str) -> Vec<String> {
+    let mut files: Vec<String> = std::fs::read_dir(folder)
         .unwrap()
-        .map(|entry| format!("assets/{}", entry.unwrap().file_name().display()))
+        .map(|entry| format!("{folder}/{}", entry.unwrap().file_name().display()))
+        .filter(|file| file.ends_with(ending))
         .collect();
-    assets.sort();
-    CxxQtBuilder::new_qml_module(QmlModule::new("dev.peekoro.app").qml_files([
-        "qml/Main.qml",
-        "qml/Bubble.qml",
-        edge_window,
-    ]))
-    .qt_module("Quick")
-    .qt_module("Network")
-    .files(["src/view.rs"])
-    .include_dir("cpp")
-    .qrc_resources(assets)
-    .build();
+    files.sort();
+    files
 }

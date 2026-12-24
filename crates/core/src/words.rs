@@ -125,7 +125,7 @@ fn ids(source: &'static str) -> impl Iterator<Item = &'static str> {
         .filter_map(|line| Some(line.split_once('=')?.0.trim()))
 }
 
-/// Starts the names of the bubble's fixed texts.
+/// Starts the names of the fixed texts in the bubble and the window.
 const PAGE: &str = "page-";
 
 pub struct Words {
@@ -195,7 +195,7 @@ impl Words {
         }
     }
 
-    /// The bubble's fixed texts and their names. `%1` stands for a number.
+    /// The fixed texts and their names. `%1` stands for a number.
     pub fn pages(&self) -> impl Iterator<Item = (&'static str, String)> {
         self.pages.iter().map(|&id| {
             let text = self.say(&Text::new(id).name("n", "%1"));
@@ -320,7 +320,7 @@ mod tests {
 
     fn files() -> impl Iterator<Item = (String, String)> {
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        ["core/src", "app/src", "app/qml"]
+        ["core/src", "app/src", "app/qml", "app/qml/window"]
             .into_iter()
             .flat_map(move |folder| fs::read_dir(crates.join(folder)).unwrap())
             .map(|file| file.unwrap().path())
@@ -373,8 +373,10 @@ mod tests {
                         ["act", ..] => (24, 1),
                         ["say", "rate" | "gold", _] => (52, 2),
                         ["say", ..] => (48, 1),
-                        ["set", _] => (18, 1),
-                        ["value", _] => (13, 1),
+                        // These have a place in the bubble
+                        ["set", "position" | "energy" | "watches_claude" | "chats"] => (18, 1),
+                        ["set", _] => (28, 1),
+                        ["value", _] => (18, 1),
                         _ => continue,
                     };
                     assert!(width(&text) <= all, "{language:?} {id}: {text}");
