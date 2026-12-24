@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::acts::Act;
+use crate::words::Text;
 
 /// A currency by its code, or gold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -67,8 +68,12 @@ impl Money {
         self.0
     }
 
-    pub fn name(self) -> &'static str {
-        if self == GOLD { "Gold 1 g" } else { self.0 }
+    pub fn name(self) -> Text {
+        if self == GOLD {
+            Text::new("money-gold")
+        } else {
+            Text::Exactly(self.0.into())
+        }
     }
 }
 
@@ -86,14 +91,14 @@ pub struct Jump {
     /// The day of the rates.
     pub day: Date,
     pub act: Act,
-    pub line: String,
+    pub line: Text,
 }
 
 /// One line about something and what it costs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
-    pub name: &'static str,
-    pub price: String,
+    pub money: Money,
+    pub price: Text,
     /// Percent since the day before.
     pub change: Option<f64>,
     /// Heights from 0 to 4, the last day at the end.
@@ -140,8 +145,8 @@ impl Rates {
         let &last = prices.last()?;
         let before = prices.len().checked_sub(2).map(|i| prices[i]);
         Some(Row {
-            name: money.name(),
-            price: written(last),
+            money,
+            price: Text::new("price").number("n", written(last)),
             change: before.map(|before| (last / before - 1.0) * 100.0),
             graph: graph(&prices[prices.len().saturating_sub(GRAPH)..]),
         })
@@ -181,28 +186,25 @@ impl Rates {
         });
         let big = changes.filter(|(_, _, change)| change.abs() >= BIG);
         let (money, price, change) = big.max_by(|a, b| a.2.abs().total_cmp(&b.2.abs()))?;
-        let (act, verb) = if change > 0.0 {
-            (Act::Rise, "rose")
-        } else {
-            (Act::Sink, "fell")
+        let (act, words) = match (money == GOLD, change > 0.0) {
+            (false, true) => (Act::Rise, "say-rate-rose"),
+            (false, false) => (Act::Sink, "say-rate-fell"),
+            (true, true) => (Act::Rise, "say-gold-rose"),
+            (true, false) => (Act::Sink, "say-gold-fell"),
         };
-        let (name, one) = if money == GOLD {
-            ("Gold", "A gram")
-        } else {
-            (money.code(), "It")
-        };
-        let (change, price, home) = (change.abs(), written(price), home.code());
-        let line = format!("{name} {verb} {change:.1}% in a day.\n{one} costs {price} {home}.");
+        let line = Text::new(words)
+            .name("name", money.code())
+            .number("change", format!("{:.1}", change.abs()))
+            .number("price", written(price))
+            .name("home", home.code());
         Some(Jump { day, act, line })
     }
 
-    /// The last day, like 23 Dec.
-    pub fn day(&self) -> Option<String> {
-        const MONTHS: [&str; 12] = [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-        ];
+    /// The last day, without the year.
+    pub fn day(&self) -> Option<Text> {
         let (&(_, month, day), _) = self.0.last_key_value()?;
-        Some(format!("{day} {}", MONTHS[usize::from(month) - 1]))
+        let (month, day) = (month.into(), day.into());
+        Some(Text::new("date").count("month", month).count("day", day))
     }
 }
 
@@ -251,15 +253,7 @@ fn graph(prices: &[f64]) -> Vec<u8> {
 /// With as many digits as say something.
 fn written(price: f64) -> String {
     if price >= 999.5 {
-        let digits = format!("{price:.0}");
-        let mut text = String::new();
-        for (i, digit) in digits.chars().enumerate() {
-            if i > 0 && (digits.len() - i).is_multiple_of(3) {
-                text.push(',');
-            }
-            text.push(digit);
-        }
-        text
+        format!("{price:.0}")
     } else if price >= 1.0 {
         format!("{price:.2}")
     } else {
@@ -269,18 +263,24 @@ fn written(price: f64) -> String {
 }
 
 /// With a sign, and nothing that would only be noise.
-pub fn written_change(percent: f64) -> String {
-    let text = format!("{percent:+.2}%");
-    if text == "+0.00%" || text == "-0.00%" {
-        "0.00%".into()
-    } else {
-        text
-    }
+pub fn written_change(percent: f64) -> Text {
+    let digits = format!("{:.2}", percent.abs());
+    let sign = match digits.as_str() {
+        "0.00" => "",
+        _ if percent > 0.0 => "+",
+        _ => "-",
+    };
+    Text::new("change").name("sign", sign).number("n", digits)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::words::{Language, Words};
+
+    fn said(text: &Text) -> String {
+        Words::new(Language::English).say(text)
+    }
 
     const TRY: Money = CURRENCIES[0];
 
@@ -302,19 +302,27 @@ mod tests {
     #[test]
     fn works_everything_out_from_gold() {
         let rows = rates().rows(TRY, &[Some(USD), Some(EUR), Some(GOLD)]);
-        let seen: Vec<_> = rows.iter().map(|r| (r.name, &*r.price)).collect();
+        let seen: Vec<_> = rows
+            .iter()
+            .map(|r| (said(&r.money.name()), said(&r.price)))
+            .collect();
         assert_eq!(
             seen,
             [("USD", "51.48"), ("EUR", "55.05"), ("Gold 1 g", "5,954")]
+                .map(|(name, price)| (name.to_owned(), price.to_owned()))
         );
-        let changes: Vec<_> = rows.iter().map(|r| r.change.map(written_change)).collect();
+        let change = |r: &Row| r.change.map(|change| said(&written_change(change)));
+        let changes: Vec<_> = rows.iter().map(change).collect();
         assert_eq!(
             changes,
             [Some("+0.05%".into()), None, Some("-0.43%".into())]
         );
-        assert_eq!(rates().day().as_deref(), Some("23 Dec"));
+        assert_eq!(
+            rates().day().map(|day| said(&day)).as_deref(),
+            Some("23 Dec")
+        );
         let lira = rates().rows(USD, &[Some(TRY)]);
-        assert_eq!(lira[0].price, "0.01943");
+        assert_eq!(said(&lira[0].price), "0.01943");
     }
 
     #[test]
@@ -342,8 +350,8 @@ mod tests {
     fn a_big_change_makes_waves() {
         let after = |changes: &[Option<f64>]| {
             let row = |&change: &Option<f64>| Row {
-                name: "USD",
-                price: String::new(),
+                money: USD,
+                price: Text::new("price"),
                 change,
                 graph: Vec::new(),
             };
@@ -382,7 +390,10 @@ mod tests {
         let rates = moved(USD, 3400.0);
         let jump = rates.jump(TRY, &shown, NOW).unwrap();
         assert_eq!((jump.day, jump.act), ((2026, 12, 23), Act::Rise));
-        assert_eq!(jump.line, "USD rose 5.9% in a day.\nIt costs 54.47 TRY.");
+        assert_eq!(
+            said(&jump.line),
+            "USD rose 5.9% in a day.\nIt costs 54.47 TRY."
+        );
         assert_eq!(rates.jump(TRY, &shown, NOW + 86_400), Some(jump));
         assert_eq!(rates.jump(TRY, &shown, NOW + 2 * 86_400), None, "too old");
         assert_eq!(rates.jump(TRY, &[Some(EUR)], NOW), None, "not chosen");
@@ -394,10 +405,13 @@ mod tests {
         let mut rates = moved(USD, 3700.0);
         rates.add("2026-12-23", TRY, 170_000.0);
         let jump = rates.jump(TRY, &[Some(USD), Some(GOLD)], NOW).unwrap();
-        assert_eq!(jump.line, "USD fell 10.7% in a day.\nIt costs 45.95 TRY.");
+        assert_eq!(
+            said(&jump.line),
+            "USD fell 10.7% in a day.\nIt costs 45.95 TRY."
+        );
         let jump = rates.jump(TRY, &[Some(GOLD)], NOW).unwrap();
         assert_eq!(
-            jump.line,
+            said(&jump.line),
             "Gold fell 8.6% in a day.\nA gram costs 5,466 TRY."
         );
     }
@@ -421,7 +435,7 @@ mod tests {
         let mut rates = Rates::default();
         rates.add("2026-12-22", CURRENCIES[26], 5_000_000.0);
         rates.add("2026-12-23", CURRENCIES[26], 6_000_000.0);
-        let line = rates.jump(CURRENCIES[26], &[Some(GOLD)], NOW).unwrap().line;
+        let line = said(&rates.jump(CURRENCIES[26], &[Some(GOLD)], NOW).unwrap().line);
         assert!(line.lines().all(|line| line.len() <= 26), "{line}");
     }
 
@@ -449,13 +463,13 @@ mod tests {
             "1.00",
             "51.48",
             "999.40",
-            "1,000",
-            "5,954",
-            "1,234,568",
+            "1000",
+            "5954",
+            "1234568",
             "0.2980",
             "0.0007000",
         ];
         assert_eq!(seen, expected);
-        assert_eq!(written_change(-0.001), "0.00%");
+        assert_eq!(said(&written_change(-0.001)), "0.00%");
     }
 }

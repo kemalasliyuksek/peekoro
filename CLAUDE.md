@@ -47,7 +47,12 @@ These steps make Peeko come out and talk. Everything else depends on the layout 
 - Peeko is honest: exchange rates are daily reference rates, so it never talks as if they were live, and never hints at buying or selling.
 - Whatever asks the internet or another program is off until the user turns it on, and sends as little as possible. Claude's sign-in token is never touched.
 - When Peeko has several things to say, the order is: computer, agents, weather, exchange rates.
-- What Peeko says fits two lines of the bubble: 24 characters for an act, 48 for news.
+- What Peeko says fits two lines of the bubble: 24 characters for an act, 48 for news. The tests check it.
+- No text for the user in the code. The words are in `crates/core/words/`, one Fluent file per language; Rust passes a `Text` around and only `view.rs` turns it into words, QML takes them from `bubble.words`.
+
+## Adding a language
+
+Copy `crates/core/words/en.ftl`, write it anew in Peeko's voice instead of translating word by word, and add it to `Language` in `crates/core/src/words.rs`. The tests find what is missing or too long. Then look at all pages in the hidden session.
 
 ## Adding a setting
 

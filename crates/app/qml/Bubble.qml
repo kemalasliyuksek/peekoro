@@ -9,6 +9,8 @@ Item {
     /// Height of Peeko's face, which the tail points at.
     required property real faceY
     readonly property real p: pet.pixel
+    /// All fixed texts, in the user's language.
+    readonly property var words: pet.words
     readonly property bool dark: Application.styleHints.colorScheme === Qt.ColorScheme.Dark
     readonly property color fill: dark ? "#2b2530" : "#fff8f6"
     readonly property color line: dark ? "#dd8fa3" : "#c2788c"
@@ -132,7 +134,7 @@ Item {
         Label {
             width: 38
             horizontalAlignment: Text.AlignRight
-            text: reading.instead || reading.value + "%"
+            text: reading.instead || bubble.words.percent.arg(reading.value)
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -320,7 +322,7 @@ Item {
 
         Label {
             width: 50
-            text: "Outside"
+            text: bubble.words.outside
             color: bubble.soft
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
@@ -341,17 +343,7 @@ Item {
             Accessible.name: bubble.pet.sky
         }
         Label {
-            readonly property string look: ({
-                    "clear": "clear",
-                    "night": "clear",
-                    "cloudy": "cloudy",
-                    "fog": "foggy",
-                    "rain": "rainy",
-                    "snow": "snowy",
-                    "storm": "stormy"
-                })[bubble.pet.sky] ?? ""
-
-            text: bubble.pet.outside + "°C, " + look + (bubble.pet.feelsLike === bubble.pet.outside ? "" : ", feels " + bubble.pet.feelsLike + "°")
+            text: bubble.pet.outside
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -375,7 +367,7 @@ Item {
         Label {
             width: 92
             horizontalAlignment: Text.AlignRight
-            text: agent.waiting ? "waits for you" : "working"
+            text: agent.waiting ? bubble.words.waits : bubble.words.works
             color: agent.waiting ? bubble.alarm : bubble.soft
             font.weight: agent.waiting ? Font.DemiBold : Font.Normal
             anchors.verticalCenter: parent.verticalCenter
@@ -442,7 +434,7 @@ Item {
             return "";
         const at = new Date(seconds * 1000);
         const soon = at - Date.now() < 20 * 3600 * 1000;
-        return at.toLocaleString(Qt.locale("en_GB"), soon ? "HH:mm" : "ddd");
+        return at.toLocaleString(Qt.locale(bubble.words.locale), soon ? "HH:mm" : "ddd");
     }
 
     component PlaceField: Row {
@@ -450,7 +442,7 @@ Item {
 
         Label {
             width: 50
-            text: "City"
+            text: bubble.words.city
             color: bubble.soft
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
@@ -470,7 +462,7 @@ Item {
                 // The end of a long name is where the writing goes on
                 elide: bubble.typing ? Text.ElideLeft : Text.ElideRight
                 anchors.verticalCenter: parent.verticalCenter
-                text: bubble.typing ? bubble.input.displayText : bubble.pet.placeName || "Click to choose"
+                text: bubble.typing ? bubble.input.displayText : bubble.pet.placeName || bubble.words.no_city
                 color: bubble.typing || bubble.pet.placeName ? bubble.ink : bubble.soft
                 font.weight: Font.DemiBold
             }
@@ -518,7 +510,7 @@ Item {
                 }
 
                 Accessible.role: Accessible.EditableText
-                Accessible.name: "City"
+                Accessible.name: bubble.words.city
             }
         }
     }
@@ -678,14 +670,14 @@ Item {
                     value: bubble.pet.gpu
                     temperature: bubble.pet.gpuTemp
                     alarming: bubble.pet.gpuHot
-                    instead: bubble.pet.gpuAsleep ? "asleep" : ""
+                    instead: bubble.pet.gpuAsleep ? bubble.words.asleep : ""
                 }
                 Reading {
                     name: "RAM"
                     value: bubble.pet.ram
                 }
                 Reading {
-                    name: "Battery"
+                    name: bubble.words.battery
                     value: bubble.pet.battery
                 }
                 Outside {}
@@ -742,7 +734,7 @@ Item {
                         visible: source.visible
                         height: 17
                         verticalAlignment: Text.AlignVCenter
-                        text: "data by"
+                        text: bubble.words.data_by
                         color: bubble.soft
                         font.pixelSize: 11
                     }
@@ -758,7 +750,7 @@ Item {
                     visible: source.visible
                     height: 17
                     verticalAlignment: Text.AlignVCenter
-                    text: "The last 7 days, and the change since the day before."
+                    text: bubble.words.graph_about
                     color: bubble.soft
                     font.pixelSize: 11
                 }
@@ -770,13 +762,13 @@ Item {
             spacing: 16
 
             Tab {
-                text: "Computer"
+                text: bubble.words.computer
                 current: pages.current === "computer"
                 onPushed: pages.wanted = "computer"
             }
             Tab {
                 visible: bubble.pet.agentsShown
-                text: "Agents"
+                text: bubble.words.agents
                 current: pages.current === "agents"
                 onPushed: {
                     pages.wanted = "agents";
@@ -785,7 +777,7 @@ Item {
             }
             Tab {
                 visible: bubble.pet.ratesShown
-                text: "Rates"
+                text: bubble.words.rates
                 current: pages.current === "rates"
                 onPushed: pages.wanted = "rates"
             }
@@ -831,7 +823,7 @@ Item {
                 height: 3 * 17 + 2 * options.spacing
                 topPadding: 3
                 wrapMode: Text.WordWrap
-                text: "Shows its open sessions and how much of your plan is used. I also look whether a last reply is a question. I keep and send none of it."
+                text: bubble.words.agents_about
                 color: bubble.soft
                 font.pixelSize: 11
             }
@@ -841,7 +833,7 @@ Item {
                 height: 2 * 17 + options.spacing
                 topPadding: 3
                 wrapMode: Text.WordWrap
-                text: "Daily reference rates of currencies and gold, from central banks. Shops and banks ask other prices."
+                text: bubble.words.rates_about
                 color: bubble.soft
                 font.pixelSize: 11
             }
@@ -852,7 +844,7 @@ Item {
                 Label {
                     height: 17
                     verticalAlignment: Text.AlignVCenter
-                    text: "Data by"
+                    text: bubble.words.data_by_start
                     color: bubble.soft
                     font.pixelSize: 11
                 }
@@ -901,7 +893,7 @@ Item {
                     }
                     Tab {
                         // Keeps its room, so that the links below never slide under the pointer
-                        text: "Forget the city"
+                        text: bubble.words.forget_city
                         enabled: bubble.pet.placeName !== ""
                         opacity: enabled ? 1 : 0
                         onPushed: bubble.pet.forgetPlace()
@@ -911,7 +903,7 @@ Item {
                         Label {
                             height: 17
                             verticalAlignment: Text.AlignVCenter
-                            text: "Data by"
+                            text: bubble.words.data_by_start
                             color: bubble.soft
                             font.pixelSize: 11
                         }
@@ -922,7 +914,7 @@ Item {
                         Label {
                             height: 17
                             verticalAlignment: Text.AlignVCenter
-                            text: "and"
+                            text: bubble.words.and
                             color: bubble.soft
                             font.pixelSize: 11
                         }
@@ -945,32 +937,32 @@ Item {
                 topPadding: 3
                 spacing: 12
                 Tab {
-                    text: "Habits"
+                    text: bubble.words.habits
                     current: options.page === 0
                     onPushed: options.page = 0
                 }
                 Tab {
-                    text: "Heat"
+                    text: bubble.words.heat
                     current: options.page === 1
                     onPushed: options.page = 1
                 }
                 Tab {
-                    text: "Weather"
+                    text: bubble.words.weather
                     current: options.page === 2
                     onPushed: options.page = 2
                 }
                 Tab {
-                    text: "Agents"
+                    text: bubble.words.agents
                     current: options.page === 3
                     onPushed: options.page = 3
                 }
                 Tab {
-                    text: "Rates"
+                    text: bubble.words.rates
                     current: options.page === 4
                     onPushed: options.page = 4
                 }
                 Tab {
-                    text: options.sure ? "Sure?" : "Reset"
+                    text: options.sure ? bubble.words.sure : bubble.words.reset
                     onPushed: {
                         if (options.sure)
                             bubble.pet.resetSettings();
@@ -1020,7 +1012,7 @@ Item {
         anchors.right: parent.right
         width: 12 * bubble.p
         height: 13 * bubble.p
-        name: "Close"
+        name: bubble.words.close
         picture: ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"]
         pictureX: 3
         pictureY: 4
@@ -1034,7 +1026,7 @@ Item {
     }
     HeadButton {
         visible: !bubble.settingsShown
-        name: "Settings"
+        name: bubble.words.settings
         // Teeth need finer pixels than the rest, still whole ones on the screen
         cell: Math.round(bubble.p * Screen.devicePixelRatio / 2) / Screen.devicePixelRatio
         picture: [".....###.....", ".##..###..##.", ".###########.", "..###...###..", "..##.....##..", "###.......###", "###.......###", "###.......###", "..##.....##..", "..###...###..", ".###########.", ".##..###..##.", ".....###....."]
@@ -1044,7 +1036,7 @@ Item {
     }
     HeadButton {
         visible: bubble.settingsShown
-        name: "Back"
+        name: bubble.words.back
         picture: ["..#...", ".#....", "######", ".#....", "..#..."]
         pictureX: 2
         pictureY: 4

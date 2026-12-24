@@ -63,6 +63,7 @@ fn date(days: u64) -> String {
 mod tests {
     use super::*;
     use peekoro_core::rates::USD;
+    use peekoro_core::words::Text;
 
     #[test]
     fn reads_the_rates_and_skips_what_it_does_not_know() {
@@ -71,7 +72,7 @@ mod tests {
             {"date":"2026-12-23","base":"XAU","quote":"USD","rate":3597.38},
             {"date":"2026-12-23","base":"XAU","quote":"XYZ","rate":1.5}]"#;
         let rows = read(text).unwrap().rows(CURRENCIES[0], &[Some(USD)]);
-        assert_eq!(rows[0].price, "51.48");
+        assert_eq!(rows[0].price, Text::new("price").number("n", "51.48"));
     }
 
     #[test]

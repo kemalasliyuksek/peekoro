@@ -89,40 +89,38 @@ impl Act {
         }
     }
 
-    /// What it may say meanwhile. Empty for the ones that speak for themselves.
-    pub fn lines(self) -> &'static [&'static str] {
-        match self {
-            Act::Giggle => &["Hehe. That tickles.", "Stop it. No, don't."],
-            Act::Love => &["Aww. I like you too.", "That's nice. Go on."],
-            Act::Jump => &["Wheee!", "Did you see that?"],
-            Act::Wave => &["Hi there!", "Hello again."],
-            Act::Surprise => &["Eek! Oh, it's you.", "You startled me."],
-            Act::Dizzy => &["Everything is spinning.", "Too... many... clicks."],
-            Act::Chase => &["Come back here, tail!", "Almost got it."],
-            Act::Sit => &["Just sitting for a bit.", "Comfy down here."],
-            Act::BlocksFall | Act::BlocksStand => {
-                &["Let me build something.", "Blocks! My favourite."]
-            }
-            Act::Yawn => &["Aaah... excuse me.", "Is it late already?"],
-            Act::Doze => &["Just resting my eyes."],
-            Act::Dream => &["Mmm... little fish...", "Zzz... blub... zzz..."],
-            Act::Wake => &["Huh? I wasn't asleep.", "Mmh. Five more minutes."],
-            Act::Rain => &["Umbrella up!", "Not a drop on me."],
-            Act::Snow => &["Snow! Snow! Snow!", "Achoo! Excuse me."],
-            Act::Cold => &["Brrr. Scarf weather.", "Chilly out there."],
-            Act::Sun => &["Too bright for me.", "How do I look?"],
-            Act::Work => &["An agent is at work.", "Busy little fish."],
-            Act::Ask => &["Someone waits for you.", "Knock knock. For you."],
-            Act::Done => &["All done!", "That one is finished."],
-            Act::Hungry => &["Not much limit left.", "Only a crumb left."],
-            Act::Fed => &["Fresh limits! Dig in.", "The bowl is full again."],
-            Act::Toss => &["Heads or tails?", "Calm rates today."],
-            Act::Rise => &["A price went up a lot.", "Up goes the coin."],
-            Act::Sink => &["A price fell a lot.", "Down goes the coin."],
+    /// What it may say meanwhile. Some speak for themselves.
+    pub fn words(self) -> Option<&'static str> {
+        Some(match self {
+            Act::Giggle => "act-giggle",
+            Act::Love => "act-love",
+            Act::Jump => "act-jump",
+            Act::Wave => "act-wave",
+            Act::Surprise => "act-surprise",
+            Act::Dizzy => "act-dizzy",
+            Act::Chase => "act-chase",
+            Act::Sit => "act-sit",
+            Act::Yawn => "act-yawn",
+            Act::Doze => "act-doze",
+            Act::Dream => "act-dream",
+            Act::Wake => "act-wake",
+            Act::Rain => "act-rain",
+            Act::Snow => "act-snow",
+            Act::Cold => "act-cold",
+            Act::Sun => "act-sun",
+            Act::Work => "act-work",
+            Act::Ask => "act-ask",
+            Act::Done => "act-done",
+            Act::Hungry => "act-hungry",
+            Act::Fed => "act-fed",
+            Act::Toss => "act-toss",
+            Act::Rise => "act-rise",
+            Act::Sink => "act-sink",
+            Act::BlocksFall | Act::BlocksStand => "act-blocks",
             // The heat has the word
-            Act::Puff => &[],
-            Act::Look | Act::Flick => &[],
-        }
+            Act::Puff => return None,
+            Act::Look | Act::Flick => return None,
+        })
     }
 }
 
@@ -131,11 +129,11 @@ impl Act {
     pub fn later(self) -> &'static [(usize, &'static str)] {
         match self {
             Act::BlocksFall => &[
-                (68, "Steady... steady..."),
-                (80, "Eek!"),
-                (101, "I meant to do that."),
+                (68, "act-blocks-steady"),
+                (80, "act-blocks-falls"),
+                (101, "act-blocks-fell"),
             ],
-            Act::BlocksStand => &[(68, "Steady... steady..."), (86, "It stands! Look, look!")],
+            Act::BlocksStand => &[(68, "act-blocks-steady"), (86, "act-blocks-stands")],
             _ => &[],
         }
     }
@@ -196,6 +194,11 @@ impl Dice {
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
+    }
+
+    /// Decides between things whose number is not known yet.
+    pub fn any(&mut self) -> usize {
+        self.roll() as usize
     }
 
     pub fn between(&mut self, shortest: Duration, longest: Duration) -> Duration {

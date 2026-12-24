@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use crate::placement::DEFAULT_ANCHOR;
 use crate::rates::{CURRENCIES, EUR, GOLD, Money, USD};
+use crate::words::Text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Closing {
@@ -85,32 +86,35 @@ impl Range {
     }
 }
 
-/// A fixed set of values with their names in the file and on the screen.
+/// A fixed set of values with their names in the file and their words on the screen.
 type Choices<T> = [(T, &'static str, &'static str)];
 
 const CLOSING: &Choices<Closing> = &[
-    (Closing::Button, "button", "the button"),
-    (Closing::Outside, "outside", "any click"),
+    (Closing::Button, "button", "value-button"),
+    (Closing::Outside, "outside", "value-outside"),
 ];
 const ENERGY: &Choices<Energy> = &[
-    (Energy::Calm, "calm", "calm"),
-    (Energy::Normal, "normal", "normal"),
-    (Energy::Playful, "playful", "playful"),
+    (Energy::Calm, "calm", "value-calm"),
+    (Energy::Normal, "normal", "value-normal"),
+    (Energy::Playful, "playful", "value-playful"),
 ];
 const SLEEP: &Choices<Sleep> = &[
-    (Sleep::Soon, "soon", "5 min"),
-    (Sleep::Late, "late", "15 min"),
-    (Sleep::Never, "never", "never"),
+    (Sleep::Soon, "soon", "value-soon"),
+    (Sleep::Late, "late", "value-late"),
+    (Sleep::Never, "never", "value-never"),
 ];
 const DONE: &Choices<Done> = &[
-    (Done::Never, "never", "no"),
-    (Done::Short, "short", "after 30 s"),
-    (Done::Medium, "medium", "after 2 min"),
-    (Done::Long, "long", "after 5 min"),
+    (Done::Never, "never", "value-no"),
+    (Done::Short, "short", "value-short"),
+    (Done::Medium, "medium", "value-medium"),
+    (Done::Long, "long", "value-long"),
 ];
 /// The number is `rates::BIG`.
-const RATES: &Choices<bool> = &[(false, "false", "nothing"), (true, "true", "2% a day")];
-const SWITCH: &Choices<bool> = &[(false, "false", "no"), (true, "true", "yes")];
+const RATES: &Choices<bool> = &[
+    (false, "false", "value-nothing"),
+    (true, "true", "value-big_change"),
+];
+const SWITCH: &Choices<bool> = &[(false, "false", "value-no"), (true, "true", "value-yes")];
 
 fn read<T: Copy>(choices: &Choices<T>, text: &str) -> Option<T> {
     let found = choices.iter().find(|(_, name, _)| *name == text)?;
@@ -148,8 +152,8 @@ fn written_money(value: Option<Money>) -> String {
     format!("\"{}\"", value.map_or(NO_MONEY, Money::code))
 }
 
-fn shown_money(value: Option<Money>) -> &'static str {
-    value.map_or("nothing", Money::name)
+fn shown_money(value: Option<Money>) -> Text {
+    value.map_or(Text::new("value-nothing"), Money::name)
 }
 
 /// Everything that can be changed, in the order it is shown.
@@ -217,26 +221,26 @@ impl Setting {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Setting::Closing => "Close with",
-            Setting::Position => "Height",
-            Setting::Energy => "Energy",
-            Setting::Sleep => "Sleep after",
-            Setting::ShowsHeat => "Come out when hot",
-            Setting::CpuLimit => "CPU is hot at",
-            Setting::GpuLimit => "GPU is hot at",
-            Setting::ShowsRain => "Come out for rain",
-            Setting::WatchesClaude => "Watch Claude Code",
-            Setting::TellsWaiting => "Tell who waits",
-            Setting::TellsLimits => "Tell about limits",
-            Setting::TellsDone => "Tell who is done",
-            Setting::RatesIn => "Show rates in",
-            Setting::FirstRate => "First",
-            Setting::SecondRate => "Second",
-            Setting::ThirdRate => "Third",
-            Setting::TellsRates => "Come out for",
-        }
+    pub fn label(self) -> Text {
+        Text::new(match self {
+            Setting::Closing => "set-closing",
+            Setting::Position => "set-position",
+            Setting::Energy => "set-energy",
+            Setting::Sleep => "set-sleep",
+            Setting::ShowsHeat => "set-shows_heat",
+            Setting::CpuLimit => "set-cpu_limit",
+            Setting::GpuLimit => "set-gpu_limit",
+            Setting::ShowsRain => "set-shows_rain",
+            Setting::WatchesClaude => "set-watches_claude",
+            Setting::TellsWaiting => "set-tells_waiting",
+            Setting::TellsLimits => "set-tells_limits",
+            Setting::TellsDone => "set-tells_done",
+            Setting::RatesIn => "set-rates_in",
+            Setting::FirstRate => "set-first_rate",
+            Setting::SecondRate => "set-second_rate",
+            Setting::ThirdRate => "set-third_rate",
+            Setting::TellsRates => "set-tells_rates",
+        })
     }
 }
 
@@ -307,29 +311,31 @@ impl Settings {
     }
 
     /// The value as it is shown.
-    pub fn shown(&self, setting: Setting) -> String {
+    pub fn shown(&self, setting: Setting) -> Text {
         match setting {
-            Setting::Closing => CLOSING[find(CLOSING, self.closing)].2.into(),
+            Setting::Closing => Text::new(CLOSING[find(CLOSING, self.closing)].2),
             Setting::Position => match self.position {
-                0..=5 => "top".into(),
-                95.. => "bottom".into(),
-                position => format!("{position}%"),
+                0..=5 => Text::new("value-top"),
+                95.. => Text::new("value-bottom"),
+                position => Text::new("percent").number("n", position),
             },
-            Setting::Energy => ENERGY[find(ENERGY, self.energy)].2.into(),
-            Setting::Sleep => SLEEP[find(SLEEP, self.sleep)].2.into(),
-            Setting::ShowsHeat => SWITCH[find(SWITCH, self.shows_heat)].2.into(),
-            Setting::CpuLimit => format!("{}°C", self.cpu_limit),
-            Setting::GpuLimit => format!("{}°C", self.gpu_limit),
-            Setting::ShowsRain => SWITCH[find(SWITCH, self.shows_rain)].2.into(),
-            Setting::WatchesClaude => SWITCH[find(SWITCH, self.watches_claude)].2.into(),
-            Setting::TellsWaiting => SWITCH[find(SWITCH, self.tells_waiting)].2.into(),
-            Setting::TellsLimits => SWITCH[find(SWITCH, self.tells_limits)].2.into(),
-            Setting::TellsDone => DONE[find(DONE, self.tells_done)].2.into(),
-            Setting::RatesIn => self.rates_in.map_or("no currency", Money::code).into(),
-            Setting::FirstRate => shown_money(self.rates[0]).into(),
-            Setting::SecondRate => shown_money(self.rates[1]).into(),
-            Setting::ThirdRate => shown_money(self.rates[2]).into(),
-            Setting::TellsRates => RATES[find(RATES, self.tells_rates)].2.into(),
+            Setting::Energy => Text::new(ENERGY[find(ENERGY, self.energy)].2),
+            Setting::Sleep => Text::new(SLEEP[find(SLEEP, self.sleep)].2),
+            Setting::ShowsHeat => Text::new(SWITCH[find(SWITCH, self.shows_heat)].2),
+            Setting::CpuLimit => Text::new("degrees").number("n", self.cpu_limit),
+            Setting::GpuLimit => Text::new("degrees").number("n", self.gpu_limit),
+            Setting::ShowsRain => Text::new(SWITCH[find(SWITCH, self.shows_rain)].2),
+            Setting::WatchesClaude => Text::new(SWITCH[find(SWITCH, self.watches_claude)].2),
+            Setting::TellsWaiting => Text::new(SWITCH[find(SWITCH, self.tells_waiting)].2),
+            Setting::TellsLimits => Text::new(SWITCH[find(SWITCH, self.tells_limits)].2),
+            Setting::TellsDone => Text::new(DONE[find(DONE, self.tells_done)].2),
+            Setting::RatesIn => self
+                .rates_in
+                .map_or(Text::new("value-no_currency"), Money::name),
+            Setting::FirstRate => shown_money(self.rates[0]),
+            Setting::SecondRate => shown_money(self.rates[1]),
+            Setting::ThirdRate => shown_money(self.rates[2]),
+            Setting::TellsRates => Text::new(RATES[find(RATES, self.tells_rates)].2),
         }
     }
 
@@ -432,6 +438,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::words::{Language, Words};
 
     #[test]
     fn every_value_survives_being_written_down() {
@@ -480,8 +487,9 @@ mod tests {
             settings.step(Setting::CpuLimit, true);
             settings.step(Setting::Position, false);
         }
-        assert_eq!(settings.shown(Setting::CpuLimit), "100°C");
-        assert_eq!(settings.shown(Setting::Position), "top");
+        let hottest = Text::new("degrees").number("n", 100);
+        assert_eq!(settings.shown(Setting::CpuLimit), hottest);
+        assert_eq!(settings.shown(Setting::Position), Text::new("value-top"));
         let before = settings;
         for _ in 0..3 {
             settings.step(Setting::Sleep, false);
@@ -490,12 +498,17 @@ mod tests {
     }
 
     #[test]
-    fn every_step_changes_what_is_shown() {
-        for setting in Setting::ALL {
-            let mut settings = Settings::default();
-            let before = settings.shown(setting);
-            settings.step(setting, true);
-            assert_ne!(settings.shown(setting), before, "{setting:?}");
+    fn every_step_changes_what_is_shown_in_every_language() {
+        for language in Language::ALL {
+            let words = Words::new(language);
+            for setting in Setting::ALL {
+                let mut settings = Settings::default();
+                let before = words.say(&settings.shown(setting));
+                settings.step(setting, true);
+                let after = words.say(&settings.shown(setting));
+                assert_ne!(after, before, "{language:?} {setting:?}");
+                assert_ne!(words.say(&setting.label()), "");
+            }
         }
     }
 }

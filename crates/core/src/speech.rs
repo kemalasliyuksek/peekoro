@@ -1,6 +1,7 @@
 //! What Peeko says about the computer. The character is described in design/README.md.
 
 use crate::vitals::{Heat, Vitals};
+use crate::words::Text;
 
 const LOW_BATTERY: f32 = 15.0;
 const FULL_RAM: f32 = 90.0;
@@ -57,58 +58,34 @@ impl Subject {
         matches!(self, Subject::HotCpu | Subject::HotGpu)
     }
 
-    fn lines(self) -> &'static [&'static str] {
+    fn words(self) -> &'static str {
         match self {
-            Subject::LowBattery => &[
-                "The battery is nearly empty. Got a charger?",
-                "We're running low. Plug us in soon?",
-            ],
-            Subject::HotCpu => &[
-                "Phew. The CPU is really hot.",
-                "The CPU is boiling. I'd open a window.",
-            ],
-            Subject::HotGpu => &[
-                "Phew. The GPU is really hot.",
-                "The GPU is boiling. I prefer cool water.",
-            ],
-            Subject::FullRam => &[
-                "It's crowded in here. RAM is almost full.",
-                "RAM is almost full. Close something big?",
-            ],
-            Subject::BusyCpu => &[
-                "The CPU is working hard. I'm just watching.",
-                "Busy CPU. Something big going on?",
-            ],
-            Subject::BusyGpu => &[
-                "The GPU is working hard. Is it a game?",
-                "Busy GPU. Can I watch too?",
-            ],
-            Subject::Cooled => &["Ahh. Much better.", "Shook it off. Cool again."],
-            Subject::Calm => &[
-                "All calm here.",
-                "Nice and quiet. I like it.",
-                "Everything's fine. I checked.",
-                "Smooth waters today.",
-                "Nothing to worry about.",
-            ],
+            Subject::LowBattery => "say-low_battery",
+            Subject::HotCpu => "say-hot_cpu",
+            Subject::HotGpu => "say-hot_gpu",
+            Subject::FullRam => "say-full_ram",
+            Subject::BusyCpu => "say-busy_cpu",
+            Subject::BusyGpu => "say-busy_gpu",
+            Subject::Cooled => "say-cooled",
+            Subject::Calm => "say-calm",
         }
     }
 }
 
 /// What is said before the first reading arrives.
-pub const LOOKING: &str = "Let me have a look...";
+static LOOKING: Text = Text::new("say-looking");
 
 #[derive(Debug, Default)]
 pub struct Speech {
-    current: Option<(Subject, &'static str)>,
+    current: Option<(Subject, Text)>,
     /// How many readings in a row had another subject.
     other: u8,
     /// Picks the next line, so that each visit sounds a little different.
     turn: usize,
     /// What the weather is up to, worth a word when the computer is fine.
-    outlook: Option<&'static str>,
+    outlook: Option<Text>,
     /// What is new about AI agents.
-    news: Option<String>,
+    news: Option<Text>,
 }
 
 impl Speech {
@@ -118,38 +95,40 @@ impl Speech {
         self.other = 0;
     }
 
-    /// Whether there is something the user should hear about.
-    pub fn has_news(&self) -> bool {
-        self.current
-            .is_some_and(|(s, _)| !matches!(s, Subject::Calm | Subject::Cooled))
+    fn subject(&self) -> Option<Subject> {
+        self.current.as_ref().map(|(subject, _)| *subject)
     }
 
-    pub fn set_outlook(&mut self, outlook: Option<&'static str>) {
+    /// Whether there is something the user should hear about.
+    pub fn has_news(&self) -> bool {
+        self.subject()
+            .is_some_and(|s| !matches!(s, Subject::Calm | Subject::Cooled))
+    }
+
+    pub fn set_outlook(&mut self, outlook: Option<Text>) {
         self.outlook = outlook;
     }
 
-    pub fn set_news(&mut self, news: Option<&str>) {
-        if self.news.as_deref() != news {
-            self.news = news.map(str::to_owned);
-        }
+    pub fn set_news(&mut self, news: Option<Text>) {
+        self.news = news;
     }
 
     /// Whether there is room for news besides the computer's own troubles.
     pub fn tells_news(&self) -> bool {
-        self.current.is_some_and(|(s, _)| !s.is_warning())
+        self.subject().is_some_and(|s| !s.is_warning())
     }
 
     /// `aside` is what goes with something Peeko is doing. What is wrong with the computer comes
     /// first, then news about agents, then how busy the computer is, then the weather.
-    pub fn line(&self, aside: Option<&'static str>) -> &str {
-        let Some((subject, line)) = self.current else {
-            return LOOKING;
+    pub fn line<'a>(&'a self, aside: Option<&'a Text>) -> &'a Text {
+        let Some((subject, line)) = &self.current else {
+            return &LOOKING;
         };
-        let news = self.news.as_deref().filter(|_| self.tells_news());
+        let news = self.news.as_ref().filter(|_| self.tells_news());
         match (aside, news) {
             (Some(aside), _) if !self.has_news() => aside,
             (_, Some(news)) => news,
-            _ if subject == Subject::Calm => self.outlook.unwrap_or(line),
+            _ if *subject == Subject::Calm => self.outlook.as_ref().unwrap_or(line),
             _ => line,
         }
     }
@@ -157,20 +136,17 @@ impl Speech {
     /// `heat` is the same that shows on Peeko's face, so that both agree.
     pub fn update(&mut self, vitals: &Vitals, heat: Heat) {
         let mut subject = Subject::of(vitals, heat);
-        if subject == Subject::Calm && self.current.is_some_and(|(s, _)| s.is_heat()) {
+        if subject == Subject::Calm && self.subject().is_some_and(Subject::is_heat) {
             subject = Subject::Cooled;
         }
-        match self.current {
-            Some((current, _)) if current == subject => self.other = 0,
+        match self.subject() {
+            Some(current) if current == subject => self.other = 0,
             // Heat has already lasted, and the face changes with it, so the words cannot wait
-            Some((current, _))
-                if current.is_heat() == subject.is_heat() && self.other + 1 < STEADY =>
-            {
+            Some(current) if current.is_heat() == subject.is_heat() && self.other + 1 < STEADY => {
                 self.other += 1
             }
             _ => {
-                let lines = subject.lines();
-                self.current = Some((subject, lines[self.turn % lines.len()]));
+                self.current = Some((subject, Text::one_of(subject.words(), self.turn)));
                 self.turn = self.turn.wrapping_add(1);
                 self.other = 0;
             }
@@ -182,17 +158,6 @@ impl Speech {
 mod tests {
     use super::*;
     use crate::vitals::{Battery, Gpu};
-
-    const ALL: [Subject; 8] = [
-        Subject::LowBattery,
-        Subject::HotCpu,
-        Subject::HotGpu,
-        Subject::FullRam,
-        Subject::BusyCpu,
-        Subject::BusyGpu,
-        Subject::Cooled,
-        Subject::Calm,
-    ];
 
     const COOL: Heat = Heat {
         cpu: false,
@@ -206,6 +171,14 @@ mod tests {
         cpu: true,
         gpu: true,
     };
+
+    fn text(text: &str) -> Text {
+        Text::Exactly(text.into())
+    }
+
+    fn says(speech: &Speech, subject: Subject) -> bool {
+        matches!(speech.line(None), Text::Words { id, .. } if *id == subject.words())
+    }
 
     fn busy() -> Vitals {
         Vitals {
@@ -251,94 +224,90 @@ mod tests {
         };
         let mut speech = Speech::default();
         speech.update(&hot, COOL);
-        assert!(Subject::Calm.lines().contains(&speech.line(None)));
+        assert!(says(&speech, Subject::Calm));
         speech.update(&hot, CPU);
-        assert!(Subject::HotCpu.lines().contains(&speech.line(None)));
+        assert!(says(&speech, Subject::HotCpu));
         speech.update(&Vitals::default(), COOL);
-        assert!(Subject::Cooled.lines().contains(&speech.line(None)));
+        assert!(says(&speech, Subject::Cooled));
         for _ in 0..STEADY {
             speech.update(&Vitals::default(), COOL);
         }
-        assert!(Subject::Calm.lines().contains(&speech.line(None)));
+        assert!(says(&speech, Subject::Calm));
     }
 
     #[test]
     fn keeps_to_its_subject_through_a_flicker() {
         let mut speech = Speech::default();
-        assert_eq!(speech.line(None), LOOKING);
+        assert_eq!(*speech.line(None), LOOKING);
         speech.update(&Vitals::default(), COOL);
-        let calm = speech.line(None).to_owned();
+        let calm = speech.line(None).clone();
         for _ in 0..5 {
             speech.update(&busy(), COOL);
             speech.update(&busy(), COOL);
             speech.update(&Vitals::default(), COOL);
-            assert_eq!(speech.line(None), calm);
+            assert_eq!(*speech.line(None), calm);
         }
         for _ in 0..STEADY {
             speech.update(&busy(), COOL);
         }
-        assert!(Subject::BusyCpu.lines().contains(&speech.line(None)));
+        assert!(says(&speech, Subject::BusyCpu));
     }
 
     #[test]
     fn an_aside_never_hides_news() {
         let mut speech = Speech::default();
         speech.update(&Vitals::default(), COOL);
-        assert_eq!(speech.line(Some("Wheee!")), "Wheee!");
+        assert_eq!(*speech.line(Some(&text("Wheee!"))), text("Wheee!"));
         assert!(!speech.has_news());
         speech.begin();
         speech.update(&busy(), COOL);
-        assert_eq!(speech.line(Some("Wheee!")), speech.line(None));
+        assert_eq!(speech.line(Some(&text("Wheee!"))), speech.line(None));
         assert!(speech.has_news());
     }
 
     #[test]
     fn the_weather_comes_after_the_computer() {
         let mut speech = Speech::default();
-        speech.set_outlook(Some("Rain."));
-        assert_eq!(speech.line(None), LOOKING);
+        speech.set_outlook(Some(text("Rain.")));
+        assert_eq!(*speech.line(None), LOOKING);
         speech.update(&Vitals::default(), COOL);
-        assert_eq!(speech.line(None), "Rain.");
-        assert_eq!(speech.line(Some("Wheee!")), "Wheee!");
+        assert_eq!(*speech.line(None), text("Rain."));
+        assert_eq!(*speech.line(Some(&text("Wheee!"))), text("Wheee!"));
         speech.begin();
         speech.update(&busy(), COOL);
-        assert!(Subject::BusyCpu.lines().contains(&speech.line(None)));
+        assert!(says(&speech, Subject::BusyCpu));
     }
 
     #[test]
     fn news_comes_after_warnings_and_before_everything_else() {
         let mut speech = Speech::default();
-        speech.set_outlook(Some("Rain."));
-        speech.set_news(Some("Done."));
-        assert_eq!(speech.line(None), LOOKING);
+        speech.set_outlook(Some(text("Rain.")));
+        speech.set_news(Some(text("Done.")));
+        assert_eq!(*speech.line(None), LOOKING);
         speech.update(&Vitals::default(), COOL);
-        assert_eq!(speech.line(None), "Done.");
-        assert_eq!(speech.line(Some("Wheee!")), "Wheee!");
+        assert_eq!(*speech.line(None), text("Done."));
+        assert_eq!(*speech.line(Some(&text("Wheee!"))), text("Wheee!"));
         speech.begin();
         speech.update(&busy(), COOL);
-        assert_eq!(speech.line(None), "Done.", "agents keep a computer busy");
+        assert_eq!(
+            *speech.line(None),
+            text("Done."),
+            "agents keep a computer busy"
+        );
         speech.begin();
         speech.update(&busy(), CPU);
         assert!(!speech.tells_news());
-        assert!(Subject::HotCpu.lines().contains(&speech.line(None)));
+        assert!(says(&speech, Subject::HotCpu));
     }
 
     #[test]
     fn says_something_else_on_the_next_visit() {
         let mut speech = Speech::default();
         speech.update(&Vitals::default(), COOL);
-        let first = speech.line(None).to_owned();
+        let first = speech.line(None).clone();
         speech.begin();
-        assert_eq!(speech.line(None), LOOKING);
+        assert_eq!(*speech.line(None), LOOKING);
         speech.update(&Vitals::default(), COOL);
-        assert_ne!(speech.line(None), first);
-    }
-
-    #[test]
-    fn every_line_fits_the_bubble() {
-        for subject in ALL {
-            assert!(subject.lines().len() > 1);
-            assert!(subject.lines().iter().all(|line| line.len() <= 48));
-        }
+        assert_ne!(*speech.line(None), first);
     }
 }

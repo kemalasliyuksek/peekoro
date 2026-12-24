@@ -13,3 +13,4 @@ pub mod speech;
 pub mod trigger;
 pub mod vitals;
 pub mod weather;
+pub mod words;

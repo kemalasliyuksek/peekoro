@@ -9,6 +9,7 @@ pub use crate::shapes::SHEETS;
 use crate::shapes::frames;
 use crate::trigger::Trigger;
 use crate::vitals::Heat;
+use crate::words::Text;
 
 /// x, y, width, height
 pub type Rect = (i32, i32, i32, i32);
@@ -44,7 +45,7 @@ const GAME_EVERY: (Duration, Duration) = (Duration::from_secs(60), Duration::fro
 /// It starts to yawn this long before it falls asleep.
 const SLEEPY_FOR: Duration = Duration::from_secs(60);
 const DREAM_EVERY: (Duration, Duration) = (Duration::from_secs(20), Duration::from_secs(45));
-const SNORE: &str = "Zzz...";
+static SNORE: Text = Text::new("act-snore");
 /// This many clicks, each soon after the one before, make it dizzy.
 const DIZZY_CLICKS: u8 = 6;
 const SOON: Duration = Duration::from_millis(900);
@@ -273,7 +274,7 @@ pub struct Pet {
     last_game: Option<Act>,
     next_game: Duration,
     /// What it says about the act, and for how much longer.
-    aside: Option<(&'static str, Duration)>,
+    aside: Option<(Text, Duration)>,
     /// Time until it does something by itself.
     next_fidget: Duration,
     /// Time outside without a click or news.
@@ -522,11 +523,10 @@ impl Pet {
         }
         let promised = self.promised.take_if(|promised| *promised == act);
         let quiet = news.is_some() || promised.is_some();
-        let lines = if quiet { &[] } else { act.lines() };
-        self.aside = self
-            .dice
-            .pick(lines, None)
-            .map(|line| (line, SAY_FOR.max(playing.length())));
+        self.aside = act.words().filter(|_| !quiet).map(|words| {
+            let line = Text::one_of(words, self.dice.any());
+            (line, SAY_FOR.max(playing.length()))
+        });
         self.asleep &= act == Act::Dream;
         if act == Act::Wake {
             // Nobody plays right after getting up
@@ -545,10 +545,9 @@ impl Pet {
     }
 
     /// What it says about what it is doing.
-    pub fn aside(&self) -> Option<&'static str> {
-        self.aside
-            .map(|(line, _)| line)
-            .or(self.asleep.then_some(SNORE))
+    pub fn aside(&self) -> Option<&Text> {
+        let line = self.aside.as_ref().map(|(line, _)| line);
+        line.or(self.asleep.then_some(&SNORE))
     }
 
     pub fn close(&mut self) {
@@ -570,9 +569,11 @@ impl Pet {
             .filter(|t| !self.is_visible() && *t < taps);
         self.trigger.tick(elapsed);
         self.clicks.1 = self.clicks.1.saturating_add(elapsed);
+        let out = self.is_out();
         self.aside = self
             .aside
-            .filter(|&(_, left)| self.is_out() && left > elapsed)
+            .take()
+            .filter(|&(_, left)| out && left > elapsed)
             .map(|(line, left)| (line, left - elapsed));
 
         let mut next = self.presence.clone();
@@ -793,7 +794,10 @@ impl Pet {
                 .iter()
                 .find(|(at, _)| before < *at && *at <= now);
             if let Some(&(_, line)) = line {
-                self.aside = Some((line, SAY_FOR.max(length.saturating_sub(playing.time))));
+                self.aside = Some((
+                    Text::new(line),
+                    SAY_FOR.max(length.saturating_sub(playing.time)),
+                ));
             }
         }
         self.playing = Some(playing);
@@ -1140,10 +1144,8 @@ mod tests {
         for (mood, sheet) in SHEETS {
             assert!(!frames(mood, sheet).is_empty());
             if let Sheet::Act(act) = sheet {
-                // One bubble line, so that the bubble does not jump
-                assert!(act.lines().iter().all(|line| line.len() <= 24), "{act:?}");
-                for (at, line) in act.later() {
-                    assert!(line.len() <= 24 && *at < frames(mood, sheet).len());
+                for (at, _) in act.later() {
+                    assert!(*at < frames(mood, sheet).len());
                 }
             }
         }
@@ -1450,13 +1452,13 @@ mod tests {
         pet.act(Act::BlocksFall);
         let mut said = Vec::new();
         while acting(&pet) == Some(Act::BlocksFall) {
-            if said.last() != Some(&pet.aside()) {
-                said.push(pet.aside());
+            if said.last() != Some(&pet.aside().cloned()) {
+                said.push(pet.aside().cloned());
             }
             pet.tick(FRAME);
         }
         assert_eq!(said.len(), 4);
-        assert_eq!(said[3], Some("I meant to do that."));
+        assert_eq!(said[3], Some(Text::new("act-blocks-fell")));
 
         for at in [2000, 6000, 9000, 12_000] {
             let mut pet = out();

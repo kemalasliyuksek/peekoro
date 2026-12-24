@@ -4,9 +4,10 @@
 use std::mem;
 
 use crate::acts::Act;
-use crate::agents::{Limit, Session, State};
+use crate::agents::{Limit, SESSION, Session, State, WEEK};
 use crate::rates::{Date, Jump};
 use crate::settings::Settings;
+use crate::words::Text;
 
 /// A state has to last this many seconds. Some questions answer themselves, and an agent often
 /// goes on right after it seems done.
@@ -22,8 +23,10 @@ const OLD: u64 = 60 * 60;
 const OLD_RATE: u64 = 12 * 60 * 60;
 /// Percent of a limit worth a warning.
 const STAGES: [u8; 2] = [80, 95];
-/// Longer names of folders are cut.
+/// Longer names of folders are cut,
 const NAME: usize = 20;
+/// and so are those of limits, which stand in longer sentences.
+const LIMIT_NAME: usize = 14;
 
 /// The most important first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -42,7 +45,7 @@ pub struct Story {
     /// The session or the limit it is about.
     about: String,
     act: Act,
-    line: String,
+    line: Text,
     born: u64,
     /// Since when the user can read it.
     told: Option<u64>,
@@ -50,7 +53,7 @@ pub struct Story {
 }
 
 impl Story {
-    pub fn line(&self) -> &str {
+    pub fn line(&self) -> &Text {
         &self.line
     }
 
@@ -92,20 +95,23 @@ fn stage(percent: u8) -> usize {
     STAGES.iter().filter(|&&stage| percent >= stage).count()
 }
 
-fn short(folder: &str) -> String {
-    if folder.chars().count() <= NAME {
-        return folder.into();
+fn short(name: &str, most: usize) -> String {
+    if name.chars().count() <= most {
+        return name.into();
     }
-    let start: String = folder.chars().take(NAME - 3).collect();
+    let start: String = name.chars().take(most - 3).collect();
     format!("{start}...")
 }
 
-fn title(limit: &str) -> String {
-    match limit {
-        "5 hours" => "the 5-hour limit".into(),
-        "Week" => "the weekly limit".into(),
-        other => format!("the {} limit", short(other)),
-    }
+/// `id` says it about a limit.
+fn about(id: &'static str, limit: &str) -> Text {
+    let kind = match limit {
+        SESSION | WEEK => limit,
+        _ => "other",
+    };
+    Text::new(id)
+        .name("limit", kind)
+        .name("name", short(limit, LIMIT_NAME))
 }
 
 impl Reporter {
@@ -162,12 +168,11 @@ impl Reporter {
             }
             self.stories
                 .retain(|story| story.topic != Topic::Limit || story.about != limit.name);
-            let name = title(&limit.name);
             if is > was {
-                let line = format!("Careful, {name} is {}% used.", limit.percent);
+                let line = about("say-limit-low", &limit.name).number("percent", limit.percent);
                 self.add(Topic::Limit, &limit.name, Act::Hungry, line, now);
             } else if is == 0 && was == STAGES.len() {
-                let line = format!("Dig in, {name} starts anew!");
+                let line = about("say-limit-anew", &limit.name);
                 self.add(Topic::Limit, &limit.name, Act::Fed, line, now);
             }
         }
@@ -224,7 +229,7 @@ impl Reporter {
                 continue;
             }
             job.reported = true;
-            let name = short(&job.session.folder);
+            let name = short(&job.session.folder, NAME);
             let waits = match job.session.state {
                 State::Waiting => true,
                 // Without a word about waiting it is at least done
@@ -235,13 +240,13 @@ impl Reporter {
                     Topic::Waits,
                     job.session.id.clone(),
                     Act::Ask,
-                    format!("{name} waits for your answer."),
+                    Text::new("say-waits").name("name", name),
                 )),
                 State::Idle if done_after.is_some_and(|least| job.worked >= least) => fresh.push((
                     Topic::Done,
                     job.session.id.clone(),
                     Act::Done,
-                    format!("{name} is done. Come and see!"),
+                    Text::new("say-done").name("name", name),
                 )),
                 _ => {}
             }
@@ -289,7 +294,7 @@ impl Reporter {
         Some(story.act)
     }
 
-    fn add(&mut self, topic: Topic, about: &str, act: Act, line: String, now: u64) {
+    fn add(&mut self, topic: Topic, about: &str, act: Act, line: Text, now: u64) {
         self.count += 1;
         self.stories.push(Story {
             id: self.count,
@@ -310,6 +315,7 @@ mod tests {
 
     use super::*;
     use crate::settings::Setting;
+    use crate::words::{Language, Words};
     use State::*;
 
     const NOW: u64 = 1_800_000_000;
@@ -325,7 +331,7 @@ mod tests {
 
     fn limit(percent: u8) -> Limit {
         Limit {
-            name: "5 hours".into(),
+            name: SESSION.into(),
             percent,
             resets: None,
         }
@@ -358,8 +364,11 @@ mod tests {
         calls
     }
 
-    fn line(reporter: &Reporter, now: u64) -> &str {
-        reporter.current(now).map_or("", Story::line)
+    fn line(reporter: &Reporter, now: u64) -> String {
+        let story = reporter.current(now);
+        story.map_or_else(String::new, |story| {
+            Words::new(Language::English).say(story.line())
+        })
     }
 
     #[test]
@@ -438,7 +447,7 @@ mod tests {
         let mut seen = |percent| {
             reporter.measure(&[limit(percent)], NOW);
             let call = reporter.call();
-            (call, line(&reporter, NOW).to_owned())
+            (call, line(&reporter, NOW))
         };
         let nothing = (None, String::new());
         assert_eq!(seen(70), nothing);
@@ -487,7 +496,7 @@ mod tests {
         let mut lines = Vec::new();
         for second in 0..200 {
             reporter.update(&settings, true, true, now + second);
-            let line = line(&reporter, now + second).to_owned();
+            let line = line(&reporter, now + second);
             if lines.last() != Some(&line) {
                 lines.push(line);
             }
@@ -548,7 +557,7 @@ mod tests {
         Some(Jump {
             day: (2026, 12, day),
             act,
-            line: format!("{act:?} on {day}"),
+            line: Text::Exactly(format!("{act:?} on {day}")),
         })
     }
 

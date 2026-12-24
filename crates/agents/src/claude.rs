@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use std::{env, fs};
 
-use peekoro_core::agents::{Limit, Session, State};
+use peekoro_core::agents::{Limit, SESSION, Session, State, WEEK};
 use serde::Deserialize;
 
 use crate::{Error, command, time};
@@ -236,8 +236,8 @@ fn limit(raw: RawLimit) -> Limit {
     let scope = raw.scope.and_then(|scope| scope.model.or(scope.surface));
     let name = match (scope, raw.group.as_str()) {
         (Some(scope), _) => scope.display_name,
-        (None, "session") => "5 hours".into(),
-        (None, "weekly") => "Week".into(),
+        (None, "session") => SESSION.into(),
+        (None, "weekly") => WEEK.into(),
         (None, other) => other.into(),
     };
     Limit {
@@ -354,8 +354,8 @@ mod tests {
         assert_eq!(
             seen,
             [
-                ("5 hours", 84, Some(1_798_033_800)),
-                ("Week", 58, None),
+                (SESSION, 84, Some(1_798_033_800)),
+                (WEEK, 58, None),
                 ("Opus", 100, None),
             ]
         );

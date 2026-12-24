@@ -1,6 +1,7 @@
 //! What AI agents are doing on this computer, and how much of their plan is used up.
 
 use crate::acts::Act;
+use crate::words::Text;
 
 /// Percent of a limit from which it is nearly used up.
 pub const LOW: u8 = 90;
@@ -32,11 +33,26 @@ impl Session {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Limit {
+    /// `SESSION`, `WEEK` or what the service calls it.
     pub name: String,
     /// How much of it is used.
     pub percent: u8,
     /// Seconds since 1970.
     pub resets: Option<u64>,
+}
+
+/// The limits that every plan has.
+pub const SESSION: &str = "session";
+pub const WEEK: &str = "week";
+
+impl Limit {
+    pub fn label(&self) -> Text {
+        match self.name.as_str() {
+            SESSION => Text::new("limit-session"),
+            WEEK => Text::new("limit-week"),
+            name => Text::Exactly(name.into()),
+        }
+    }
 }
 
 /// Rows of the bubble's page, besides the one that counts the rest.
@@ -62,8 +78,8 @@ pub fn acts(sessions: &[Session], limits: &[Limit]) -> Vec<Act> {
         .collect()
 }
 
-/// The sessions worth a row, and a line about the others.
-pub fn overview<'a>(sessions: &'a [Session], limits: &[Limit]) -> (Vec<&'a Session>, String) {
+/// The sessions worth a row, and a line about the others if there are any.
+pub fn overview<'a>(sessions: &'a [Session], limits: &[Limit]) -> (Vec<&'a Session>, Option<Text>) {
     let busy = sessions.iter().filter(|s| s.state != State::Idle || s.asks);
     let mut busy: Vec<_> = busy.collect();
     busy.sort_by_key(|session| !session.waits());
@@ -71,21 +87,28 @@ pub fn overview<'a>(sessions: &'a [Session], limits: &[Limit]) -> (Vec<&'a Sessi
     let room = ROWS - shown_limits(limits).len();
     let more = busy.len().saturating_sub(room);
     busy.truncate(room);
+    let (resting, working) = (idle as u64, more as u64);
     let note = match (busy.is_empty(), more, idle) {
-        (true, _, 0) => "No session is open.".into(),
-        (true, _, 1) => "One session, resting.".into(),
-        (true, _, idle) => format!("{idle} sessions, all resting."),
-        (false, 0, 0) => String::new(),
-        (false, 0, idle) => format!("and {idle} resting"),
-        (false, more, 0) => format!("and {more} more busy"),
-        (false, more, idle) => format!("and {more} more busy, {idle} resting"),
+        (true, _, 0) => Text::new("note-no_sessions"),
+        (true, _, _) => Text::new("note-resting").count("idle", resting),
+        (false, 0, 0) => return (busy, None),
+        (false, 0, _) => Text::new("note-and_idle").count("idle", resting),
+        (false, _, 0) => Text::new("note-and_busy").count("busy", working),
+        (false, _, _) => Text::new("note-and_both")
+            .count("busy", working)
+            .count("idle", resting),
     };
-    (busy, note)
+    (busy, Some(note))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::words::{Language, Words};
+
+    fn said(note: Option<Text>) -> String {
+        note.map_or_else(String::new, |note| Words::new(Language::English).say(&note))
+    }
 
     fn sessions(states: &[State]) -> Vec<Session> {
         let session = |(i, &state): (usize, &State)| Session {
@@ -99,7 +122,7 @@ mod tests {
 
     fn limits(count: usize) -> Vec<Limit> {
         let limit = Limit {
-            name: "Week".into(),
+            name: WEEK.into(),
             percent: 50,
             resets: None,
         };
@@ -113,7 +136,7 @@ mod tests {
         let (busy, note) = overview(&sessions, &limits(2));
         let ids: Vec<_> = busy.iter().map(|session| session.id.as_str()).collect();
         assert_eq!(ids, ["3", "1", "2"]);
-        assert_eq!(note, "and 1 more busy, 2 resting");
+        assert_eq!(said(note), "and 1 more busy, 2 resting");
     }
 
     #[test]
@@ -140,9 +163,11 @@ mod tests {
 
     #[test]
     fn an_empty_page_says_so() {
-        assert_eq!(overview(&[], &[]).1, "No session is open.");
+        assert_eq!(said(overview(&[], &[]).1), "No session is open.");
         let resting = sessions(&[State::Idle; 12]);
-        assert_eq!(overview(&resting, &[]).1, "12 sessions, all resting.");
+        assert_eq!(said(overview(&resting, &[]).1), "12 sessions, all resting.");
+        let one = sessions(&[State::Idle]);
+        assert_eq!(said(overview(&one, &[]).1), "One session, resting.");
     }
 
     #[test]
@@ -162,6 +187,6 @@ mod tests {
         let (busy, rest) = overview(&sessions, &[]);
         let seen: Vec<_> = busy.iter().map(|s| (&*s.id, s.waits())).collect();
         assert_eq!(seen, [("b", true), ("a", false), ("d", false)]);
-        assert_eq!(rest, "and 1 resting");
+        assert_eq!(said(rest), "and 1 resting");
     }
 }

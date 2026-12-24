@@ -43,7 +43,7 @@ To add one (low battery, a finished agent, rain...):
 
 1. Draw its sheets and add them to `MOODS` in `export_sprites.py`, then run it. It writes the images and the click shapes.
 2. Add it to `Mood` in `crates/core/src/pet.rs`: its name, how often the paws move, and whether it is worth coming out for.
-3. Decide in `Mood::of` when Peeko feels it, and give it words in `speech.rs`.
+3. Decide in `Mood::of` when Peeko feels it, and give it words in `speech.rs` and `crates/core/words/`.
 
 The tests check that every mood has every sheet.
 
@@ -82,7 +82,7 @@ An act is a little thing Peeko does once while it stands outside: a reaction to 
 To add one:
 
 1. Draw it and add it to its mood in `MOODS` in `export_sprites.py`, under a name that is not one of the sheets above, then run it.
-2. Add it to `Act` in `crates/core/src/acts.rs` with a few words of at most 24 characters, or none.
+2. Add it to `Act` in `crates/core/src/acts.rs`, and give it a few words of at most 24 characters in `crates/core/words/`, or none.
 3. Add it to `reactions`, `fidgets` or `games`. Listed more than once means more often. Games are what Peeko sits down for every minute or two.
 4. A longer act can say something new on the way: give `later` the frame and the words.
 

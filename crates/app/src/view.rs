@@ -6,7 +6,7 @@ use std::pin::Pin;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::{QRectF, QString, QStringList};
+use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QRectF, QString, QStringList, QVariant};
 use peekoro_core::acts::Act;
 use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
 use peekoro_core::news::Reporter;
@@ -17,6 +17,7 @@ use peekoro_core::settings::{Closing, Setting, Settings};
 use peekoro_core::speech::Speech;
 use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
 use peekoro_core::weather::{Herald, Place, Sky, Weather};
+use peekoro_core::words::{Language, Text, Words};
 use peekoro_weather::Found;
 
 use crate::agents::{self, Agents};
@@ -27,8 +28,8 @@ use crate::storage;
 
 /// Size of one sprite pixel, before rounding it to whole screen pixels.
 const SPRITE_SCALE: f64 = 3.0;
-const ASKING: &str = "What should I change?";
-const NOT_SAVED: &str = "I couldn't save that.";
+static ASKING: Text = Text::new("say-asking");
+static NOT_SAVED: Text = Text::new("say-not_saved");
 /// After a stall, continue from where it was instead of leaping ahead.
 const LONGEST_TICK: Duration = Duration::from_millis(100);
 /// Frames to wait until the window has surely taken over the pointer. The first one may have
@@ -42,6 +43,8 @@ pub mod ffi {
         type QString = cxx_qt_lib::QString;
         include!("cxx-qt-lib/qstringlist.h");
         type QStringList = cxx_qt_lib::QStringList;
+        include!("cxx-qt-lib/qmap.h");
+        type QMap_QString_QVariant = cxx_qt_lib::QMap<cxx_qt_lib::QMapPair_QString_QVariant>;
         include!("cxx-qt-lib/qrectf.h");
         type QRectF = cxx_qt_lib::QRectF;
     }
@@ -96,6 +99,8 @@ pub mod ffi {
         #[qproperty(i32, sprite_width, READ, NOTIFY)]
         #[qproperty(i32, sprite_height, READ, NOTIFY)]
         #[qproperty(bool, mirrored, READ, NOTIFY)]
+        /// The bubble's fixed texts by their names.
+        #[qproperty(QMap_QString_QVariant, words, READ, NOTIFY)]
         #[qproperty(bool, talking, READ, NOTIFY)]
         #[qproperty(QString, line, READ, NOTIFY)]
         #[qproperty(i32, cpu, READ, NOTIFY)]
@@ -113,12 +118,11 @@ pub mod ffi {
         #[qproperty(i32, battery, READ, NOTIFY)]
         /// The bubble shows the settings instead of the readings.
         #[qproperty(bool, settings_open, READ, NOTIFY)]
-        #[qproperty(QStringList, setting_names, READ, CONSTANT)]
+        #[qproperty(QStringList, setting_names, READ, NOTIFY)]
         #[qproperty(QStringList, setting_values, READ, NOTIFY)]
         /// Empty when there is no weather to show.
         #[qproperty(QString, sky, READ, NOTIFY)]
-        #[qproperty(i32, outside, READ, NOTIFY)]
-        #[qproperty(i32, feels_like, READ, NOTIFY)]
+        #[qproperty(QString, outside, READ, NOTIFY)]
         /// Empty until the user has chosen a place.
         #[qproperty(QString, place_name, READ, NOTIFY)]
         /// Places to choose from.
@@ -233,6 +237,7 @@ pub struct PetViewRust {
 
     /// Peeko is on its way out or there, and everything is being read.
     preparing: bool,
+    words: QMap<QMapPair_QString_QVariant>,
     talking: bool,
     line: QString,
     /// Readings are -1 when unknown.
@@ -252,8 +257,7 @@ pub struct PetViewRust {
     setting_names: QStringList,
     setting_values: QStringList,
     sky: QString,
-    outside: i32,
-    feels_like: i32,
+    outside: QString,
     place_name: QString,
     places: QStringList,
     search_note: QString,
@@ -275,11 +279,14 @@ pub struct PetViewRust {
     bubble: QRectF,
     stage_top: f64,
 
+    language: Words,
     settings: Settings,
     place: Option<Place>,
     weather: Option<Weather>,
     herald: Herald,
     forecasts: Option<Forecasts>,
+    /// What there is to say about the search.
+    searched: Option<Text>,
     /// What was searched for last. Answers to anything else come too late.
     wanted: String,
     found: Vec<Found>,
@@ -309,9 +316,24 @@ pub struct PetViewRust {
     shape: (Vec<i32>, f64, f64, QRectF),
 }
 
-fn shown(settings: &Settings) -> QStringList {
-    let values = Setting::ALL.map(|setting| QString::from(&settings.shown(setting)));
-    values.iter().collect()
+fn pages(language: &Words) -> QMap<QMapPair_QString_QVariant> {
+    let mut map = QMap::default();
+    for (name, text) in language.pages() {
+        map.insert(QString::from(name), QVariant::from(&QString::from(&text)));
+    }
+    map
+}
+
+fn names(language: &Words) -> QStringList {
+    list(Setting::ALL.iter().map(|s| language.say(&s.label())))
+}
+
+fn shown(language: &Words, settings: &Settings) -> QStringList {
+    list(
+        Setting::ALL
+            .iter()
+            .map(|&s| language.say(&settings.shown(s))),
+    )
 }
 
 fn list(texts: impl Iterator<Item = String>) -> QStringList {
@@ -347,6 +369,7 @@ fn sheet_name(mood: Mood, sheet: Sheet) -> QString {
 impl Default for PetViewRust {
     fn default() -> Self {
         let (settings, place) = storage::load();
+        let language = Words::new(Language::English);
         let mut reporter = Reporter::default();
         reporter.remember(storage::load_rate_day());
         // The standard library's own source of a different number on every start
@@ -375,6 +398,7 @@ impl Default for PetViewRust {
             sprite_height: Sheet::Peek.size().1,
             mirrored: false,
             preparing: false,
+            words: pages(&language),
             talking: false,
             line: QString::default(),
             cpu: -1,
@@ -390,14 +414,10 @@ impl Default for PetViewRust {
             ram: -1,
             battery: -1,
             settings_open: false,
-            setting_names: Setting::ALL
-                .map(|setting| QString::from(setting.label()))
-                .iter()
-                .collect(),
-            setting_values: shown(&settings),
+            setting_names: names(&language),
+            setting_values: shown(&language, &settings),
             sky: QString::default(),
-            outside: 0,
-            feels_like: 0,
+            outside: QString::default(),
             place_name: name_of(place.as_ref()),
             places: QStringList::default(),
             search_note: QString::default(),
@@ -418,11 +438,13 @@ impl Default for PetViewRust {
             closes_outside: settings.closing == Closing::Outside,
             bubble: QRectF::default(),
             stage_top: 0.0,
+            language,
             settings,
             place,
             weather: None,
             herald: Herald::default(),
             forecasts: None,
+            searched: None,
             wanted: String::new(),
             found: Vec::new(),
             agents: None,
@@ -512,7 +534,7 @@ impl ffi::PetView {
 
     fn search_place(mut self: Pin<&mut Self>, name: &QString, language: &QString) {
         let name = name.to_string().trim().to_owned();
-        let note = if name.is_empty() { "" } else { "Searching..." };
+        let note = (!name.is_empty()).then_some(Text::new("note-searching"));
         if let Some(forecasts) = self.forecasts.as_ref().filter(|_| !name.is_empty()) {
             forecasts.search(name.clone(), language.to_string());
         }
@@ -520,7 +542,7 @@ impl ffi::PetView {
         self.show_found(Vec::new(), note);
     }
 
-    fn show_found(mut self: Pin<&mut Self>, found: Vec<Found>, note: &str) {
+    fn show_found(mut self: Pin<&mut Self>, found: Vec<Found>, note: Option<Text>) {
         let names = found.iter().map(|Found { place, region, .. }| {
             let separator = if region.is_empty() { "" } else { ", " };
             QString::from(&format!("{}{separator}{region}", place.name))
@@ -529,9 +551,9 @@ impl ffi::PetView {
         let mut rust = self.as_mut().rust_mut();
         rust.found = found;
         rust.places = names.iter().collect();
-        rust.search_note = QString::from(note);
+        rust.searched = note;
         self.as_mut().places_changed();
-        self.search_note_changed();
+        self.publish();
     }
 
     fn choose_place(self: Pin<&mut Self>, index: i32) {
@@ -547,7 +569,7 @@ impl ffi::PetView {
 
     fn set_place(mut self: Pin<&mut Self>, place: Option<Place>) {
         self.as_mut().rust_mut().wanted.clear();
-        self.as_mut().show_found(Vec::new(), "");
+        self.as_mut().show_found(Vec::new(), None);
         if self.place == place {
             return;
         }
@@ -571,11 +593,11 @@ impl ffi::PetView {
             }
             Report::Found(name, found) if name == self.wanted => {
                 let note = match &found {
-                    Ok(found) if found.is_empty() => "I don't know that place.",
-                    Ok(_) => "",
+                    Ok(found) if found.is_empty() => Some(Text::new("note-unknown_place")),
+                    Ok(_) => None,
                     Err(error) => {
                         eprintln!("peekoro: no places: {error}");
-                        "I can't look it up right now."
+                        Some(Text::new("note-no_search"))
                     }
                 };
                 self.show_found(found.unwrap_or_default(), note);
@@ -817,7 +839,8 @@ impl ffi::PetView {
         rust.reporter.trade(jump, now);
         rust.reporter.update(&settings, out, heard, now);
         let story = rust.reporter.current(now);
-        rust.speech.set_news(story.map(|story| story.line()));
+        rust.speech
+            .set_news(story.map(|story| story.line().clone()));
         rust.pet.set_news(story.map(|story| story.act()));
         rust.speech.set_outlook(outlook);
         if let Some((weather, act)) = weather.zip(act)
@@ -839,6 +862,12 @@ impl ffi::PetView {
             rust.handover = HANDOVER_FRAMES;
         }
         self.publish();
+    }
+
+    fn said(&self, text: Option<&Text>) -> QString {
+        text.map_or_else(QString::default, |text| {
+            QString::from(&self.language.say(text))
+        })
     }
 
     fn publish(mut self: Pin<&mut Self>) {
@@ -877,7 +906,11 @@ impl ffi::PetView {
         update!(lively, lively_changed, self.pet.is_lively());
 
         let settings = self.settings;
-        update!(setting_values, setting_values_changed, shown(&settings));
+        update!(
+            setting_values,
+            setting_values_changed,
+            shown(&self.language, &settings)
+        );
         update!(anchor, anchor_changed, settings.anchor());
         update!(
             closes_outside,
@@ -896,14 +929,15 @@ impl ffi::PetView {
         });
         let states = list(states.map(str::to_owned));
         let note = if self.claude_missing {
-            QString::from("I can't find Claude Code.")
+            Some(Text::new("note-no_claude"))
         } else if self.sessions.is_none() {
-            QString::from("Asking around...")
+            Some(Text::new("note-asking"))
         } else {
-            QString::from(&rest)
+            rest
         };
+        let note = self.said(note.as_ref());
         let limits = shown_limits(&self.limits);
-        let names = list(limits.iter().map(|limit| limit.name.clone()));
+        let names = list(limits.iter().map(|limit| self.language.say(&limit.label())));
         let values = list(limits.iter().map(|limit| limit.percent.to_string()));
         let resets = limits.iter().map(|limit| limit.resets);
         let resets = list(resets.map(|reset| reset.map_or_else(String::new, |r| r.to_string())));
@@ -922,33 +956,38 @@ impl ffi::PetView {
         if let Some(home) = settings.rates_in {
             let rows = self.rates.rows(home, &settings.rates);
             let note = match self.rates.day() {
-                Some(day) => format!("In {} on {day},", home.code()),
-                None if self.rates_missing => "I can't ask right now.".into(),
-                None => "Asking around...".into(),
+                Some(day) => Text::new("note-rates")
+                    .text("home", home.name())
+                    .text("date", day),
+                None if self.rates_missing => Text::new("note-no_rates"),
+                None => Text::new("note-asking"),
             };
+            let note = self.said(Some(&note));
+            let say = |text: &Text| self.language.say(text);
             let changes = rows.iter().map(|row| row.change);
-            let changes = list(changes.map(|c| c.map_or_else(String::new, written_change)));
+            let changes =
+                list(changes.map(|c| c.map_or_else(String::new, |c| say(&written_change(c)))));
             let digits = |graph: &Vec<u8>| graph.iter().map(u8::to_string).collect();
             let graphs = list(rows.iter().map(|row| digits(&row.graph)));
-            let prices = list(rows.iter().map(|row| row.price.clone()));
-            let names = list(rows.iter().map(|row| row.name.to_owned()));
+            let prices = list(rows.iter().map(|row| say(&row.price)));
+            let names = list(rows.iter().map(|row| say(&row.money.name())));
             update!(rate_changes, rate_changes_changed, changes);
             update!(rate_graphs, rate_graphs_changed, graphs);
             update!(rate_prices, rate_prices_changed, prices);
             update!(rate_names, rate_names_changed, names);
-            update!(rates_note, rates_note_changed, QString::from(&note));
+            update!(rates_note, rates_note_changed, note);
         }
 
         update!(place_name, place_name_changed, name_of(self.place.as_ref()));
         let weather = self.weather.as_ref().filter(|w| w.is_fresh(now()));
-        let (sky, temps) = weather.map_or(("", None), |weather| {
-            (sky_name(weather), Some((weather.temp, weather.feels)))
-        });
+        let sky = weather.map_or("", sky_name);
+        let summary = weather.map(Weather::summary);
         update!(sky, sky_changed, QString::from(sky));
-        if let Some((temp, feels)) = temps {
-            update!(outside, outside_changed, temp.round() as i32);
-            update!(feels_like, feels_like_changed, feels.round() as i32);
+        if summary.is_some() {
+            update!(outside, outside_changed, self.said(summary.as_ref()));
         }
+        let note = self.said(self.searched.as_ref());
+        update!(search_note, search_note_changed, note);
 
         let vitals = self.vitals;
         let whole = |value: Option<f32>| value.map_or(-1, |v| v.round() as i32);
@@ -956,12 +995,13 @@ impl ffi::PetView {
         if self.preparing {
             // While the bubble fades out it keeps what it said last
             let line = if self.not_saved {
-                NOT_SAVED
+                &NOT_SAVED
             } else {
-                let asking = self.settings_open.then_some(ASKING);
+                let asking = self.settings_open.then_some(&ASKING);
                 self.speech.line(asking.or(self.pet.aside()))
             };
-            update!(line, line_changed, QString::from(line));
+            let line = self.said(Some(line));
+            update!(line, line_changed, line);
             update!(cpu, cpu_changed, whole(vitals.cpu));
             update!(cpu_temp, cpu_temp_changed, whole(vitals.cpu_temp));
             update!(cpu_hot, cpu_hot_changed, self.hot.cpu);

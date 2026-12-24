@@ -3,6 +3,7 @@
 /// Older than this, it says nothing about now any more.
 const FRESH_FOR: u64 = 2 * 60 * 60;
 use crate::acts::Act;
+use crate::words::Text;
 
 /// How far ahead rain or snow is worth a word, in seconds.
 const SOON: u64 = 2 * 60 * 60;
@@ -98,30 +99,37 @@ impl Weather {
     }
 
     /// What Peeko says about what is coming.
-    pub fn news(&self, now: u64) -> Option<&'static str> {
+    pub fn news(&self, now: u64) -> Option<Text> {
         let (sky, minutes) = self.coming(now)?;
         let lines = match sky {
-            Sky::Snow => [
-                "Snow any minute now. Look outside!",
-                "Snow within the hour. Warm socks?",
-                "Snow in an hour or two. Warm socks?",
-            ],
-            Sky::Storm => [
-                "A storm any minute now. Stay in?",
-                "A storm within the hour. Stay in?",
-                "A storm in an hour or two. Stay in?",
-            ],
-            _ => [
-                "Rain any minute now. Umbrella?",
-                "Rain within the hour. Umbrella?",
-                "Rain in an hour or two. Umbrella?",
-            ],
+            Sky::Snow => ["say-snow-now", "say-snow-soon", "say-snow-later"],
+            Sky::Storm => ["say-storm-now", "say-storm-soon", "say-storm-later"],
+            _ => ["say-rain-now", "say-rain-soon", "say-rain-later"],
         };
-        Some(match minutes {
+        Some(Text::new(match minutes {
             0..=15 => lines[0],
             16..=60 => lines[1],
             _ => lines[2],
-        })
+        }))
+    }
+
+    /// How it is right now, in a few words.
+    pub fn summary(&self) -> Text {
+        let sky = Text::new(match self.sky {
+            Sky::Clear => "sky-clear",
+            Sky::Cloudy => "sky-cloudy",
+            Sky::Fog => "sky-fog",
+            Sky::Rain => "sky-rain",
+            Sky::Snow => "sky-snow",
+            Sky::Storm => "sky-storm",
+        });
+        let (temp, feels) = (self.temp.round() as i32, self.feels.round() as i32);
+        let text = if feels == temp {
+            Text::new("outside")
+        } else {
+            Text::new("outside-feels").number("feels", feels)
+        };
+        text.number("temp", temp).text("sky", sky)
     }
 }
 
@@ -278,11 +286,10 @@ mod tests {
     }
 
     #[test]
-    fn every_announcement_fits_the_bubble() {
+    fn announces_every_kind_of_wet() {
         for sky in [Sky::Rain, Sky::Snow, Sky::Storm] {
             for minutes in [0, 40, 100] {
-                let line = dry(&[(minutes, sky, 90)]).news(NOW).unwrap();
-                assert!(line.len() <= 48, "{line}");
+                assert!(dry(&[(minutes, sky, 90)]).news(NOW).is_some());
             }
         }
         assert_eq!(dry(&[]).news(NOW), None);
