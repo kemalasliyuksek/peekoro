@@ -32,12 +32,17 @@ pub struct Error {
     pub trouble: Trouble,
     /// For the log. Has nothing in it of what was said.
     reason: String,
+    /// Asking once more may help.
+    fleeting: bool,
 }
 
 impl Error {
     fn new(trouble: Trouble, reason: impl Into<String>) -> Self {
-        let reason = reason.into();
-        Self { trouble, reason }
+        Self {
+            trouble,
+            reason: reason.into(),
+            fleeting: trouble == Trouble::Busy,
+        }
     }
 }
 
@@ -99,10 +104,11 @@ pub fn answer(key: &Key, question: &Question) -> (Result<Reply, Error>, Spent) {
     (reply, spent)
 }
 
-/// Tries once more when the service has a problem, which is often over a moment later.
+/// Tries once more when the service has a problem, which is often over a moment later, or when the
+/// answer had the wrong form.
 fn patiently<T>(breath: Duration, mut ask: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
     match ask() {
-        Err(error) if error.trouble == Trouble::Busy => {
+        Err(error) if error.fleeting => {
             thread::sleep(breath);
             ask()
         }
@@ -164,7 +170,9 @@ fn form(fields: Value) -> Value {
 fn schema(remembers: bool) -> Value {
     let (text, number) = (json!({"type": "string"}), json!({"type": "integer"}));
     let action = |name: &str, fields: &[(&str, &Value)]| {
-        let mut all = json!({"do": {"type": "string", "const": name}});
+        // An answer has its fields in the order of the schema, which is alphabetical here. The name
+        // has to come first: once another field stands there, it is too late to choose the action.
+        let mut all = json!({"action": {"type": "string", "const": name}});
         for (field, kind) in fields {
             all[*field] = (*kind).clone();
         }
@@ -204,7 +212,7 @@ fn schema(remembers: bool) -> Value {
 
 /// An entry of `actions` in the `schema`.
 #[derive(Deserialize)]
-#[serde(tag = "do", rename_all = "lowercase")]
+#[serde(tag = "action", rename_all = "lowercase")]
 enum Action {
     Countdown {
         seconds: i64,
@@ -296,8 +304,11 @@ fn read(answer: &Answer, remembers: bool, spent: &mut Spent) -> Result<Reply, Er
         return Err(Error::new(Trouble::Refused, "the model refused"));
     }
     if stopped == Some("schema_enforcement_failed") {
-        // Asking again usually helps
-        return Err(Error::new(Trouble::Busy, "an answer in the wrong form"));
+        let error = Error::new(Trouble::Lost, "Claude could not keep to the form");
+        return Err(Error {
+            fleeting: true,
+            ..error
+        });
     }
     if stopped != Some("end_turn") {
         return Err(Error::new(Trouble::Lost, "half an answer"));
@@ -367,6 +378,21 @@ mod tests {
         let body = body.to_owned();
         let read = read(&Answer { status, body }, false, &mut Spent::default());
         read.map(|reply| reply.text).map_err(|error| error.trouble)
+    }
+
+    /// Otherwise Claude cannot choose the action any more once it has begun to write one.
+    #[test]
+    fn every_action_begins_with_its_name() {
+        for remembers in [false, true] {
+            let schema = schema(remembers);
+            let actions = &schema["properties"]["actions"]["items"]["anyOf"];
+            for action in actions.as_array().unwrap() {
+                let written = action["properties"].to_string();
+                assert!(written.starts_with("{\"action\":"), "{written}");
+                let first = action["required"][0].as_str();
+                assert_eq!(first, Some("action"));
+            }
+        }
     }
 
     fn question(talk: &Talk) -> Question {
@@ -485,7 +511,8 @@ mod tests {
             let answer = Answer { status: 200, body };
             read(&answer, false, &mut Spent::default())
         };
-        let two = r#"[{"do":"countdown","seconds":300,"name":"Çay"},{"do":"pause","timer":2}]"#;
+        let two =
+            r#"[{"action":"countdown","seconds":300,"name":"Çay"},{"action":"pause","timer":2}]"#;
         let expected = [
             Wish::Countdown {
                 seconds: 300,
@@ -495,8 +522,8 @@ mod tests {
         ];
         assert_eq!(told(two).unwrap().wishes, expected);
         assert_eq!(told("[]").unwrap().wishes, []);
-        let three = r#"[{"do":"convert","amount":15,"from":"USD","to":"TRY"},{"do":"pause","timer":2},
-            {"do":"convert","amount":0.5,"from":"XAU","to":"TRY"}]"#;
+        let three = r#"[{"action":"convert","amount":15,"from":"USD","to":"TRY"},{"action":"pause","timer":2},
+            {"action":"convert","amount":0.5,"from":"XAU","to":"TRY"}]"#;
         let reply = told(three).unwrap();
         assert_eq!(reply.wishes, [Wish::Pause(2)]);
         let amounts: Vec<_> = reply.conversions.iter().map(|c| c.amount).collect();
@@ -507,9 +534,9 @@ mod tests {
         );
         // Nothing of an answer is used if a part of it is something else
         for other in [
-            r#"[{"do":"countdown","seconds":300,"name":""},{"do":"run","command":"ls"}]"#,
-            r#"[{"do":"countdown","seconds":"300","name":""}]"#,
-            r#"[{"do":"pause"}]"#,
+            r#"[{"action":"countdown","seconds":300,"name":""},{"action":"run","command":"ls"}]"#,
+            r#"[{"action":"countdown","seconds":"300","name":""}]"#,
+            r#"[{"action":"pause"}]"#,
             r#""countdown""#,
         ] {
             assert_eq!(told(other).unwrap_err().trouble, Trouble::Lost, "{other}");
@@ -580,7 +607,7 @@ mod tests {
         }
         assert_eq!(told(good, "max_tokens"), Err(Trouble::Lost));
         assert_eq!(told(good, "refusal"), Err(Trouble::Refused));
-        assert_eq!(told("", "schema_enforcement_failed"), Err(Trouble::Busy));
+        assert_eq!(told("", "schema_enforcement_failed"), Err(Trouble::Lost));
     }
 
     #[test]

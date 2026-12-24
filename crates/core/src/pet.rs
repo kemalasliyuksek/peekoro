@@ -903,6 +903,7 @@ impl Pet {
             return true;
         }
         if self.asleep && (leaving || changing) {
+            self.wanted = None;
             self.act(Act::Wake);
         } else if self.in_thought && (leaving || changing || dropped) {
             // The cloud shrinks the way it grew
@@ -922,7 +923,10 @@ impl Pet {
             }
         } else if let Some(act) = idea {
             self.wanted = None;
-            self.act(act);
+            // It may have been wanted in another mood, and not every mood has the drawings
+            if !frames(self.shown, Sheet::Act(act)).is_empty() {
+                self.act(act);
+            }
         } else if let Some(sheet) = herald {
             self.herald = None;
             self.playing = Some(Playing::new(self.shown, sheet));
@@ -1769,6 +1773,26 @@ mod tests {
         pet.set_thinking(true);
         run(&mut pet, 1700);
         assert_eq!(pet.sprite().sheet, Sheet::Act(Act::Think));
+    }
+
+    #[test]
+    fn can_be_woken_while_it_gets_hot() {
+        // Falling asleep, about to sleep and fast asleep
+        for before in [500, 2000, 4000, 20_000] {
+            let mut pet = out();
+            pet.undisturbed = Duration::from_secs(300);
+            while !pet.is_playing(Sheet::Act(Act::Doze)) {
+                pet.tick(FRAME);
+            }
+            run(&mut pet, before);
+            pet.feel(Mood::Hot, SECOND);
+            pet.rouse();
+            for _ in 0..1000 {
+                pet.tick(FRAME);
+                valid(&pet);
+            }
+            assert!(!pet.asleep && pet.sprite().mood == Mood::Hot);
+        }
     }
 
     #[test]

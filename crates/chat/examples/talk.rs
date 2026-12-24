@@ -12,6 +12,7 @@ use std::{env, thread};
 use peekoro_chat::{Key, answer, key};
 use peekoro_core::chat::{Personality, Sight, Talk, Trouble};
 use peekoro_core::memory::Notes;
+use peekoro_core::rates::Money;
 use peekoro_core::words::{Language, Words};
 use peekoro_system::Sampler;
 
@@ -61,6 +62,8 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
         thread::sleep(Duration::from_millis(400));
         let sight = Sight {
             vitals: sampler.sample(),
+            exchange: Money::from_code("TRY").map(|own| ((2026, 12, 24), own)),
+            clock: "Thursday, 2026-12-24, 21:00",
             ..Sight::default()
         };
         let Some(question) = talk.ask(&text, Personality::default(), &sight, notes.as_ref()) else {
