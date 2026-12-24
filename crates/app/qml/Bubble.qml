@@ -23,9 +23,17 @@ Item {
     width: 111 * p
     height: Math.ceil(tall / p) * p
 
-    /// The user writes the name of a place. The keys arrive at `input`, which lives in a window that
-    /// can have the focus.
-    property bool typing: false
+    /// What the user is writing: a place, a key, something in the chat or nothing. The keys arrive at
+    /// `input`, which lives in a window that can have the focus.
+    property string field: ""
+    readonly property bool typing: field !== ""
+    /// How much the field takes.
+    readonly property int longest: ({
+            "chat": 500,
+            "key": 300
+        })[field] ?? 60
+    /// What has been written in the chat and not been sent.
+    property string draft: ""
     required property TextInput input
 
     property real tall: content.room
@@ -34,6 +42,56 @@ Item {
     /// What is on show. Follows the pet through a short fade, never at once.
     property bool settingsShown: false
     property string said: ""
+    /// The question it answers with that.
+    property string asked: ""
+    /// Those words belong to the chat. The layout changes with them, while they cannot be seen.
+    property bool chatting: false
+    /// The page with words of its own.
+    readonly property string looking: settingsShown ? ({
+            5: "key",
+            6: "personality"
+        })[options.page] ?? "" : pages.current === "chat" ? "chat" : ""
+    onLookingChanged: {
+        stopTyping();
+        pet.lookAt(looking);
+        // The question comes and goes with the page, even when the words stay the same
+        tell();
+    }
+
+    function hear() {
+        said = pet.line;
+        chatting = looking === "chat";
+        asked = chatting ? pet.chatQuestion : "";
+    }
+
+    function tell() {
+        if (turning.running)
+            return;
+        if (open || changing.running)
+            changing.restart();
+        else
+            hear();
+    }
+
+    SequentialAnimation {
+        id: changing
+
+        NumberAnimation {
+            target: head
+            property: "opacity"
+            to: 0
+            duration: 90
+        }
+        ScriptAction {
+            script: bubble.hear()
+        }
+        NumberAnimation {
+            target: head
+            property: "opacity"
+            to: 1
+            duration: 120
+        }
+    }
 
     Behavior on tall {
         // Qt lays the rows out only once the bubble is visible. It opens at its size, not growing.
@@ -52,8 +110,10 @@ Item {
             turning.restart();
         }
         function onLineChanged() {
-            if (!turning.running)
-                bubble.said = bubble.pet.line;
+            bubble.tell();
+        }
+        function onChatQuestionChanged() {
+            bubble.tell();
         }
     }
     SequentialAnimation {
@@ -69,7 +129,7 @@ Item {
             script: {
                 bubble.pet.speak();
                 bubble.settingsShown = bubble.pet.settingsOpen;
-                bubble.said = bubble.pet.line;
+                bubble.hear();
             }
         }
         PauseAnimation {
@@ -82,7 +142,7 @@ Item {
             duration: 90
         }
         ScriptAction {
-            script: bubble.said = bubble.pet.line
+            script: bubble.hear()
         }
     }
     y: Math.max(0, Math.min(parent.height - height, Math.round((faceY - height / 2) / p) * p))
@@ -195,6 +255,7 @@ Item {
         property real cell: bubble.p
         property real pictureX: 0
         property real pictureY: 0
+        property bool lit: false
         signal pushed
 
         hoverEnabled: true
@@ -211,7 +272,7 @@ Item {
             y: button.pictureY * bubble.p
             picture: button.picture
             cell: button.cell
-            tint: button.containsMouse ? bubble.bar : bubble.soft
+            tint: button.containsMouse || button.lit ? bubble.bar : bubble.soft
         }
     }
 
@@ -220,6 +281,8 @@ Item {
 
         required property int index
         readonly property string name: bubble.pet.settingNames[index]
+        /// Shows its percentage also as four blocks.
+        readonly property int percent: Number(bubble.pet.traits[index - options.traits] ?? -1)
         height: 17
 
         function step(up) {
@@ -237,12 +300,40 @@ Item {
             option: option
             up: false
         }
-        Label {
+        Item {
             width: 103
-            horizontalAlignment: Text.AlignHCenter
-            text: bubble.pet.settingValues[option.index]
-            font.weight: Font.DemiBold
-            anchors.verticalCenter: parent.verticalCenter
+            height: parent.height
+
+            Row {
+                visible: option.percent >= 0
+                x: 5
+                spacing: 3
+                anchors.verticalCenter: parent.verticalCenter
+                Repeater {
+                    model: 4
+                    Rectangle {
+                        required property int index
+
+                        width: 11
+                        height: 9
+                        color: index < option.percent / 25 ? bubble.bar : bubble.empty
+
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: 120
+                            }
+                        }
+                    }
+                }
+            }
+            Label {
+                anchors.fill: parent
+                anchors.rightMargin: option.percent >= 0 ? 3 : 0
+                horizontalAlignment: option.percent >= 0 ? Text.AlignRight : Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                text: bubble.pet.settingValues[option.index]
+                font.weight: Font.DemiBold
+            }
         }
         Arrow {
             option: option
@@ -286,9 +377,11 @@ Item {
         id: tab
 
         property bool current: false
+        /// Its colour while nobody points at it.
+        property color calm: bubble.soft
         signal pushed
 
-        color: current || area.containsMouse ? bubble.bar : bubble.soft
+        color: current || area.containsMouse ? bubble.bar : calm
         font.weight: Font.DemiBold
         height: 17
         verticalAlignment: Text.AlignVCenter
@@ -448,46 +541,54 @@ Item {
         return at.toLocaleString(Qt.locale(bubble.words.locale), soon ? "HH:mm" : "ddd");
     }
 
-    component PlaceField: Row {
-        height: 17
+    component Field: Rectangle {
+        id: field
 
-        Label {
-            width: 50
-            text: bubble.words.city
-            color: bubble.soft
-            font.weight: Font.DemiBold
-            anchors.verticalCenter: parent.verticalCenter
-        }
-        Rectangle {
-            width: 249
-            height: 21
-            anchors.verticalCenter: parent.verticalCenter
-            color: bubble.empty
+        /// What `bubble.field` is while the user writes here.
+        required property string purpose
+        required property string name
+        /// Stands there while nobody writes.
+        property string value: ""
+        property string hint: ""
+        property bool sends: false
+        readonly property bool typing: bubble.field === purpose
+        readonly property string content: typing ? bubble.input.displayText : value
+        signal sent
+
+        height: 21
+        color: bubble.empty
+
+        Item {
+            id: room
+
+            x: 6
+            width: parent.width - 12 - (field.sends ? 24 : 0)
+            height: parent.height
+            clip: true
 
             Label {
                 id: written
 
-                x: 6
-                width: parent.width - 12
-                clip: true
-                // The end of a long name is where the writing goes on
-                elide: bubble.typing ? Text.ElideLeft : Text.ElideRight
+                // Follows the caret through a long text
+                x: field.typing ? Math.min(0, room.width - 3 - before.advanceWidth) : 0
+                width: field.typing ? implicitWidth : room.width
+                elide: field.typing ? Text.ElideNone : Text.ElideRight
                 anchors.verticalCenter: parent.verticalCenter
-                text: bubble.typing ? bubble.input.displayText : bubble.pet.placeName || bubble.words.no_city
-                color: bubble.typing || bubble.pet.placeName ? bubble.ink : bubble.soft
+                text: field.content || (field.typing ? "" : field.hint)
+                color: field.content ? bubble.ink : bubble.soft
                 font.weight: Font.DemiBold
             }
             TextMetrics {
                 id: before
 
                 font: written.font
-                text: bubble.input.displayText.slice(0, bubble.input.cursorPosition)
+                text: field.typing ? bubble.input.displayText.slice(0, bubble.input.cursorPosition) : ""
             }
             Rectangle {
                 id: caret
 
-                visible: bubble.typing
-                x: Math.min(written.x + before.advanceWidth, parent.width - 5)
+                visible: field.typing
+                x: written.x + before.advanceWidth
                 y: 4
                 width: 2
                 height: 13
@@ -510,26 +611,112 @@ Item {
                     }
                 }
             }
-            MouseArea {
-                anchors.fill: parent
-                enabled: bubble.pet.talking
-                cursorShape: Qt.IBeamCursor
-                onClicked: {
-                    if (!bubble.typing)
-                        bubble.input.clear();
-                    bubble.typing = true;
-                }
+        }
+        MouseArea {
+            anchors.fill: parent
+            enabled: bubble.pet.talking && field.enabled
+            cursorShape: Qt.IBeamCursor
+            onClicked: bubble.startTyping(field.purpose)
 
-                Accessible.role: Accessible.EditableText
-                Accessible.name: bubble.words.city
+            Accessible.role: Accessible.EditableText
+            Accessible.name: field.name
+        }
+        PixelButton {
+            visible: field.sends
+            anchors.right: parent.right
+            width: 9 * bubble.p
+            height: parent.height
+            name: bubble.words.send
+            picture: ["..#..", "...#.", "#####", "...#.", "..#.."]
+            pictureX: 2
+            pictureY: 1
+            lit: field.content !== ""
+            onPushed: field.sent()
+        }
+    }
+
+    component Hint: Row {
+        id: hint
+
+        required property string text
+        signal pushed
+
+        height: 17
+        spacing: 6
+
+        PixelPicture {
+            anchors.verticalCenter: parent.verticalCenter
+            picture: ["#..", ".#.", "..#", ".#.", "#.."]
+            cell: Math.round(bubble.p * Screen.devicePixelRatio * 2 / 3) / Screen.devicePixelRatio
+            tint: bubble.bar
+        }
+        Tab {
+            text: hint.text
+            calm: bubble.ink
+            onPushed: hint.pushed()
+        }
+    }
+
+    /// Fades in and out in its place.
+    component Fading: Column {
+        property bool shown: false
+
+        spacing: content.spacing
+        enabled: shown
+        opacity: shown ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 120
             }
         }
     }
 
+    function startTyping(purpose) {
+        if (field === purpose)
+            return;
+        stopTyping();
+        field = purpose;
+        // Unlike clear(), this also empties what Ctrl+Z would bring back
+        input.text = purpose === "chat" ? draft : "";
+    }
+
     function stopTyping() {
-        typing = false;
-        searching.stop();
-        pet.searchPlace("");
+        if (!typing)
+            return;
+        if (field === "chat")
+            draft = input.text;
+        if (field === "place") {
+            searching.stop();
+            pet.searchPlace("");
+        }
+        // A key must be gone before the field shows letters again
+        input.text = "";
+        field = "";
+    }
+
+    function send() {
+        if (pet.ask(field === "chat" ? input.text : draft)) {
+            draft = "";
+            if (field === "chat")
+                input.text = "";
+        }
+    }
+
+    function saveKey() {
+        if (field !== "key" || input.text === "")
+            return;
+        pet.saveKey(input.text);
+        stopTyping();
+    }
+
+    /// The settings open on the page about the chat.
+    property bool toKey: false
+
+    function changeKey() {
+        toKey = true;
+        pet.toggleSettings();
     }
 
     function search() {
@@ -540,10 +727,15 @@ Item {
     Connections {
         target: bubble.input
         function onTextEdited() {
-            searching.restart();
+            if (bubble.field === "place")
+                searching.restart();
         }
         function onAccepted() {
-            if (bubble.pet.places.length > 0 && !searching.running)
+            if (bubble.field === "chat")
+                bubble.send();
+            else if (bubble.field === "key")
+                bubble.saveKey();
+            else if (bubble.pet.places.length > 0 && !searching.running)
                 bubble.choose(0);
             else
                 bubble.search();
@@ -556,6 +748,11 @@ Item {
                 bubble.stopTyping();
         }
     }
+    onVisibleChanged: {
+        // Next time Peeko may have something to say
+        if (!visible && pages.wanted === "chat")
+            pages.wanted = "computer";
+    }
     Timer {
         id: searching
 
@@ -565,9 +762,8 @@ Item {
     }
 
     function choose(index) {
-        typing = false;
-        searching.stop();
         pet.choosePlace(index);
+        stopTyping();
     }
 
     // Stepped corners: the outline first, then the same shape one pixel smaller
@@ -640,135 +836,278 @@ Item {
             }
         }
 
-        Label {
-            // Leaves the corner to the buttons
-            width: parent.width - 16 * bubble.p
-            text: bubble.said
-            wrapMode: Text.WordWrap
-            font.pixelSize: 15
-            font.weight: Font.Bold
-            bottomPadding: 3
-        }
         Item {
-            id: pages
+            id: top
 
-            property string wanted: "computer"
-            readonly property string current: wanted === "agents" && bubble.pet.agentsShown || wanted === "rates" && bubble.pet.ratesShown ? wanted : "computer"
+            /// The chat fills the empty part below with its answer, so the tabs stay in place.
+            readonly property real usual: line.single + content.spacing + pages.height
+            readonly property real wanted: head.height + content.spacing + (bubble.chatting ? chat.height : pages.height)
 
-            visible: !bubble.settingsShown
             width: parent.width
-            // All are equally tall, so the tabs stay under the pointer
-            height: Math.max(computer.height, bubble.pet.agentsShown ? others.height : 0, bubble.pet.ratesShown ? money.height : 0)
+            height: bubble.settingsShown ? head.height : bubble.chatting ? Math.max(usual, wanted) : wanted
 
-            Page {
-                id: computer
+            Column {
+                id: head
 
-                current: pages.current === "computer"
+                // Leaves the corner to the buttons
+                width: parent.width - 16 * bubble.p
+                spacing: content.spacing
 
-                Reading {
-                    name: "CPU"
-                    value: bubble.pet.cpu
-                    temperature: bubble.pet.cpuTemp
-                    alarming: bubble.pet.cpuHot
-                }
-                Reading {
-                    name: "iGPU"
-                    value: bubble.pet.integrated
-                    temperature: bubble.pet.integratedTemp
-                }
-                Reading {
-                    name: bubble.pet.gpuLabel
-                    value: bubble.pet.gpu
-                    temperature: bubble.pet.gpuTemp
-                    alarming: bubble.pet.gpuHot
-                    instead: bubble.pet.gpuAsleep ? bubble.words.asleep : ""
-                }
-                Reading {
-                    name: "RAM"
-                    value: bubble.pet.ram
-                }
-                Reading {
-                    name: bubble.words.battery
-                    value: bubble.pet.battery
-                }
-                Outside {}
-            }
-            Page {
-                id: others
-
-                current: pages.current === "agents"
-
-                Repeater {
-                    model: bubble.pet.agentFolders.length
-                    Agent {}
-                }
                 Label {
                     visible: text !== ""
+                    width: parent.width - 4 * bubble.p
                     height: 17
                     verticalAlignment: Text.AlignVCenter
-                    text: bubble.pet.agentsNote
+                    text: bubble.asked && bubble.words.you + " " + bubble.asked.replace(/\s+/g, " ")
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
                     color: bubble.soft
                 }
-                Repeater {
-                    model: bubble.pet.limitNames.length
-                    Reading {
-                        required property int index
+                Label {
+                    id: line
 
-                        name: bubble.pet.limitNames[index] ?? ""
-                        value: Number(bubble.pet.limitValues[index] ?? -1)
-                        alarming: value >= 90
-                        note: bubble.moment(bubble.pet.limitResets[index] ?? "")
+                    readonly property real single: Math.ceil(metrics.height) + bottomPadding
+
+                    width: parent.width
+                    text: bubble.said
+                    // An AI may write anything
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    font.pixelSize: text.length > 160 ? 13 : 15
+                    font.weight: Font.Bold
+                    bottomPadding: 3
+
+                    FontMetrics {
+                        id: metrics
+
+                        font.family: line.font.family
+                        font.pixelSize: 15
+                        font.weight: Font.Bold
                     }
                 }
             }
-            Page {
-                id: money
+            Item {
+                id: pages
 
-                current: pages.current === "rates"
+                property string wanted: "computer"
+                readonly property string current: wanted === "agents" && bubble.pet.agentsShown || wanted === "rates" && bubble.pet.ratesShown || wanted === "chat" && bubble.pet.chatShown ? wanted : "computer"
 
-                Repeater {
-                    model: bubble.pet.rateNames.length
-                    Rate {}
+                visible: !bubble.settingsShown
+                width: parent.width
+                // All are equally tall, so the tabs stay under the pointer
+                height: Math.max(computer.height, bubble.pet.agentsShown ? others.height : 0, bubble.pet.ratesShown ? money.height : 0, bubble.pet.chatShown ? chat.most : 0)
+                y: (bubble.chatting ? line.single : head.height) + content.spacing
+
+                Behavior on y {
+                    enabled: bubble.open
+                    NumberAnimation {
+                        duration: 160
+                        easing.type: Easing.InOutQuad
+                    }
                 }
-                Row {
-                    height: 17
-                    spacing: 4
 
+                Page {
+                    id: computer
+
+                    current: pages.current === "computer"
+
+                    Reading {
+                        name: "CPU"
+                        value: bubble.pet.cpu
+                        temperature: bubble.pet.cpuTemp
+                        alarming: bubble.pet.cpuHot
+                    }
+                    Reading {
+                        name: "iGPU"
+                        value: bubble.pet.integrated
+                        temperature: bubble.pet.integratedTemp
+                    }
+                    Reading {
+                        name: bubble.pet.gpuLabel
+                        value: bubble.pet.gpu
+                        temperature: bubble.pet.gpuTemp
+                        alarming: bubble.pet.gpuHot
+                        instead: bubble.pet.gpuAsleep ? bubble.words.asleep : ""
+                    }
+                    Reading {
+                        name: "RAM"
+                        value: bubble.pet.ram
+                    }
+                    Reading {
+                        name: bubble.words.battery
+                        value: bubble.pet.battery
+                    }
+                    Outside {}
+                }
+                Page {
+                    id: others
+
+                    current: pages.current === "agents"
+
+                    Repeater {
+                        model: bubble.pet.agentFolders.length
+                        Agent {}
+                    }
                     Label {
+                        visible: text !== ""
                         height: 17
                         verticalAlignment: Text.AlignVCenter
-                        text: bubble.pet.ratesNote
+                        text: bubble.pet.agentsNote
                         color: bubble.soft
-                        font.pixelSize: 11
+                    }
+                    Repeater {
+                        model: bubble.pet.limitNames.length
+                        Reading {
+                            required property int index
+
+                            name: bubble.pet.limitNames[index] ?? ""
+                            value: Number(bubble.pet.limitValues[index] ?? -1)
+                            alarming: value >= 90
+                            note: bubble.moment(bubble.pet.limitResets[index] ?? "")
+                        }
+                    }
+                }
+                Page {
+                    id: chat
+
+                    /// With what a missing key means, which is the longest beside an answer.
+                    readonly property real most: 86 + spacing + 21
+                    /// Stays at the bottom, whatever happens above.
+                    property real floor: top.height
+                    readonly property string offer: bubble.pet.chatOffer
+                    readonly property bool keyless: offer === "add_key"
+
+                    Behavior on floor {
+                        enabled: bubble.open
+                        NumberAnimation {
+                            duration: 160
+                            easing.type: Easing.InOutQuad
+                        }
+                    }
+
+                    y: floor - pages.y - height
+                    current: pages.current === "chat"
+
+                    Item {
+                        width: parent.width
+                        // The hints and what a missing key means need room, an answer brings its own
+                        height: chat.offer === "" ? 0 : chat.offer === "retry" || chat.offer === "new_key" ? 17 : 86
+
+                        Fading {
+                            shown: chat.offer === "hints" && !(bubble.field === "chat" ? bubble.input.displayText : bubble.draft)
+
+                            Hint {
+                                text: bubble.words.hint_computer
+                                onPushed: bubble.pet.ask(text)
+                            }
+                            Hint {
+                                visible: bubble.pet.sky !== ""
+                                text: bubble.words.hint_outside
+                                onPushed: bubble.pet.ask(text)
+                            }
+                            Hint {
+                                text: bubble.words.hint_day
+                                onPushed: bubble.pet.ask(text)
+                            }
+                        }
+                        Fading {
+                            shown: chat.offer === "retry"
+
+                            Hint {
+                                text: bubble.words.retry
+                                onPushed: bubble.pet.askAgain()
+                            }
+                        }
+                        Fading {
+                            shown: chat.offer === "new_key"
+
+                            Hint {
+                                text: bubble.words.new_key
+                                onPushed: bubble.changeKey()
+                            }
+                        }
+                        Fading {
+                            shown: chat.keyless
+
+                            Label {
+                                width: content.width
+                                wrapMode: Text.WordWrap
+                                text: bubble.words.key_about
+                                color: bubble.soft
+                            }
+                            Hint {
+                                text: bubble.words.add_key
+                                onPushed: bubble.changeKey()
+                            }
+                        }
+                    }
+                    Field {
+                        width: content.width
+                        purpose: "chat"
+                        name: bubble.words.write
+                        hint: name
+                        value: bubble.draft
+                        sends: true
+                        enabled: !chat.keyless
+                        opacity: chat.keyless ? 0 : 1
+                        onSent: bubble.send()
+
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: 120
+                            }
+                        }
+                    }
+                }
+                Page {
+                    id: money
+
+                    current: pages.current === "rates"
+
+                    Repeater {
+                        model: bubble.pet.rateNames.length
+                        Rate {}
+                    }
+                    Row {
+                        height: 17
+                        spacing: 4
+
+                        Label {
+                            height: 17
+                            verticalAlignment: Text.AlignVCenter
+                            text: bubble.pet.ratesNote
+                            color: bubble.soft
+                            font.pixelSize: 11
+                        }
+                        Label {
+                            visible: source.visible
+                            height: 17
+                            verticalAlignment: Text.AlignVCenter
+                            text: bubble.words.data_by
+                            color: bubble.soft
+                            font.pixelSize: 11
+                        }
+                        Link {
+                            id: source
+
+                            visible: bubble.pet.rateNames.length > 0
+                            text: "Frankfurter"
+                            target: "https://frankfurter.dev/"
+                        }
                     }
                     Label {
                         visible: source.visible
                         height: 17
                         verticalAlignment: Text.AlignVCenter
-                        text: bubble.words.data_by
+                        text: bubble.words.graph_about
                         color: bubble.soft
                         font.pixelSize: 11
                     }
-                    Link {
-                        id: source
-
-                        visible: bubble.pet.rateNames.length > 0
-                        text: "Frankfurter"
-                        target: "https://frankfurter.dev/"
-                    }
-                }
-                Label {
-                    visible: source.visible
-                    height: 17
-                    verticalAlignment: Text.AlignVCenter
-                    text: bubble.words.graph_about
-                    color: bubble.soft
-                    font.pixelSize: 11
                 }
             }
         }
         Row {
-            visible: !bubble.settingsShown && (bubble.pet.agentsShown || bubble.pet.ratesShown)
+            visible: !bubble.settingsShown && (bubble.pet.agentsShown || bubble.pet.ratesShown || bubble.pet.chatShown)
             topPadding: 3
             spacing: 16
 
@@ -792,6 +1131,12 @@ Item {
                 current: pages.current === "rates"
                 onPushed: pages.wanted = "rates"
             }
+            Tab {
+                visible: bubble.pet.chatShown
+                text: bubble.words.chat
+                current: pages.current === "chat"
+                onPushed: pages.wanted = "chat"
+            }
         }
         Column {
             id: options
@@ -804,16 +1149,24 @@ Item {
             readonly property int agents: 9
             /// And on the one about exchange rates.
             readonly property int rates: 13
+            /// The switch for the chat.
+            readonly property int chat: 18
+            /// The first one on the page about Peeko's personality.
+            readonly property int traits: 19
             property int page: 0
             property bool sure: false
+            /// The same for the key.
+            property bool keySure: false
 
             visible: bubble.settingsShown
             onVisibleChanged: {
-                page = 0;
+                page = bubble.toKey && visible ? 5 : 0;
+                bubble.toKey = false;
                 sure = false;
             }
             onPageChanged: {
                 sure = false;
+                keySure = false;
                 bubble.stopTyping();
             }
             spacing: parent.spacing
@@ -822,10 +1175,10 @@ Item {
                 // Only the number, so that other words do not make new rows under the pointer
                 model: bubble.pet.settingNames.length
                 Option {
-                    visible: options.page === (index < options.split ? 0 : index < options.rain ? 1 : index < options.agents ? -1 : index < options.rates ? 3 : 4)
+                    visible: options.page === (index < options.split ? 0 : index < options.rain ? 1 : index < options.agents ? -1 : index < options.rates ? 3 : index < options.chat ? 4 : index < options.traits ? 5 : 6)
                         // What to tell matters only while it watches
                         && (index <= options.agents || index >= options.rates || bubble.pet.agentsShown)
-                        && (index <= options.rates || bubble.pet.ratesShown)
+                        && (index <= options.rates || index >= options.chat || bubble.pet.ratesShown)
                 }
             }
             Label {
@@ -865,8 +1218,116 @@ Item {
                     target: "https://frankfurter.dev/"
                 }
             }
-            PlaceField {
+            Row {
+                visible: options.page === 5
+                height: 17
+
+                Label {
+                    width: 62
+                    text: bubble.words.key
+                    color: bubble.soft
+                    opacity: bubble.pet.chatShown ? 1 : 0
+
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: 120
+                        }
+                    }
+                    font.weight: Font.DemiBold
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Item {
+                    id: keyPlace
+
+                    readonly property bool asks: bubble.pet.chatShown && bubble.pet.keyState === "missing"
+                    width: 237
+                    height: 17
+
+                    Fading {
+                        shown: keyPlace.asks
+
+                        Field {
+                            width: keyPlace.width
+                            purpose: "key"
+                            name: bubble.words.key
+                            hint: bubble.words.paste_key
+                            sends: true
+                            onSent: bubble.saveKey()
+                        }
+                        // The field is taller than its row
+                        transform: Translate {
+                            y: -2
+                        }
+                    }
+                    Fading {
+                        shown: bubble.pet.chatShown && !keyPlace.asks
+
+                        Label {
+                            height: 17
+                            verticalAlignment: Text.AlignVCenter
+                            text: bubble.pet.keyState === "stored" ? bubble.words.key_stored : bubble.words.key_asking
+                            font.weight: Font.DemiBold
+                        }
+                    }
+                    Fading {
+                        anchors.right: parent.right
+                        shown: bubble.pet.chatShown && bubble.pet.keyState === "stored"
+
+                        Tab {
+                            text: options.keySure ? bubble.words.sure : bubble.words.forget_key
+                            onPushed: {
+                                if (options.keySure)
+                                    bubble.pet.forgetKey();
+                                options.keySure = !options.keySure;
+                            }
+                        }
+                    }
+                }
+            }
+            Label {
+                visible: options.page === 5
+                width: parent.width
+                height: 2 * 17 + options.spacing
+                wrapMode: Text.WordWrap
+                text: bubble.words.chat_about
+                color: bubble.soft
+                font.pixelSize: 11
+            }
+            Row {
+                visible: options.page === 5
+                spacing: 4
+
+                Label {
+                    height: 17
+                    verticalAlignment: Text.AlignVCenter
+                    text: bubble.words.get_key
+                    color: bubble.soft
+                    font.pixelSize: 11
+                }
+                Link {
+                    text: "Claude Console"
+                    target: "https://platform.claude.com/settings/keys"
+                }
+            }
+            Row {
                 visible: options.page === 2
+                height: 17
+
+                Label {
+                    width: 50
+                    text: bubble.words.city
+                    color: bubble.soft
+                    font.weight: Font.DemiBold
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Field {
+                    width: 249
+                    anchors.verticalCenter: parent.verticalCenter
+                    purpose: "place"
+                    name: bubble.words.city
+                    value: bubble.pet.placeName
+                    hint: bubble.words.no_city
+                }
             }
             Item {
                 visible: options.page === 2
@@ -939,46 +1400,72 @@ Item {
             }
             Item {
                 // All pages are as tall as the longest, so the tabs stay under the pointer
-                readonly property int rows: [0, 2, 1, 1, bubble.pet.ratesShown ? 0 : 1][options.page]
+                readonly property int rows: [0, 2, 1, 1, bubble.pet.ratesShown ? 0 : 1, 0, 0][options.page]
 
                 visible: rows > 0
                 width: 1
                 height: rows * 17 + (rows - 1) * options.spacing
             }
-            Row {
+            Column {
                 topPadding: 3
-                spacing: 12
-                Tab {
-                    text: bubble.words.habits
-                    current: options.page === 0
-                    onPushed: options.page = 0
+                width: parent.width
+                spacing: 3
+
+                Row {
+                    spacing: 16
+
+                    Tab {
+                        text: bubble.words.habits
+                        current: options.page === 0
+                        onPushed: options.page = 0
+                    }
+                    Tab {
+                        text: bubble.words.heat
+                        current: options.page === 1
+                        onPushed: options.page = 1
+                    }
+                    Tab {
+                        text: bubble.words.weather
+                        current: options.page === 2
+                        onPushed: options.page = 2
+                    }
+                    Tab {
+                        text: bubble.words.agents
+                        current: options.page === 3
+                        onPushed: options.page = 3
+                    }
                 }
-                Tab {
-                    text: bubble.words.heat
-                    current: options.page === 1
-                    onPushed: options.page = 1
-                }
-                Tab {
-                    text: bubble.words.weather
-                    current: options.page === 2
-                    onPushed: options.page = 2
-                }
-                Tab {
-                    text: bubble.words.agents
-                    current: options.page === 3
-                    onPushed: options.page = 3
-                }
-                Tab {
-                    text: bubble.words.rates
-                    current: options.page === 4
-                    onPushed: options.page = 4
-                }
-                Tab {
-                    text: options.sure ? bubble.words.sure : bubble.words.reset
-                    onPushed: {
-                        if (options.sure)
-                            bubble.pet.resetSettings();
-                        options.sure = !options.sure;
+                Item {
+                    width: parent.width
+                    height: 17
+
+                    Row {
+                        spacing: 16
+
+                        Tab {
+                            text: bubble.words.rates
+                            current: options.page === 4
+                            onPushed: options.page = 4
+                        }
+                        Tab {
+                            text: bubble.words.chat
+                            current: options.page === 5
+                            onPushed: options.page = 5
+                        }
+                        Tab {
+                            text: bubble.words.personality
+                            current: options.page === 6
+                            onPushed: options.page = 6
+                        }
+                    }
+                    Tab {
+                        anchors.right: parent.right
+                        text: options.sure ? bubble.words.sure : bubble.words.reset
+                        onPushed: {
+                            if (options.sure)
+                                bubble.pet.resetSettings();
+                            options.sure = !options.sure;
+                        }
                     }
                 }
             }
@@ -1012,8 +1499,14 @@ Item {
         opacity: current ? 1 : 0
 
         Behavior on opacity {
-            NumberAnimation {
-                duration: 120
+            SequentialAnimation {
+                PauseAnimation {
+                    // An answer reaches into the page and has to leave first
+                    duration: page !== chat && bubble.chatting ? 90 : 0
+                }
+                NumberAnimation {
+                    duration: 120
+                }
             }
         }
     }

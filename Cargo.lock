@@ -1271,6 +1271,7 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "peekoro-agents",
+ "peekoro-chat",
  "peekoro-core",
  "peekoro-rates",
  "peekoro-system",

@@ -207,6 +207,11 @@ say-chat-busy = Claude is swamped. Try again in a bit?
 say-chat-refused = I'd rather not answer that one.
 say-chat-lost = I lost my train of thought. Once more?
 
+say-chat-hello = I'm here. What's up?
+say-chat-thinking = Let me think...
+# On the page with the five traits
+say-chat-personality = Who should I be in a chat?
+
 ## Small lines on the pages
 
 note-no_sessions = No session is open.
@@ -262,6 +267,13 @@ set-first_rate = First
 set-second_rate = Second
 set-third_rate = Third
 set-tells_rates = Come out for
+set-chats = Chat with Claude
+# How Peeko is in a chat
+set-smarts = Smarts
+set-humor = Humor
+set-seriousness = Seriousness
+set-warmth = Warmth
+set-curiosity = Curiosity
 
 value-button = the button
 value-outside = any click
@@ -305,7 +317,30 @@ page-forget_city = Forget the city
 page-agents_about = Shows its open sessions and how much of your plan is used. I also look whether a last reply is a question. I keep and send none of it.
 page-rates_about = Daily reference rates of currencies and gold, from central banks. Shops and banks ask other prices.
 
-# Tabs. All six of the settings share one row, with room for about 34 characters.
+# The chat
+page-chat = Chat
+page-you = You:
+page-write = Write to Peeko
+page-send = Send
+# Questions to begin with. They are sent as they stand here.
+page-hint_computer = How is my computer?
+page-hint_outside = How is it outside?
+page-hint_day = What did you do today?
+page-retry = Try again
+page-add_key = Add a key
+page-new_key = Change the key
+page-key_about = I talk with an API key from your Claude account. Every answer costs that account a little. The key stays in your system's password store.
+page-personality = Personality
+page-key = Key
+page-paste_key = Click to paste it
+page-key_stored = in password store
+page-key_asking = Looking...
+page-forget_key = Delete key
+page-chat_about = What you write, how your computer is doing, the weather and the rates go to Claude. Your account pays for the answers.
+# A link follows
+page-get_key = Get a key at
+
+# Tabs. Those of the settings fill two rows, with room for about 34 characters each.
 page-computer = Computer
 page-agents = Agents
 page-rates = Rates

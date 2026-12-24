@@ -191,6 +191,10 @@ say-chat-busy = Claude'un işi başından aşkın. Birazdan?
 say-chat-refused = Buna cevap vermesem daha iyi.
 say-chat-lost = Lafın ucunu kaçırdım. Bir daha sorar mısın?
 
+say-chat-hello = Buradayım. Ne var ne yok?
+say-chat-thinking = Düşünüyorum...
+say-chat-personality = Sohbette nasıl biri olayım?
+
 ## Small lines on the pages
 
 note-no_sessions = Açık oturum yok.
@@ -244,6 +248,12 @@ set-first_rate = Birinci
 set-second_rate = İkinci
 set-third_rate = Üçüncü
 set-tells_rates = Kur için çık
+set-chats = Claude ile sohbet
+set-smarts = Zeka
+set-humor = Mizah
+set-seriousness = Ciddiyet
+set-warmth = Samimiyet
+set-curiosity = Merak
 
 value-button = düğmeyle
 value-outside = her tıkla
@@ -283,6 +293,26 @@ page-no_city = Seçmek için tıkla
 page-forget_city = Şehri unut
 page-agents_about = Claude'un açık oturumlarını ve planının ne kadarını kullandığını gösterir. Son cevap bir soru mu diye de bakarım. Hiçbirini saklamam, bir yere göndermem.
 page-rates_about = Döviz ve altının günlük referans kurları, merkez bankalarından. Bankalar ve dövizciler başka fiyat verir.
+
+page-chat = Sohbet
+page-you = Sen:
+page-write = Peeko'ya yaz
+page-send = Gönder
+page-hint_computer = Bilgisayarım nasıl?
+page-hint_outside = Dışarısı nasıl?
+page-hint_day = Bugün ne yaptın?
+page-retry = Tekrar dene
+page-add_key = Anahtar ekle
+page-new_key = Anahtarı değiştir
+page-key_about = Claude hesabından alacağın bir API anahtarıyla konuşurum. Her cevabın küçük bir ücreti var, o hesaptan düşer. Anahtar bilgisayarının parola kasasında durur.
+page-personality = Kişilik
+page-key = Anahtar
+page-paste_key = Yapıştırmak için tıkla
+page-key_stored = parola kasasında
+page-key_asking = Bakıyorum...
+page-forget_key = Anahtarı sil
+page-chat_about = Yazdıkların, bilgisayarının durumu, hava ve kurlar Claude'a gider. Cevapların ücreti hesabından düşer.
+page-get_key = Anahtar almak için:
 
 page-computer = Bilgisayar
 page-agents = Agent'lar

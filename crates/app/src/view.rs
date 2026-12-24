@@ -7,8 +7,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QRectF, QString, QStringList, QVariant};
+use peekoro_chat::Key;
 use peekoro_core::acts::Act;
 use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
+use peekoro_core::chat::{Access, Chat, Offer, Sight, Trouble};
 use peekoro_core::news::Reporter;
 use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
 use peekoro_core::placement::top_margin;
@@ -21,6 +23,7 @@ use peekoro_core::words::{Language, Text, Words, two_letters};
 use peekoro_weather::Found;
 
 use crate::agents::{self, Agents};
+use crate::conversation::{self, Conversation};
 use crate::exchange::Exchange;
 use crate::forecasts::{Forecasts, Report};
 use crate::readings::{Reading, Readings};
@@ -30,6 +33,7 @@ use crate::storage;
 const SPRITE_SCALE: f64 = 3.0;
 static ASKING: Text = Text::new("say-asking");
 static NOT_SAVED: Text = Text::new("say-not_saved");
+static PERSONALITY: Text = Text::new("say-chat-personality");
 /// After a stall, continue from where it was instead of leaping ahead.
 const LONGEST_TICK: Duration = Duration::from_millis(100);
 /// Frames to wait until the window has surely taken over the pointer. The first one may have
@@ -154,6 +158,16 @@ pub mod ffi {
         /// One digit from 0 to 4 for each of the last days.
         #[qproperty(QStringList, rate_graphs, READ, NOTIFY)]
         #[qproperty(QString, rates_note, READ, NOTIFY)]
+        #[qproperty(bool, chat_shown, READ, NOTIFY)]
+        /// What the user has asked last, until it is forgotten.
+        #[qproperty(QString, chat_question, READ, NOTIFY)]
+        /// What there is to click on: hints, retry, add_key, new_key or nothing.
+        #[qproperty(QString, chat_offer, READ, NOTIFY)]
+        #[qproperty(bool, thinking, READ, NOTIFY)]
+        /// What is known about the key: asking, stored or missing.
+        #[qproperty(QString, key_state, READ, NOTIFY)]
+        /// Percent, in the order of the settings.
+        #[qproperty(QStringList, traits, READ, NOTIFY)]
         /// Height on the screen edge, 0 = top, 1 = bottom.
         #[qproperty(f64, anchor, READ, NOTIFY)]
         #[qproperty(bool, closes_outside, READ, NOTIFY)]
@@ -207,6 +221,24 @@ pub mod ffi {
         #[qinvokable]
         fn look_at_agents(&self);
 
+        /// The page with words of its own that is open: chat, key, personality or none.
+        #[qinvokable]
+        fn look_at(self: Pin<&mut Self>, page: &QString);
+
+        /// Whether the question was taken.
+        #[qinvokable]
+        fn ask(self: Pin<&mut Self>, text: &QString) -> bool;
+
+        /// Tries again what has just failed.
+        #[qinvokable]
+        fn ask_again(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn save_key(self: Pin<&mut Self>, text: &QString);
+
+        #[qinvokable]
+        fn forget_key(self: Pin<&mut Self>);
+
         #[qinvokable]
         fn tap(self: Pin<&mut Self>);
 
@@ -227,6 +259,15 @@ pub mod ffi {
     }
 
     impl cxx_qt::Threading for PetView {}
+}
+
+/// The pages on which Peeko says something else than usual.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Usual,
+    Chat,
+    Key,
+    Personality,
 }
 
 pub struct PetViewRust {
@@ -286,6 +327,12 @@ pub struct PetViewRust {
     rate_changes: QStringList,
     rate_graphs: QStringList,
     rates_note: QString,
+    chat_shown: bool,
+    chat_question: QString,
+    chat_offer: QString,
+    thinking: bool,
+    key_state: QString,
+    traits: QStringList,
     anchor: f64,
     closes_outside: bool,
     bubble: QRectF,
@@ -313,6 +360,9 @@ pub struct PetViewRust {
     /// The last question about them had no answer.
     rates_missing: bool,
     reporter: Reporter,
+    page: Page,
+    chat: Chat,
+    conversation: Option<Conversation>,
     /// The last change could not be written down.
     not_saved: bool,
 
@@ -356,6 +406,12 @@ fn shown(language: &Words, settings: &Settings) -> QStringList {
             .iter()
             .map(|&s| language.say(&settings.shown(s))),
     )
+}
+
+fn traits(settings: &Settings) -> QStringList {
+    let is = settings.personality;
+    let values = [is.smarts, is.humor, is.seriousness, is.warmth, is.curiosity];
+    list(values.iter().map(u8::to_string))
 }
 
 fn list(texts: impl Iterator<Item = String>) -> QStringList {
@@ -457,6 +513,12 @@ impl Default for PetViewRust {
             rate_changes: QStringList::default(),
             rate_graphs: QStringList::default(),
             rates_note: QString::default(),
+            chat_shown: settings.chats,
+            chat_question: QString::default(),
+            chat_offer: QString::default(),
+            thinking: false,
+            key_state: QString::default(),
+            traits: traits(&settings),
             anchor: settings.anchor(),
             closes_outside: settings.closing == Closing::Outside,
             bubble: QRectF::default(),
@@ -479,6 +541,9 @@ impl Default for PetViewRust {
             rates: Rates::default(),
             rates_missing: false,
             reporter,
+            page: Page::Usual,
+            chat: Chat::default(),
+            conversation: None,
             not_saved: false,
             pet,
             speech: Speech::default(),
@@ -532,7 +597,8 @@ impl ffi::PetView {
 
     fn show_settings(mut self: Pin<&mut Self>, open: bool) {
         let mut rust = self.as_mut().rust_mut();
-        rust.pet.set_attentive(open);
+        let busy = open || rust.page == Page::Chat;
+        rust.pet.set_attentive(busy);
         rust.not_saved = false;
         if rust.settings_open != open {
             rust.settings_open = open;
@@ -670,6 +736,116 @@ impl ffi::PetView {
         }
     }
 
+    fn look_at(mut self: Pin<&mut Self>, page: &QString) {
+        let page = match page.to_string().as_str() {
+            "chat" => Page::Chat,
+            "key" => Page::Key,
+            "personality" => Page::Personality,
+            _ => Page::Usual,
+        };
+        let mut rust = self.as_mut().rust_mut();
+        rust.page = page;
+        let busy = rust.settings_open || page == Page::Chat;
+        rust.pet.set_attentive(busy);
+        self.as_mut().look_for_key();
+        self.publish();
+    }
+
+    /// Only once a page needs it, because the system may ask the user to unlock the store.
+    fn look_for_key(mut self: Pin<&mut Self>) {
+        let needed = self.settings.chats && matches!(self.page, Page::Chat | Page::Key);
+        // Still unknown with the thread running means that it is just being asked
+        if needed && self.chat.access() == Access::Unknown && self.conversation.is_none() {
+            self.as_mut().tell(Conversation::look);
+        }
+    }
+
+    fn tell(mut self: Pin<&mut Self>, job: impl FnOnce(&Conversation)) {
+        if self.conversation.is_none() {
+            let thread = self.qt_thread();
+            let conversation = Conversation::start(move |report| {
+                let _ = thread.queue(move |view| view.listen(report));
+            });
+            self.as_mut().rust_mut().conversation = Some(conversation);
+        }
+        if let Some(conversation) = &self.conversation {
+            job(conversation);
+        }
+    }
+
+    fn listen(mut self: Pin<&mut Self>, report: conversation::Report) {
+        if !self.settings.chats {
+            // Came too late
+            return;
+        }
+        let mut rust = self.as_mut().rust_mut();
+        match report {
+            conversation::Report::Key(key) => rust.chat.learn_access(key),
+            conversation::Report::Answer(number, answer) => rust.chat.answer(number, answer, now()),
+        }
+        self.publish();
+    }
+
+    fn ask(mut self: Pin<&mut Self>, text: &QString) -> bool {
+        if !self.settings.chats {
+            return false;
+        }
+        let mut rust = self.as_mut().rust_mut();
+        let rust = &mut *rust;
+        let settings = rust.settings;
+        let rates = settings.rates_in;
+        let rates = rates.map(|home| rust.rates.rows(home, &settings.rates));
+        let sight = Sight {
+            vitals: rust.vitals,
+            weather: rust.weather.as_ref(),
+            rates: rates.as_deref().unwrap_or_default(),
+            now: now(),
+        };
+        let asked = rust
+            .chat
+            .ask(&text.to_string(), settings.personality, &sight);
+        let Some((number, question)) = asked else {
+            return false;
+        };
+        self.as_mut().tell(|to| to.ask(number, question));
+        self.publish();
+        true
+    }
+
+    fn ask_again(mut self: Pin<&mut Self>) {
+        let question = QString::from(self.chat.asked());
+        if !question.is_empty() {
+            self.ask(&question);
+        } else if self.settings.chats {
+            self.as_mut().rust_mut().chat.await_access();
+            self.as_mut().tell(Conversation::look);
+            self.publish();
+        }
+    }
+
+    fn save_key(mut self: Pin<&mut Self>, text: &QString) {
+        let text = text.to_string();
+        if !self.settings.chats || text.trim().is_empty() {
+            return;
+        }
+        if let Some(key) = Key::new(&text) {
+            self.as_mut().rust_mut().chat.await_access();
+            self.as_mut().tell(|to| to.save(key));
+        } else {
+            let refused = Err(Trouble::BadKey);
+            self.as_mut().rust_mut().chat.learn_access(refused);
+        }
+        self.publish();
+    }
+
+    fn forget_key(mut self: Pin<&mut Self>) {
+        if self.settings.chats {
+            self.as_mut().rust_mut().chat.await_access();
+            self.as_mut().tell(Conversation::forget);
+            self.publish();
+        }
+    }
+
     fn apply(mut self: Pin<&mut Self>, settings: Settings) {
         if self.settings == settings {
             return;
@@ -685,6 +861,10 @@ impl ffi::PetView {
         let mut rust = self.as_mut().rust_mut();
         rust.settings = settings;
         rust.pet.configure(settings);
+        if !settings.chats {
+            rust.chat = Chat::default();
+            rust.conversation = None;
+        }
         if turned {
             rust.sessions = None;
             rust.limits.clear();
@@ -695,6 +875,7 @@ impl ffi::PetView {
             }
         }
         self.as_mut().write_down();
+        self.as_mut().look_for_key();
         self.as_mut().publish();
         if self.wanted_language() != self.spoken {
             self.language_chosen();
@@ -843,7 +1024,7 @@ impl ffi::PetView {
             rust.speech.begin();
             rust.vitals = Vitals::default();
             self.as_mut().show_settings(false);
-        } else if !out && self.settings_open {
+        } else if !out && (self.settings_open || self.page == Page::Chat) {
             // The page itself stays until the bubble has faded out
             self.as_mut().rust_mut().pet.set_attentive(false);
         }
@@ -880,8 +1061,10 @@ impl ffi::PetView {
             topics.extend(rates::acts(&rust.rates.rows(home, &settings.rates)));
         }
         rust.pet.follow(topics);
+        rust.chat.expire(now);
         let out = rust.pet.is_out();
-        let heard = out && !rust.settings_open && rust.speech.tells_news();
+        let usual = !rust.settings_open && rust.page == Page::Usual;
+        let heard = out && usual && rust.speech.tells_news();
         let outlook = weather.and_then(|weather| weather.news(now));
         rust.reporter.let_weather_first(outlook.is_some());
         let jump = settings.rates_in;
@@ -1028,6 +1211,26 @@ impl ffi::PetView {
             update!(rates_note, rates_note_changed, note);
         }
 
+        update!(chat_shown, chat_shown_changed, settings.chats);
+        update!(traits, traits_changed, traits(&settings));
+        let question = QString::from(self.chat.asked());
+        update!(chat_question, chat_question_changed, question);
+        let offer = match self.chat.offer() {
+            Offer::Nothing => "",
+            Offer::Hints => "hints",
+            Offer::Retry => "retry",
+            Offer::AddKey => "add_key",
+            Offer::NewKey => "new_key",
+        };
+        update!(chat_offer, chat_offer_changed, QString::from(offer));
+        update!(thinking, thinking_changed, self.chat.is_thinking());
+        let key = match self.chat.access() {
+            Access::Unknown => "asking",
+            Access::Stored => "stored",
+            Access::Missing(_) => "missing",
+        };
+        update!(key_state, key_state_changed, QString::from(key));
+
         update!(place_name, place_name_changed, name_of(self.place.as_ref()));
         let weather = self.weather.as_ref().filter(|w| w.is_fresh(now()));
         let sky = weather.map_or("", sky_name);
@@ -1044,8 +1247,16 @@ impl ffi::PetView {
         let asleep = vitals.gpu == Some(Gpu::Asleep);
         if self.preparing {
             // While the bubble fades out it keeps what it said last
+            let own = match self.page {
+                Page::Usual => None,
+                Page::Chat => Some(self.chat.line()),
+                Page::Key => self.chat.key_line(),
+                Page::Personality => Some(PERSONALITY.clone()),
+            };
             let line = if self.not_saved {
                 &NOT_SAVED
+            } else if let Some(own) = &own {
+                own
             } else {
                 let asking = self.settings_open.then_some(&ASKING);
                 self.speech.line(asking.or(self.pet.aside()))

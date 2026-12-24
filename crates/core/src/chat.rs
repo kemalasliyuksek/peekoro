@@ -17,7 +17,9 @@ const REMEMBERED: usize = 10;
 /// Characters of a question. The rest is left out.
 pub const LONGEST_QUESTION: usize = 500;
 /// The rules ask for 160 characters. This only keeps an answer that ignores them in the bubble.
-const LONGEST_ANSWER: usize = 280;
+const LONGEST_ANSWER: usize = 220;
+/// Seconds after which a conversation is over.
+const FORGOTTEN_AFTER: u64 = 10 * 60;
 
 /// How strong each side of Peeko is, in percent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -271,6 +273,171 @@ impl Trouble {
     }
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+enum State {
+    #[default]
+    Quiet,
+    Thinking,
+    Answered(String),
+    Failed(Trouble),
+}
+
+/// What is known about the user's key.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Access {
+    #[default]
+    Unknown,
+    Stored,
+    /// There is none, or something is wrong with it.
+    Missing(Option<Trouble>),
+}
+
+/// What the user can click on instead of writing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Offer {
+    Nothing,
+    /// Questions to begin with
+    Hints,
+    Retry,
+    AddKey,
+    NewKey,
+}
+
+/// The page on which the user talks with Peeko.
+#[derive(Debug, Default)]
+pub struct Chat {
+    talk: Talk,
+    state: State,
+    asked: String,
+    access: Access,
+    /// Tells an answer from one to an older question.
+    number: u64,
+    /// When something happened last, in seconds since 1970.
+    last: u64,
+}
+
+impl Chat {
+    /// What to ask and the number its answer needs. Nothing while another question is open.
+    pub fn ask(
+        &mut self,
+        text: &str,
+        personality: Personality,
+        sight: &Sight,
+    ) -> Option<(u64, Question)> {
+        if self.is_thinking() {
+            return None;
+        }
+        self.expire(sight.now);
+        let question = self.talk.ask(text, personality, sight)?;
+        self.asked = asked(text)?;
+        self.state = State::Thinking;
+        self.last = sight.now;
+        self.number += 1;
+        Some((self.number, question))
+    }
+
+    pub fn answer(&mut self, number: u64, answer: Result<String, Trouble>, now: u64) {
+        if number != self.number || !self.is_thinking() {
+            return;
+        }
+        self.last = now;
+        self.state = match answer {
+            Ok(answer) => {
+                self.access = Access::Stored;
+                self.talk.answered(&self.asked, &answer);
+                State::Answered(answer)
+            }
+            Err(trouble) => {
+                match trouble {
+                    Trouble::NoKey => self.access = Access::Missing(None),
+                    Trouble::BadKey | Trouble::NoWallet => {
+                        self.access = Access::Missing(Some(trouble));
+                    }
+                    _ => {}
+                }
+                State::Failed(trouble)
+            }
+        };
+    }
+
+    /// What the system's password store has said: whether there is a key.
+    pub fn learn_access(&mut self, key: Result<bool, Trouble>) {
+        self.access = match key {
+            Ok(true) => Access::Stored,
+            Ok(false) => Access::Missing(None),
+            Err(trouble) => Access::Missing(Some(trouble)),
+        };
+        let about_key = matches!(
+            self.state,
+            State::Failed(Trouble::NoKey | Trouble::BadKey | Trouble::NoWallet)
+        );
+        if about_key {
+            self.state = State::Quiet;
+            self.asked.clear();
+        }
+    }
+
+    /// While the password store is asked.
+    pub fn await_access(&mut self) {
+        self.access = Access::Unknown;
+    }
+
+    pub fn access(&self) -> Access {
+        self.access
+    }
+
+    /// Forgets a conversation that has been over for a while.
+    pub fn expire(&mut self, now: u64) {
+        if !self.is_thinking() && now.abs_diff(self.last) >= FORGOTTEN_AFTER {
+            self.talk = Talk::default();
+            self.state = State::Quiet;
+            self.asked.clear();
+        }
+    }
+
+    pub fn is_thinking(&self) -> bool {
+        self.state == State::Thinking
+    }
+
+    /// What was asked last.
+    pub fn asked(&self) -> &str {
+        &self.asked
+    }
+
+    pub fn line(&self) -> Text {
+        match (&self.state, self.access) {
+            (State::Thinking, _) => Text::new("say-chat-thinking"),
+            (State::Answered(answer), _) => Text::Exactly(answer.clone()),
+            (State::Failed(trouble), _) => trouble.text(),
+            (State::Quiet, Access::Missing(trouble)) => trouble.unwrap_or(Trouble::NoKey).text(),
+            (State::Quiet, _) => Text::new("say-chat-hello"),
+        }
+    }
+
+    /// What is wrong with the key, for the page on which it can be changed.
+    pub fn key_line(&self) -> Option<Text> {
+        match self.access {
+            Access::Missing(trouble) => trouble.map(Trouble::text),
+            _ => None,
+        }
+    }
+
+    pub fn offer(&self) -> Offer {
+        let trouble = match (&self.state, self.access) {
+            (State::Thinking | State::Answered(_), _) => return Offer::Nothing,
+            (State::Failed(trouble), _) => *trouble,
+            (State::Quiet, Access::Missing(trouble)) => trouble.unwrap_or(Trouble::NoKey),
+            (State::Quiet, _) => return Offer::Hints,
+        };
+        match trouble {
+            Trouble::NoKey => Offer::AddKey,
+            Trouble::BadKey => Offer::NewKey,
+            Trouble::Refused => Offer::Nothing,
+            _ => Offer::Retry,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -409,6 +576,76 @@ mod tests {
         assert_eq!(messages[0], (Speaker::User, "question 3".into()));
         assert_eq!(messages[1], (Speaker::Peeko, "answer 3".into()));
         assert_eq!(messages.last().unwrap().1, "And now?");
+    }
+
+    fn put(chat: &mut Chat, text: &str, now: u64) -> Option<(u64, Question)> {
+        let sight = Sight {
+            now,
+            ..Sight::default()
+        };
+        chat.ask(text, Personality::default(), &sight)
+    }
+
+    #[test]
+    fn a_chat_goes_from_question_to_answer() {
+        let mut chat = Chat::default();
+        assert_eq!(chat.offer(), Offer::Hints);
+        assert!(put(&mut chat, " ", 1000).is_none());
+        let (number, _) = put(&mut chat, " Hi ", 1000).unwrap();
+        assert!(chat.is_thinking());
+        assert_eq!(chat.asked(), "Hi");
+        assert!(put(&mut chat, "Hello?", 1000).is_none(), "one at a time");
+        chat.answer(number + 1, Ok("To nobody".into()), 1001);
+        assert!(chat.is_thinking());
+        chat.answer(number, Ok("Hey!".into()), 1001);
+        assert_eq!(chat.line(), Text::Exactly("Hey!".into()));
+        assert_eq!(chat.offer(), Offer::Nothing);
+        let (_, question) = put(&mut chat, "More", 1002).unwrap();
+        assert_eq!(question.messages.len(), 3);
+    }
+
+    #[test]
+    fn a_failed_question_can_be_asked_again_and_is_sent_once() {
+        let mut chat = Chat::default();
+        let (number, _) = put(&mut chat, "Hi", 1000).unwrap();
+        chat.answer(number, Err(Trouble::Offline), 1001);
+        assert_eq!(chat.line(), Trouble::Offline.text());
+        assert_eq!(chat.offer(), Offer::Retry);
+        let again = chat.asked().to_owned();
+        let (_, question) = put(&mut chat, &again, 1002).unwrap();
+        assert_eq!(question.messages, [(Speaker::User, "Hi".into())]);
+    }
+
+    #[test]
+    fn a_conversation_is_forgotten_after_a_while() {
+        let mut chat = Chat::default();
+        let (number, _) = put(&mut chat, "Hi", 1000).unwrap();
+        chat.expire(1000 + 2 * FORGOTTEN_AFTER);
+        assert!(chat.is_thinking());
+        chat.answer(number, Ok("Hey!".into()), 1001);
+        chat.expire(1000 + FORGOTTEN_AFTER);
+        assert_eq!(chat.asked(), "Hi");
+        let later = 1001 + FORGOTTEN_AFTER;
+        let (_, question) = put(&mut chat, "Again", later).unwrap();
+        assert_eq!(question.messages.len(), 1);
+    }
+
+    #[test]
+    fn a_key_that_does_not_fit_is_asked_for_until_there_is_another() {
+        let mut chat = Chat::default();
+        chat.learn_access(Ok(false));
+        assert_eq!(chat.line(), Trouble::NoKey.text());
+        assert_eq!((chat.offer(), chat.key_line()), (Offer::AddKey, None));
+        chat.learn_access(Ok(true));
+        assert_eq!(chat.offer(), Offer::Hints);
+        let (number, _) = put(&mut chat, "Hi", 1000).unwrap();
+        chat.answer(number, Err(Trouble::BadKey), 1001);
+        assert_eq!(chat.offer(), Offer::NewKey);
+        assert_eq!(chat.key_line(), Some(Trouble::BadKey.text()));
+        chat.expire(1001 + FORGOTTEN_AFTER);
+        assert_eq!(chat.offer(), Offer::NewKey, "still does not fit");
+        chat.learn_access(Ok(true));
+        assert_eq!((chat.offer(), chat.key_line()), (Offer::Hints, None));
     }
 
     #[test]

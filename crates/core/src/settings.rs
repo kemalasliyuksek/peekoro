@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use crate::chat::{Personality, STEP};
 use crate::placement::DEFAULT_ANCHOR;
 use crate::rates::{CURRENCIES, EUR, GOLD, Money, USD};
 use crate::words::{Language, Text};
@@ -64,6 +65,8 @@ impl Done {
 const POSITION: Range = Range(5, 95, 5);
 /// Degrees Celsius.
 const LIMIT: Range = Range(80, 100, 1);
+/// Percent
+const TRAIT: Range = Range(0, 100, STEP);
 
 /// Lowest, highest, step
 #[derive(Clone, Copy)]
@@ -156,6 +159,19 @@ fn shown_money(value: Option<Money>) -> Text {
     value.map_or(Text::new("value-nothing"), Money::name)
 }
 
+fn shown_percent(value: u8) -> Text {
+    Text::new("percent").number("n", value)
+}
+
+fn step_trait(value: &mut u8, up: bool) {
+    *value = TRAIT.step(*value, up);
+}
+
+/// Only the steps that have words in `persona/traits`.
+fn read_trait(text: &str) -> Option<u8> {
+    TRAIT.read(text).filter(|value| value.is_multiple_of(STEP))
+}
+
 const SYSTEM: &str = "system";
 
 fn turn_language(value: Option<Language>, up: bool) -> Option<Language> {
@@ -193,10 +209,16 @@ pub enum Setting {
     SecondRate,
     ThirdRate,
     TellsRates,
+    Chats,
+    Smarts,
+    Humor,
+    Seriousness,
+    Warmth,
+    Curiosity,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 18] = [
+    pub const ALL: [Setting; 24] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -215,6 +237,12 @@ impl Setting {
         Setting::SecondRate,
         Setting::ThirdRate,
         Setting::TellsRates,
+        Setting::Chats,
+        Setting::Smarts,
+        Setting::Humor,
+        Setting::Seriousness,
+        Setting::Warmth,
+        Setting::Curiosity,
     ];
 
     fn key(self) -> &'static str {
@@ -237,6 +265,12 @@ impl Setting {
             Setting::SecondRate => "second_rate",
             Setting::ThirdRate => "third_rate",
             Setting::TellsRates => "tells_rates",
+            Setting::Chats => "chats",
+            Setting::Smarts => "smarts",
+            Setting::Humor => "humor",
+            Setting::Seriousness => "seriousness",
+            Setting::Warmth => "warmth",
+            Setting::Curiosity => "curiosity",
         }
     }
 
@@ -260,6 +294,12 @@ impl Setting {
             Setting::SecondRate => "set-second_rate",
             Setting::ThirdRate => "set-third_rate",
             Setting::TellsRates => "set-tells_rates",
+            Setting::Chats => "set-chats",
+            Setting::Smarts => "set-smarts",
+            Setting::Humor => "set-humor",
+            Setting::Seriousness => "set-seriousness",
+            Setting::Warmth => "set-warmth",
+            Setting::Curiosity => "set-curiosity",
         })
     }
 }
@@ -292,6 +332,10 @@ pub struct Settings {
     pub rates: [Option<Money>; 3],
     /// Whether it comes out by itself when one of them changed a lot.
     pub tells_rates: bool,
+    /// Whether the user can chat with Peeko, which asks Claude.
+    pub chats: bool,
+    /// How it is in a chat.
+    pub personality: Personality,
 }
 
 impl Default for Settings {
@@ -315,6 +359,8 @@ impl Default for Settings {
             rates_in: None,
             rates: [Some(USD), Some(EUR), Some(GOLD)],
             tells_rates: true,
+            chats: false,
+            personality: Personality::default(),
         }
     }
 }
@@ -362,6 +408,12 @@ impl Settings {
             Setting::SecondRate => shown_money(self.rates[1]),
             Setting::ThirdRate => shown_money(self.rates[2]),
             Setting::TellsRates => Text::new(RATES[find(RATES, self.tells_rates)].2),
+            Setting::Chats => Text::new(SWITCH[find(SWITCH, self.chats)].2),
+            Setting::Smarts => shown_percent(self.personality.smarts),
+            Setting::Humor => shown_percent(self.personality.humor),
+            Setting::Seriousness => shown_percent(self.personality.seriousness),
+            Setting::Warmth => shown_percent(self.personality.warmth),
+            Setting::Curiosity => shown_percent(self.personality.curiosity),
         }
     }
 
@@ -386,6 +438,12 @@ impl Settings {
             Setting::SecondRate => self.rates[1] = turn_money(self.rates[1], true, up),
             Setting::ThirdRate => self.rates[2] = turn_money(self.rates[2], true, up),
             Setting::TellsRates => self.tells_rates = turn(RATES, self.tells_rates, up),
+            Setting::Chats => self.chats = turn(SWITCH, self.chats, up),
+            Setting::Smarts => step_trait(&mut self.personality.smarts, up),
+            Setting::Humor => step_trait(&mut self.personality.humor, up),
+            Setting::Seriousness => step_trait(&mut self.personality.seriousness, up),
+            Setting::Warmth => step_trait(&mut self.personality.warmth, up),
+            Setting::Curiosity => step_trait(&mut self.personality.curiosity, up),
         }
     }
 
@@ -431,6 +489,12 @@ impl Settings {
             Setting::SecondRate => put(&mut self.rates[1], read_money(value)),
             Setting::ThirdRate => put(&mut self.rates[2], read_money(value)),
             Setting::TellsRates => put(&mut self.tells_rates, read(RATES, value)),
+            Setting::Chats => put(&mut self.chats, read(SWITCH, value)),
+            Setting::Smarts => put(&mut self.personality.smarts, read_trait(value)),
+            Setting::Humor => put(&mut self.personality.humor, read_trait(value)),
+            Setting::Seriousness => put(&mut self.personality.seriousness, read_trait(value)),
+            Setting::Warmth => put(&mut self.personality.warmth, read_trait(value)),
+            Setting::Curiosity => put(&mut self.personality.curiosity, read_trait(value)),
         }
     }
 
@@ -459,6 +523,12 @@ impl Settings {
                     Setting::SecondRate => written_money(self.rates[1]),
                     Setting::ThirdRate => written_money(self.rates[2]),
                     Setting::TellsRates => RATES[find(RATES, self.tells_rates)].1.into(),
+                    Setting::Chats => self.chats.to_string(),
+                    Setting::Smarts => self.personality.smarts.to_string(),
+                    Setting::Humor => self.personality.humor.to_string(),
+                    Setting::Seriousness => self.personality.seriousness.to_string(),
+                    Setting::Warmth => self.personality.warmth.to_string(),
+                    Setting::Curiosity => self.personality.curiosity.to_string(),
                 };
                 format!("{} = {value}\n", setting.key())
             })
@@ -509,6 +579,21 @@ mod tests {
         assert_eq!(Settings::parse("rates_in = \"XAU\"").rates_in, None);
         assert_eq!(Settings::parse("first_rate = \"none\"").rates[0], None);
         assert_eq!(Settings::parse("first_rate = \"XXX\"").rates[0], Some(USD));
+    }
+
+    #[test]
+    fn a_trait_keeps_to_its_steps() {
+        let mut settings = Settings::parse("humor = 60\nwarmth = 75\ncuriosity = 125");
+        let expected = Personality {
+            warmth: 75,
+            ..Personality::default()
+        };
+        assert_eq!(settings.personality, expected);
+        for _ in 0..9 {
+            settings.step(Setting::Humor, false);
+        }
+        assert_eq!(settings.personality.humor, 0);
+        assert!(!Settings::default().chats, "off until the user wants it");
     }
 
     #[test]

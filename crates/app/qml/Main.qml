@@ -126,7 +126,8 @@ QtObject {
 
             focus: true
             readOnly: !bubble.typing
-            maximumLength: 60
+            maximumLength: bubble.longest
+            echoMode: bubble.field === "key" ? TextInput.Password : TextInput.Normal
             Keys.onEscapePressed: bubble.stopTyping()
         }
     }
