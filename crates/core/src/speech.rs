@@ -119,9 +119,14 @@ impl Speech {
         self.tip = tip;
     }
 
+    /// Whether nothing is new, neither about agents or rates nor about the weather.
+    pub fn is_quiet(&self) -> bool {
+        self.news.is_none() && self.outlook.is_none()
+    }
+
     /// Whether there is nothing to say but how calm it is.
     pub fn is_free(&self) -> bool {
-        self.subject() == Some(Subject::Calm) && self.news.is_none() && self.outlook.is_none()
+        self.subject() == Some(Subject::Calm) && self.is_quiet()
     }
 
     /// Whether there is room for news besides the computer's own troubles.

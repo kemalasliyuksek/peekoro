@@ -373,6 +373,13 @@ impl Default for Pet {
     }
 }
 
+/// How far Peeko reaches into the screen while it looks around the edge.
+pub fn peek_reach() -> i32 {
+    let shapes = frames(Mood::Calm, Sheet::Peek).iter().copied().flatten();
+    let left = shapes.map(|&(x, ..)| x).min();
+    PEEK_WIDTH - left.unwrap_or(0)
+}
+
 impl Pet {
     /// The seed decides what it comes up with.
     pub fn new(seed: u64) -> Self {
@@ -402,10 +409,30 @@ impl Pet {
         self.news = news.filter(|&(id, _)| id != self.shown_news);
     }
 
+    /// Looks around the edge to show something, or shows it in place of what it says there.
+    fn come_out(&mut self) -> bool {
+        self.presence.interrupt() || self.presence.show()
+    }
+
+    /// Looks around the edge with a few words to say, if it is hiding and nothing is wrong.
+    pub fn whisper(&mut self) -> bool {
+        let calm = (self.mood, self.shown) == (Mood::Calm, Mood::Calm);
+        let whispers = calm && self.tapping.is_none() && self.presence.whisper();
+        if whispers {
+            self.trigger.disarm();
+        }
+        whispers
+    }
+
+    /// The words can be seen now.
+    pub fn is_whispering(&self) -> bool {
+        self.presence.is_whispering()
+    }
+
     /// There is news that goes with this act: comes out if it is hiding, wakes up if it sleeps.
     pub fn call(&mut self, act: Act) {
         self.rouse();
-        if self.presence.show() {
+        if self.come_out() {
             self.trigger.disarm();
             self.herald = match act {
                 Act::Ask => Some(Sheet::PeekAsk),
@@ -436,7 +463,7 @@ impl Pet {
         self.promised = Some(act);
         // The heat has more pressing news
         let shows = self.settings.shows_rain && self.mood == Mood::Calm && self.shown == self.mood;
-        if shows && self.presence.show() {
+        if shows && self.come_out() {
             self.trigger.disarm();
             self.herald = Some(if act == Act::Snow {
                 Sheet::PeekSnow
@@ -555,7 +582,7 @@ impl Pet {
         let news =
             mood.shows_itself() && self.settings.shows_heat && self.since_shown >= SHOW_PAUSE;
         let relief = std::mem::take(&mut self.owes_relief) && !mood.shows_itself();
-        if (news || relief) && self.presence.show() {
+        if (news || relief) && self.come_out() {
             self.trigger.disarm();
             if news {
                 self.since_shown = Duration::ZERO;
@@ -1450,6 +1477,32 @@ mod tests {
     }
 
     #[test]
+    fn news_takes_the_place_of_a_whisper() {
+        let whispering = || {
+            let mut pet = Pet::default();
+            assert!(pet.whisper() && !pet.is_trigger_shown());
+            run(&mut pet, 1000);
+            assert!(pet.is_whispering());
+            pet
+        };
+        let mut pet = whispering();
+        pet.call(Act::Done);
+        assert!(!pet.is_whispering());
+        soon(&mut pet, Sheet::PeekDone);
+        let mut pet = whispering();
+        pet.feel(Mood::Hot, SECOND);
+        assert!(!pet.is_whispering());
+        assert!(!pet.whisper(), "not while it is hot");
+        let mut pet = whispering();
+        pet.click();
+        run(&mut pet, 2000);
+        assert!(pet.is_out() && !pet.whisper());
+        let mut pet = whispering();
+        run(&mut pet, 12_000);
+        assert!(!pet.is_visible() && pet.is_trigger_shown() && !pet.needs_ticks());
+    }
+
+    #[test]
     fn thinks_of_something_to_say_by_itself() {
         let idle = || {
             let mut pet = out();
@@ -1550,7 +1603,7 @@ mod tests {
                     next = dice.between(FRAME, Duration::from_millis(2500));
                     match dice
                         .pick(
-                            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+                            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
                             None,
                         )
                         .unwrap()
@@ -1568,6 +1621,7 @@ mod tests {
                         13 => pet.answer(None),
                         14 => pet.hush(),
                         15 => _ = pet.muse(),
+                        16 => _ = pet.whisper(),
                         _ => pet.rouse(),
                     }
                 }

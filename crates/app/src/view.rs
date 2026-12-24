@@ -14,7 +14,7 @@ use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
 use peekoro_core::chat::{Access, Chat, Offer, Sight, Trouble};
 use peekoro_core::memory::{Change, Notes};
 use peekoro_core::news::Reporter;
-use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet};
+use peekoro_core::pet::{Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet, peek_reach};
 use peekoro_core::placement::top_margin;
 use peekoro_core::rates::{self, Rates, written_change};
 use peekoro_core::settings::{Closing, Setting, Settings, Theme};
@@ -224,6 +224,13 @@ pub mod ffi {
         /// Height on the screen edge, 0 = top, 1 = bottom.
         #[qproperty(f64, anchor, READ, NOTIFY)]
         #[qproperty(bool, closes_outside, READ, NOTIFY)]
+        /// Looks around the edge and says `whisper`.
+        #[qproperty(bool, whispering, READ, NOTIFY)]
+        #[qproperty(QString, whisper, READ, NOTIFY)]
+        /// Where in the window its tip leads. Empty while it says something else.
+        #[qproperty(QString, tip_section, READ, NOTIFY)]
+        /// How far it reaches into the screen then, in sprite pixels.
+        #[qproperty(i32, peek_reach, READ, CONSTANT)]
         /// Where the bubble is in the window, so that it takes the pointer too.
         #[qproperty(QRectF, bubble)]
         /// Where the pet's stage begins in the window.
@@ -447,6 +454,10 @@ pub struct PetViewRust {
     rates: Rates,
     /// The last question about them had no answer.
     rates_missing: bool,
+    whispering: bool,
+    whisper: QString,
+    tip_section: QString,
+    peek_reach: i32,
     reporter: Reporter,
     /// The bubble shows the chat.
     chatting: bool,
@@ -473,6 +484,19 @@ pub struct PetViewRust {
 }
 
 impl PetViewRust {
+    fn think_of_tip(&mut self) {
+        let settings = self.settings;
+        let scene = Scene {
+            settings: &settings,
+            has_place: self.place.is_some(),
+            starts_itself: self.starts_itself,
+            has_tray: ffi::has_tray(),
+            has_battery: self.has_battery,
+            hour: ffi::hour_now(),
+        };
+        self.tips.think(&scene, random());
+    }
+
     fn remember_tips(&self) {
         if let Err(error) = storage::save_tips(&self.tips) {
             eprintln!("peekoro: tips not remembered: {error}");
@@ -547,6 +571,11 @@ fn sky_name(weather: &Weather) -> &'static str {
     }
 }
 
+/// The standard library's own source of a different number every time.
+fn random() -> usize {
+    RandomState::new().hash_one(0) as usize
+}
+
 fn now() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.map_or(0, |since| since.as_secs())
@@ -574,8 +603,7 @@ impl Default for PetViewRust {
         let language = Words::new(spoken);
         let mut reporter = Reporter::default();
         reporter.remember(storage::load_rate_day());
-        // The standard library's own source of a different number on every start
-        let mut pet = Pet::new(RandomState::new().hash_one(0));
+        let mut pet = Pet::new(random() as u64);
         pet.configure(settings);
         Self {
             trigger_shown: true,
@@ -681,6 +709,10 @@ impl Default for PetViewRust {
             pet,
             speech: Speech::default(),
             tips: storage::load_tips(),
+            whispering: false,
+            whisper: QString::default(),
+            tip_section: QString::default(),
+            peek_reach: peek_reach(),
             has_battery: false,
             heat: HeatWatch::default(),
             hot: Heat::default(),
@@ -1207,7 +1239,7 @@ impl ffi::PetView {
                 .into_iter()
                 .flat_map(|(x, y, w, h)| [x, y, w, h])
                 .collect();
-            let bubble = if self.pet.is_out() {
+            let bubble = if self.pet.is_out() || self.pet.is_whispering() {
                 self.bubble.clone()
             } else {
                 QRectF::default()
@@ -1266,7 +1298,6 @@ impl ffi::PetView {
         if out && !self.preparing {
             let mut rust = self.as_mut().rust_mut();
             rust.speech.begin();
-            rust.tips.end();
             rust.vitals = Vitals::default();
             self.as_mut().show_settings(false);
         } else if !out && (self.settings_open || self.chatting) {
@@ -1341,16 +1372,13 @@ impl ffi::PetView {
         }
         let free = out && usual && rust.speech.is_free();
         if rust.tips.is_due(&settings, free, now) && rust.pet.muse() {
-            let scene = Scene {
-                settings: &settings,
-                has_place: rust.place.is_some(),
-                starts_itself: rust.starts_itself,
-                has_tray: ffi::has_tray(),
-                has_battery: rust.has_battery,
-                hour: ffi::hour_now(),
-            };
-            rust.tips
-                .think(&scene, RandomState::new().hash_one(now) as usize);
+            rust.think_of_tip();
+        }
+        let visit = rust.tips.is_visit_due(&settings, now, random());
+        if visit && !out && rust.speech.is_quiet() && rust.pet.whisper() {
+            rust.think_of_tip();
+            rust.tips.tell(now);
+            rust.remember_tips();
         }
         rust.speech.set_tip(rust.tips.line(now));
         if !was_visible && rust.pet.is_visible() {
@@ -1538,7 +1566,12 @@ impl ffi::PetView {
                 let asking = self.settings_open.then_some(&ASKING);
                 self.speech.line(asking.or(self.pet.aside()))
             };
+            let tip = self.tips.line(now());
+            let section = self.tips.section().filter(|_| tip.as_ref() == Some(line));
             let line = self.said(Some(line));
+            // The bubble asks for it when the line changes
+            let section = QString::from(section.unwrap_or_default());
+            update!(tip_section, tip_section_changed, section);
             update!(line, line_changed, line);
             update!(cpu, cpu_changed, whole(vitals.cpu));
             update!(cpu_temp, cpu_temp_changed, whole(vitals.cpu_temp));
@@ -1561,6 +1594,14 @@ impl ffi::PetView {
                 whole(vitals.battery.map(|b| b.level))
             );
         }
+        let whispering = self.pet.is_whispering();
+        if whispering && !self.whispering {
+            let section = QString::from(self.tips.section().unwrap_or_default());
+            update!(tip_section, tip_section_changed, section);
+            let words = self.said(self.tips.line(now()).as_ref());
+            update!(whisper, whisper_changed, words);
+        }
+        update!(whispering, whispering_changed, whispering);
         // Last, so that the bubble opens with everything in place
         update!(talking, talking_changed, self.pet.is_out());
     }

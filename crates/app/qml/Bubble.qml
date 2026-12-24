@@ -40,6 +40,8 @@ Item {
     /// What is on show. Follows the pet through a short fade, never at once.
     property bool settingsShown: false
     property string said: ""
+    /// Where in the window those words lead, if anywhere.
+    property string section: ""
     /// The question it answers with that.
     property string asked: ""
     /// What that answer has done to the notes about the user.
@@ -56,6 +58,7 @@ Item {
 
     function hear() {
         said = pet.line;
+        section = pet.tipSection;
         chatting = lookingAtChat;
         asked = chatting ? pet.chatQuestion : "";
         change = chatting ? pet.chatChange : "";
@@ -761,26 +764,10 @@ Item {
             }
         }
     }
-    Repeater {
-        model: [7, 5, 3, 1]
-        Item {
-            required property int modelData
-            required property int index
-
-            x: bubble.width + (index - 1) * bubble.p
-            y: Math.round((bubble.faceY - bubble.y) / bubble.p) * bubble.p - (modelData + 1) / 2 * bubble.p
-            Rectangle {
-                width: bubble.p
-                height: (parent.modelData + 2) * bubble.p
-                color: bubble.line
-            }
-            Rectangle {
-                y: bubble.p
-                width: bubble.p
-                height: parent.modelData * bubble.p
-                color: bubble.fill
-            }
-        }
+    Tail {
+        x: parent.width
+        y: Math.round((bubble.faceY - bubble.y) / p) * p
+        p: bubble.p
     }
 
     Column {
@@ -854,19 +841,21 @@ Item {
                         }
                     }
                 }
-                Label {
+                Said {
                     id: line
 
                     readonly property real single: Math.ceil(metrics.height) + bottomPadding
 
                     width: parent.width
                     text: bubble.said
-                    // An AI may write anything
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
+                    section: bubble.section
+                    enabled: bubble.pet.talking
                     font.pixelSize: text.length > 160 ? 13 : 15
-                    font.weight: Font.Bold
+                    font.features: ({
+                            "tnum": 1
+                        })
                     bottomPadding: 3
+                    onPushed: bubble.wanted(section)
 
                     FontMetrics {
                         id: metrics

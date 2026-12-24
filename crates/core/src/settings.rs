@@ -55,6 +55,8 @@ pub enum Tips {
     Never,
     /// While it stands outside anyway.
     Outside,
+    /// It also looks around the edge for one.
+    Itself,
 }
 
 /// How long a job has to take before its end is worth a word.
@@ -128,6 +130,7 @@ const THEME: &Choices<Theme> = &[
 const TIPS: &Choices<Tips> = &[
     (Tips::Never, "never", "value-off"),
     (Tips::Outside, "outside", "value-when_out"),
+    (Tips::Itself, "itself", "value-by_itself"),
 ];
 const DONE: &Choices<Done> = &[
     (Done::Never, "never", "value-no"),

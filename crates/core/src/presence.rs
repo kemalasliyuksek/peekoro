@@ -25,6 +25,8 @@ pub struct Timing {
     pub leave_after_peek: Duration,
     /// How long it keeps peeking when it came by itself to show something.
     pub show: Duration,
+    /// The same with a few words to read.
+    pub whisper: Duration,
     /// Time from hidden to peeking.
     pub peek: Duration,
     /// Time from peeking to fully out.
@@ -36,6 +38,7 @@ impl Default for Timing {
         Self {
             leave_after_peek: Duration::from_millis(500),
             show: Duration::from_millis(5000),
+            whisper: Duration::from_millis(9000),
             peek: Duration::from_millis(450),
             walk: Duration::from_millis(1400),
         }
@@ -51,6 +54,8 @@ pub struct Presence {
     suppressed: bool,
     /// Came out by itself and nobody has reacted yet.
     showing: bool,
+    /// It stays a little longer then, to be read.
+    whispering: bool,
     /// Time without the pointer, counted once the pet has arrived where it was going.
     alone: Duration,
 }
@@ -64,6 +69,7 @@ impl Presence {
             pointer_near: false,
             suppressed: false,
             showing: false,
+            whispering: false,
             alone: Duration::ZERO,
         }
     }
@@ -95,6 +101,28 @@ impl Presence {
         self.showing
     }
 
+    /// The same with a few words to say.
+    pub fn whisper(&mut self) -> bool {
+        let shows = self.show();
+        self.whispering |= shows;
+        shows
+    }
+
+    /// There are words to read, until it goes in or comes out all the way.
+    pub fn is_whispering(&self) -> bool {
+        self.whispering && self.goal == Goal::Peeking && self.reveal == 1.0
+    }
+
+    /// Something else is more important: from now on it only shows that.
+    pub fn interrupt(&mut self) -> bool {
+        let interrupted = std::mem::take(&mut self.whispering) && self.goal == Goal::Peeking;
+        if interrupted {
+            self.showing = true;
+            self.alone = Duration::ZERO;
+        }
+        interrupted
+    }
+
     pub fn wake(&mut self) {
         if self.goal == Goal::Hidden && !self.suppressed {
             self.goal = Goal::Peeking;
@@ -115,13 +143,15 @@ impl Presence {
     pub fn click(&mut self) {
         if self.goal == Goal::Peeking {
             self.goal = Goal::Out;
+            self.whispering = false;
             self.alone = Duration::ZERO;
         }
     }
 
     /// Sends it back in. Once out, it never leaves by itself.
     pub fn close(&mut self) {
-        if self.goal == Goal::Out {
+        if self.goal == Goal::Out || self.whispering {
+            self.whispering = false;
             self.goal = Goal::Hidden;
             self.alone = Duration::ZERO;
         }
@@ -132,7 +162,9 @@ impl Presence {
         if !self.pointer_near && self.reveal == target {
             self.alone = self.alone.saturating_add(elapsed);
         }
-        let patience = if self.showing {
+        let patience = if self.showing && self.whispering {
+            self.timing.whisper
+        } else if self.showing {
             self.timing.show
         } else {
             self.timing.leave_after_peek
@@ -140,6 +172,7 @@ impl Presence {
         if self.goal == Goal::Peeking && self.alone >= patience {
             self.goal = Goal::Hidden;
             self.showing = false;
+            self.whispering = false;
             self.alone = Duration::ZERO;
         }
 
@@ -225,6 +258,43 @@ mod tests {
         let mut pet = out();
         run(&mut pet, 60_000);
         assert_eq!(pet.goal(), Goal::Out);
+    }
+
+    #[test]
+    fn whispers_long_enough_to_be_read() {
+        let whispering = || {
+            let mut pet = Presence::new(Timing::default());
+            assert!(pet.whisper() && !pet.is_whispering(), "on its way");
+            run(&mut pet, 1000);
+            assert!(pet.is_whispering());
+            pet
+        };
+        let mut pet = whispering();
+        run(&mut pet, 8000);
+        assert!(pet.is_whispering());
+        run(&mut pet, 1500);
+        assert_eq!((pet.is_whispering(), pet.reveal()), (false, 0.0));
+
+        // Somebody reads slowly
+        let mut pet = whispering();
+        pet.set_pointer_near(true);
+        run(&mut pet, 60_000);
+        assert!(!pet.whisper() && pet.is_whispering(), "still the same");
+        pet.set_pointer_near(false);
+        run(&mut pet, 1500);
+        assert_eq!(pet.reveal(), 0.0);
+
+        let mut pet = whispering();
+        pet.click();
+        assert!(!pet.is_whispering() && pet.goal() == Goal::Out);
+        let mut pet = whispering();
+        pet.close();
+        assert_eq!(pet.goal(), Goal::Hidden);
+        let mut pet = whispering();
+        assert!(pet.interrupt() && !pet.is_whispering() && !pet.interrupt());
+        run(&mut pet, 4000);
+        assert_eq!(pet.goal(), Goal::Peeking);
+        assert!(!peeking().whisper() && !out().whisper());
     }
 
     #[test]

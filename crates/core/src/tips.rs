@@ -8,6 +8,10 @@ use crate::words::Text;
 
 /// Seconds between two tips.
 const PAUSE: u64 = 2 * 60 * 60;
+/// Shortest and longest time after the last one until Peeko comes out by itself for another.
+const VISIT: (u64, u64) = (2 * 60 * 60, 4 * 60 * 60);
+/// Not right after the computer has started or woken up.
+const SETTLE: u64 = 10 * 60;
 /// Seconds one stays in the bubble.
 const TELL_FOR: u64 = 30;
 /// Seconds in which nothing else happens before Peeko thinks of one.
@@ -59,46 +63,67 @@ enum Kind {
 struct Tip {
     words: &'static str,
     kind: Kind,
+    /// Where in the window it leads.
+    section: Option<&'static str>,
     fits: fn(&Scene, &Tipster) -> bool,
 }
 
-const fn feature(words: &'static str, fits: fn(&Scene, &Tipster) -> bool) -> Tip {
-    let kind = Kind::Feature;
-    Tip { words, kind, fits }
+const fn feature(
+    words: &'static str,
+    section: Option<&'static str>,
+    fits: fn(&Scene, &Tipster) -> bool,
+) -> Tip {
+    Tip {
+        words,
+        kind: Kind::Feature,
+        section,
+        fits,
+    }
 }
 
 const fn current(words: &'static str, fits: fn(&Scene, &Tipster) -> bool) -> Tip {
-    let kind = Kind::Now;
-    Tip { words, kind, fits }
+    Tip {
+        words,
+        kind: Kind::Now,
+        section: None,
+        fits,
+    }
 }
 
 const fn own(words: &'static str) -> Tip {
     Tip {
         words,
         kind: Kind::Own,
+        section: None,
         fits: |_, _| true,
     }
 }
 
 /// The names are also what is written down, so they never change.
 const TIPS: &[Tip] = &[
-    feature("tip-weather", |s, _| !s.has_place),
-    feature("tip-claude", |s, _| !s.settings.watches_claude),
-    feature("tip-rates", |s, _| s.settings.rates_in.is_none()),
-    feature("tip-chat", |s, _| !s.settings.chats),
-    feature("tip-notes", |s, _| {
+    feature("tip-weather", Some("weather"), |s, _| !s.has_place),
+    feature("tip-claude", Some("agents"), |s, _| {
+        !s.settings.watches_claude
+    }),
+    feature("tip-rates", Some("rates"), |s, _| {
+        s.settings.rates_in.is_none()
+    }),
+    feature("tip-chat", Some("chat"), |s, _| !s.settings.chats),
+    feature("tip-notes", Some("memory"), |s, _| {
         s.settings.chats && !s.settings.remembers
     }),
-    feature("tip-personality", |s, _| {
+    feature("tip-personality", Some("personality"), |s, _| {
         s.settings.chats && s.settings.personality == Personality::default()
     }),
-    feature("tip-startup", |s, _| !s.starts_itself),
-    feature("tip-position", |s, _| {
+    feature("tip-startup", Some("general"), |s, _| !s.starts_itself),
+    feature("tip-position", Some("general"), |s, _| {
         s.settings.anchor() == Settings::default().anchor()
     }),
-    feature("tip-tray", |s, _| s.has_tray),
-    feature("tip-energy", |s, _| s.settings.energy != Energy::Calm),
-    feature("tip-dizzy", |_, _| true),
+    feature("tip-tray", None, |s, _| s.has_tray),
+    feature("tip-energy", Some("general"), |s, _| {
+        s.settings.energy != Energy::Calm
+    }),
+    feature("tip-dizzy", None, |_, _| true),
     current("tip-dust", |_, t| t.is_often(Trouble::Hot)),
     current("tip-surface", |s, t| {
         s.has_battery && t.is_often(Trouble::Hot)
@@ -137,6 +162,8 @@ pub struct Tipster {
     shown: bool,
     /// Since when nothing else has happened.
     quiet: Option<u64>,
+    /// When it comes out by itself.
+    visit: Option<u64>,
 }
 
 impl Tipster {
@@ -213,6 +240,19 @@ impl Tipster {
         rested && now.saturating_sub(since) >= QUIET
     }
 
+    /// Whether it is time to come out by itself. The number decides how long that takes.
+    pub fn is_visit_due(&mut self, settings: &Settings, now: u64, number: usize) -> bool {
+        if settings.tips != Tips::Itself {
+            self.visit = None;
+            return false;
+        }
+        let last = self.last.filter(|&last| last <= now).unwrap_or(now);
+        let (shortest, longest) = VISIT;
+        let after = shortest + number as u64 % (longest - shortest);
+        let visit = *self.visit.get_or_insert((last + after).max(now + SETTLE));
+        visit <= now
+    }
+
     /// Peeko starts to think about one. The number decides which.
     pub fn think(&mut self, scene: &Scene, number: usize) {
         self.quiet = None;
@@ -252,15 +292,14 @@ impl Tipster {
         self.told.retain(|told| *told != words);
         self.told.push(words);
         self.last = Some(now);
+        self.visit = None;
         self.shown = true;
         true
     }
 
-    /// The user has gone, or turned to something else.
-    pub fn end(&mut self) {
-        self.shown = false;
-        self.next = None;
-        self.quiet = None;
+    /// Where in the window the one in the bubble leads.
+    pub fn section(&self) -> Option<&'static str> {
+        find(self.told.last()?)?.section
     }
 
     /// What is in the bubble.
@@ -444,6 +483,48 @@ mod tests {
     }
 
     #[test]
+    fn comes_out_by_itself_every_few_hours() {
+        let settings = Settings::parse("tips = \"itself\"");
+        for number in [0, 5000, usize::MAX] {
+            let mut tipster = Tipster::default();
+            let mut told = NOW;
+            assert!(!tipster.is_visit_due(&settings, NOW, number));
+            for _ in 0..5 {
+                let due = |now: &u64| tipster.is_visit_due(&settings, *now, number);
+                let at = (told..).step_by(60).find(due).unwrap();
+                assert!((VISIT.0..=VISIT.1 + 60).contains(&(at - told)));
+                next(&mut tipster, &scene(&settings), number, at);
+                told = at;
+            }
+            // The next morning it waits only a little
+            let mut tipster = Tipster::parse(&tipster.to_text());
+            let morning = told + DAY;
+            assert!(!tipster.is_visit_due(&settings, morning, number));
+            assert!(!tipster.is_visit_due(&settings, morning + SETTLE - 1, number));
+            assert!(tipster.is_visit_due(&settings, morning + SETTLE, number));
+            let usual = Settings::default();
+            assert!(!tipster.is_visit_due(&usual, morning + DAY, number));
+        }
+    }
+
+    #[test]
+    fn leads_to_sections_that_exist() {
+        let window = include_str!("../../app/qml/window/AppWindow.qml");
+        for section in TIPS.iter().filter_map(|tip| tip.section) {
+            assert!(
+                window.contains(&format!("name: \"{section}\"")),
+                "{section}"
+            );
+        }
+        let mut tipster = Tipster::default();
+        assert_eq!(tipster.section(), None);
+        tipster.told = vec!["tip-leg", "tip-claude"];
+        assert_eq!(tipster.section(), Some("agents"));
+        tipster.told.reverse();
+        assert_eq!(tipster.section(), None);
+    }
+
+    #[test]
     fn stays_in_the_bubble_for_a_while() {
         let settings = Settings::default();
         let mut tipster = Tipster::default();
@@ -451,8 +532,6 @@ mod tests {
         let words = next(&mut tipster, &scene(&settings), 0, NOW);
         assert_eq!(tipster.line(NOW + 29), Some(Text::new(words)));
         assert_eq!(tipster.line(NOW + 30), None);
-        tipster.end();
-        assert_eq!(tipster.line(NOW + 1), None);
         let read = Tipster::parse(&tipster.to_text());
         assert_eq!(read.line(NOW + 1), None, "not after a restart");
     }
@@ -464,7 +543,7 @@ mod tests {
         tipster.watch(&Vitals::default(), HOT, NOW);
         next(&mut tipster, &scene(&settings), 2, NOW);
         next(&mut tipster, &scene(&settings), 5, NOW);
-        tipster.end();
+        tipster.shown = false;
         assert_eq!(Tipster::parse(&tipster.to_text()), tipster);
         let read = Tipster::parse("\u{0}=\ntold = tip-leg tip-gone\nlast = soon\nhot = 1 x 2\n=");
         assert_eq!(read.told, ["tip-leg"]);

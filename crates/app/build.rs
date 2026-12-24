@@ -16,6 +16,9 @@ fn main() {
             "qml/Main.qml",
             "qml/Bubble.qml",
             "qml/Tray.qml",
+            "qml/Said.qml",
+            "qml/Tail.qml",
+            "qml/Whisper.qml",
             edge_window,
         ]
         .map(String::from),

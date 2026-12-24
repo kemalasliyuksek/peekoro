@@ -192,7 +192,9 @@ QtObject {
         MouseArea {
             anchors.fill: parent
             hoverEnabled: true
-            onContainsMouseChanged: root.pet.setHovered(containsMouse)
+            // The small bubble is on top and takes the pointer from here
+            readonly property bool near: containsMouse || whisper.hovered
+            onNearChanged: root.pet.setHovered(near)
             onClicked: mouse => {
                 // Clicks on the bubble are not meant for Peeko
                 if (!root.pet.talking || mouse.x > bubble.x + bubble.width)
@@ -219,8 +221,20 @@ QtObject {
             Binding {
                 target: root.pet
                 property: "bubble"
-                value: Qt.rect(bubble.x, bubble.y, bubble.width, bubble.height)
+                value: {
+                    const shown = root.pet.whispering ? whisper : bubble;
+                    return Qt.rect(shown.x, shown.y, shown.width, shown.height);
+                }
             }
+        }
+
+        Whisper {
+            id: whisper
+
+            p: root.pet.pixel
+            faceY: bubble.faceY
+            edge: parent.width - root.pet.peekReach * p
+            onWanted: section => root.openWindow(section)
         }
 
         Binding {
