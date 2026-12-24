@@ -6,8 +6,15 @@ export QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1
 "$1" > smoke.log 2>&1 &
 pid=$!
 sleep 4
-timeout 5 "$1" || { echo "The second copy did not stop"; kill "$pid"; exit 1; }
-sleep 2
+"$1" > second.log 2>&1 &
+second=$!
+sleep 4
+if kill "$second" 2>/dev/null; then
+  cat second.log smoke.log
+  echo "The second copy did not stop"
+  kill "$pid"
+  exit 1
+fi
 if ! kill -0 "$pid" 2>/dev/null; then
   cat smoke.log
   echo "The app stopped by itself"
