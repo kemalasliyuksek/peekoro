@@ -246,10 +246,11 @@ pub enum Setting {
     Tips,
     Sounds,
     Budget,
+    OpensApps,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 29] = [
+    pub const ALL: [Setting; 30] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -279,6 +280,7 @@ impl Setting {
         Setting::Tips,
         Setting::Sounds,
         Setting::Budget,
+        Setting::OpensApps,
     ];
 
     /// Its name in the file.
@@ -313,6 +315,7 @@ impl Setting {
             Setting::Tips => "tips",
             Setting::Sounds => "sounds",
             Setting::Budget => "budget",
+            Setting::OpensApps => "opens_apps",
         }
     }
 
@@ -347,6 +350,7 @@ impl Setting {
             Setting::Tips => "set-tips",
             Setting::Sounds => "set-sounds",
             Setting::Budget => "set-budget",
+            Setting::OpensApps => "set-opens_apps",
         })
     }
 
@@ -384,7 +388,8 @@ impl Setting {
             | Setting::TellsLimits
             | Setting::Chats
             | Setting::Remembers
-            | Setting::Sounds => names(SWITCH),
+            | Setting::Sounds
+            | Setting::OpensApps => names(SWITCH),
         }
     }
 }
@@ -429,6 +434,8 @@ pub struct Settings {
     pub sounds: bool,
     /// Dollars a month after which the chat asks Claude nothing more.
     pub budget: Option<u8>,
+    /// Whether it opens apps and lists the open ones when it is asked in a chat.
+    pub opens_apps: bool,
 }
 
 impl Default for Settings {
@@ -459,6 +466,7 @@ impl Default for Settings {
             tips: Tips::Outside,
             sounds: true,
             budget: Some(2),
+            opens_apps: false,
         }
     }
 }
@@ -516,6 +524,7 @@ impl Settings {
             Setting::Theme => Text::new(THEME[find(THEME, self.theme)].2),
             Setting::Tips => Text::new(TIPS[find(TIPS, self.tips)].2),
             Setting::Sounds => Text::new(SWITCH[find(SWITCH, self.sounds)].2),
+            Setting::OpensApps => Text::new(SWITCH[find(SWITCH, self.opens_apps)].2),
             Setting::Budget => {
                 let words = Text::new(BUDGET[find(BUDGET, self.budget)].2);
                 self.budget.into_iter().fold(words, |w, n| w.number("n", n))
@@ -618,6 +627,7 @@ impl Settings {
             Setting::Tips => put(&mut self.tips, read(TIPS, value)),
             Setting::Sounds => put(&mut self.sounds, read(SWITCH, value)),
             Setting::Budget => put(&mut self.budget, read(BUDGET, value)),
+            Setting::OpensApps => put(&mut self.opens_apps, read(SWITCH, value)),
         }
     }
 
@@ -661,6 +671,7 @@ impl Settings {
             Setting::Tips => format!("\"{}\"", TIPS[find(TIPS, self.tips)].1),
             Setting::Sounds => self.sounds.to_string(),
             Setting::Budget => format!("\"{}\"", BUDGET[find(BUDGET, self.budget)].1),
+            Setting::OpensApps => self.opens_apps.to_string(),
         }
     }
 }
@@ -745,7 +756,7 @@ mod tests {
         assert_eq!(settings.personality.humor, 0);
         let usual = Settings::default();
         assert!(
-            !usual.chats && !usual.remembers,
+            !usual.chats && !usual.remembers && !usual.opens_apps,
             "off until the user wants it"
         );
     }

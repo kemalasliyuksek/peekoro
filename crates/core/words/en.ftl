@@ -212,6 +212,18 @@ say-converted = { $given } = { $result }
 say-no_conversion = I have no rate for that right now.
 say-chat-spent = That was this month's budget. Raise it?
 
+# Apps that the user asks for in a chat
+say-app-opening = Opening { $names }.
+say-app-running = Open right now: { $names }
+say-app-several = Which one? { $names }
+say-app-more = and { $n } more
+say-app-unknown = I can't find { $name } here.
+say-app-too_many = That's a lot. { $n } at a time, please.
+say-app-none_open = I see no open windows.
+say-app-unseen = I can't see here what is open.
+say-app-off = Apps are switched off in my settings.
+say-app-failed = { $name } did not open.
+
 say-chat-hello = I'm here. What's up?
 say-chat-thinking = Let me think...
 # On the page with its notes about the user: may it take any, there are some that it does not use,
@@ -338,6 +350,7 @@ set-theme = Appearance
 set-tips = Tips
 set-sounds = Sound
 set-budget = Budget a month
+set-opens_apps = Open and list apps
 
 value-button = the button
 value-outside = a click elsewhere
@@ -460,6 +473,7 @@ page-more_energy = How much I play by myself
 page-more_sleep = When I am out and you leave me alone
 page-more_tips = When all is calm, every two hours at most
 page-more_sounds = When an alarm or a countdown ends
+page-more_opens_apps = If you ask. Claude never sees the list.
 page-more_shows_heat = I look out from the edge when a limit is passed
 page-more_limits = Some laptops hold themselves at 93 to 94°C under any load. A higher limit is never reached there.
 page-more_shows_rain = When rain or snow is likely within two hours

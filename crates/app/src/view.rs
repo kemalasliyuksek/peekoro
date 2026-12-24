@@ -37,6 +37,8 @@ use crate::{sound, startup, storage};
 /// Size of one sprite pixel, before rounding it to whole screen pixels.
 const SPRITE_SCALE: f64 = 3.0;
 static ASKING: Text = Text::new("say-asking");
+/// What Claude reads instead of an answer that nothing came of. The user was told in our own words.
+const NOT_DONE: &str = "(It was not done, and I told the user why.)";
 static NOT_SAVED: Text = Text::new("say-not_saved");
 /// After a stall, continue from where it was instead of leaping ahead.
 const LONGEST_TICK: Duration = Duration::from_millis(100);
@@ -226,6 +228,8 @@ pub mod ffi {
         #[qproperty(QString, chat_change, READ, NOTIFY)]
         /// What Peeko remembers about the user.
         #[qproperty(QStringList, notes, READ, NOTIFY)]
+        /// Whether this system lets it open apps.
+        #[qproperty(bool, apps_known, READ, CONSTANT)]
         /// Whether it takes notes and sends them along.
         #[qproperty(bool, notes_used, READ, NOTIFY)]
         /// Says what the chat has cost this month.
@@ -471,6 +475,7 @@ pub struct PetViewRust {
     thinking: bool,
     chat_change: QString,
     notes: QStringList,
+    apps_known: bool,
     notes_used: bool,
     spent: QString,
     timing: bool,
@@ -745,6 +750,7 @@ impl Default for PetViewRust {
             thinking: false,
             chat_change: QString::default(),
             notes: list(memory.list().iter().cloned()),
+            apps_known: peekoro_apps::SUPPORTED,
             notes_used: settings.chats && settings.remembers,
             spent: QString::default(),
             timing: false,
@@ -1123,7 +1129,7 @@ impl ffi::PetView {
     }
 
     fn listen(mut self: Pin<&mut Self>, report: conversation::Report) {
-        if let conversation::Report::Answer(_, _, spent) = &report
+        if let conversation::Report::Answer(_, _, spent, _) = &report
             && spent.micros() > 0
         {
             let month = timers::month(now_millis(), &offset);
@@ -1136,25 +1142,43 @@ impl ffi::PetView {
             // Came too late
             return;
         }
+        let mut opening = None;
         let mut rust = self.as_mut().rust_mut();
         let rust = &mut *rust;
         match report {
             conversation::Report::Key(key) => rust.chat.learn_access(key),
-            conversation::Report::Answer(number, mut answer, _) => {
+            conversation::Report::NotOpened(number, app) => {
+                let line = Text::new("say-app-failed").name("name", app.name);
+                let line = rust.language.say(&line);
+                rust.chat.correct(number, line, NOT_DONE);
+            }
+            conversation::Report::Answer(number, mut answer, _, desk) => {
                 if rust.chat.awaits(number)
                     && let Ok(reply) = &mut answer
                 {
                     let known = Rates::default();
                     let known = rust.settings.rates_in.map_or(&known, |_| &rust.rates);
                     let filled = known.fill(&reply.text, &reply.conversions, &rust.language);
+                    let errand = &reply.apps;
                     // All of it is done or nothing
                     let done = filled.and_then(|filled| {
-                        let done = rust.timers.fulfil(&reply.wishes, now_millis(), &offset);
-                        done.map(|()| filled).map_err(|problem| problem.text())
+                        if errand.is_empty() {
+                            return Ok((Vec::new(), filled));
+                        }
+                        let desk = desk.filter(|_| rust.settings.opens_apps);
+                        let desk = desk.ok_or(Text::new("say-app-off"))?;
+                        errand.plan(&filled, &desk, &rust.language)
+                    });
+                    let done = done.and_then(|done| {
+                        let kept = rust.timers.fulfil(&reply.wishes, now_millis(), &offset);
+                        kept.map(|()| done).map_err(|problem| problem.text())
                     });
                     match done {
-                        Ok(filled) => {
-                            reply.text = filled;
+                        Ok((apps, filled)) => {
+                            // Claude gets back what it has said itself, without the names
+                            let said = std::mem::replace(&mut reply.text, filled);
+                            reply.instead = (!errand.is_empty()).then_some(said);
+                            opening = Some((number, apps)).filter(|(_, apps)| !apps.is_empty());
                             if !reply.wishes.is_empty()
                                 && let Err(error) = storage::save_timers(&rust.timers)
                             {
@@ -1162,7 +1186,10 @@ impl ffi::PetView {
                             }
                         }
                         // It has said that it was done
-                        Err(line) => reply.text = rust.language.say(&line),
+                        Err(line) => {
+                            reply.text = rust.language.say(&line);
+                            reply.instead = (!errand.is_empty()).then(|| NOT_DONE.to_owned());
+                        }
                     }
                 }
                 let length = answer.as_ref().ok().map(|reply| reply.text.chars().count());
@@ -1177,6 +1204,9 @@ impl ffi::PetView {
                     rust.pet.answer(length);
                 }
             }
+        }
+        if let Some((number, apps)) = opening {
+            self.as_mut().tell(|to| to.open(number, apps));
         }
         self.publish();
     }
@@ -1207,7 +1237,9 @@ impl ffi::PetView {
             now: now(),
             clock: &clock,
             timers: &running,
+            apps: settings.opens_apps && peekoro_apps::SUPPORTED,
         };
+        let apps = sight.apps.then_some(rust.spoken);
         let notes = settings.remembers.then_some(&rust.memory);
         let asked = rust
             .chat
@@ -1215,7 +1247,7 @@ impl ffi::PetView {
         let Some((number, question)) = asked else {
             return false;
         };
-        self.as_mut().tell(|to| to.ask(number, question));
+        self.as_mut().tell(|to| to.ask(number, question, apps));
         self.publish();
         true
     }

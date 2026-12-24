@@ -196,6 +196,18 @@ say-converted = { $given } = { $result }
 say-no_conversion = Şu an bunun kurunu bilmiyorum.
 say-chat-spent = Bu ayın bütçesi bitti. Artıralım mı?
 
+# Kullanıcının sohbette istediği uygulamalar
+say-app-opening = Açıyorum: { $names }
+say-app-running = Şu an açık: { $names }
+say-app-several = Hangisi? { $names }
+say-app-more = ve { $n } tane daha
+say-app-unknown = { $name } diye bir şey bulamadım.
+say-app-too_many = Yavaş! Bir seferde en çok { $n } tane.
+say-app-none_open = Açık bir pencere görmüyorum.
+say-app-unseen = Burada açık olanları göremiyorum.
+say-app-off = Uygulamalar ayarlarımda kapalı.
+say-app-failed = { $name } açılmadı.
+
 say-chat-hello = Buradayım. Ne var ne yok?
 say-chat-thinking = Düşünüyorum...
 say-memory-ask = Seni hatırlayayım mı?
@@ -305,6 +317,7 @@ set-theme = Görünüm
 set-tips = İpuçları
 set-sounds = Ses
 set-budget = Aylık bütçe
+set-opens_apps = Uygulama aç ve listele
 
 value-button = düğmeyle
 value-outside = dışarı tıklayarak
@@ -420,6 +433,7 @@ page-more_energy = Kendi kendime ne kadar oynadığım
 page-more_sleep = Dışarıdayken benimle ilgilenmezsen
 page-more_tips = Başka sözüm yokken, en çok iki saatte bir
 page-more_sounds = Alarm ya da geri sayım bitince
+page-more_opens_apps = Sen isteyince. Claude listeyi görmez.
 page-more_shows_heat = Sınır aşılınca kenardan çıkıp haber veririm
 page-more_limits = Bazı dizüstü bilgisayarlar yük altında kendini 93-94°C'de tutar. Daha yüksek bir sınıra orada hiç ulaşılmaz.
 page-more_shows_rain = İki saat içinde yağmur ya da kar bekleniyorsa

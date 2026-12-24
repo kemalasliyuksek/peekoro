@@ -198,6 +198,8 @@ fn schema(remembers: bool) -> Value {
                 ("to", &text),
             ],
         ),
+        action("open", &[("app", &text)]),
+        action("apps", &[]),
     ];
     let mut fields = json!({
         "actions": {"type": "array", "items": {"anyOf": actions}},
@@ -247,6 +249,10 @@ enum Action {
         from: String,
         to: String,
     },
+    Open {
+        app: String,
+    },
+    Apps {},
 }
 
 impl Action {
@@ -262,6 +268,14 @@ impl Action {
             Action::Remove { timer } => Wish::Remove(timer),
             Action::Convert { amount, from, to } => {
                 reply.conversions.push(Conversion { amount, from, to });
+                return;
+            }
+            Action::Open { app } => {
+                reply.apps.open.push(app);
+                return;
+            }
+            Action::Apps {} => {
+                reply.apps.list = true;
                 return;
             }
         };

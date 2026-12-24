@@ -1,6 +1,7 @@
 //! Talking with Peeko: what an AI is told before it speaks as Peeko, and what becomes of its
 //! answer. The rules and the character are in `persona/`. `tools/persona/compare.py` tries them.
 
+use crate::apps::Errand;
 use crate::memory::{Change, Notes};
 use crate::rates::{Conversion, Date, Money, Row, written_day};
 use crate::timers::Wish;
@@ -102,6 +103,8 @@ pub struct Sight<'a> {
     pub clock: &'a str,
     /// A line for each countdown, alarm and stopwatch.
     pub timers: &'a [String],
+    /// Whether it may open apps and list the open ones. Which ones there are is not for an AI.
+    pub apps: bool,
 }
 
 impl Sight<'_> {
@@ -176,6 +179,9 @@ impl Sight<'_> {
             add(&name, facts);
         }
         lines.extend(self.timers.iter().cloned());
+        if self.apps {
+            lines.push("Apps: you may open them and list the open ones".into());
+        }
         format!("# What you see right now\n\n- {}", lines.join("\n- "))
     }
 }
@@ -275,6 +281,10 @@ pub struct Reply {
     pub wishes: Vec<Wish>,
     /// Their results belong where {1}, {2} and so on stand in the text.
     pub conversions: Vec<Conversion>,
+    pub apps: Errand,
+    /// Stands for the text in the next questions, if that has something in it that is only for the
+    /// user.
+    pub instead: Option<String>,
     pub remember: Vec<String>,
     /// Numbers of notes, from 1
     pub forget: Vec<usize>,
@@ -449,9 +459,10 @@ impl Chat {
         }
         self.last = now;
         self.state = match answer {
-            Ok(Reply { text, .. }) => {
+            Ok(Reply { text, instead, .. }) => {
                 self.access = Access::Stored;
-                self.talk.answered(&self.asked, &text);
+                let kept = instead.as_ref().unwrap_or(&text);
+                self.talk.answered(&self.asked, kept);
                 State::Answered(text)
             }
             Err(trouble) => {
@@ -466,6 +477,19 @@ impl Chat {
             }
         };
         self.change.is_some()
+    }
+
+    /// It did not work out after all, which shows only later. Nothing if there is another question
+    /// by now.
+    pub fn correct(&mut self, number: u64, text: String, instead: &str) -> bool {
+        let still = number == self.number && matches!(self.state, State::Answered(_));
+        if still {
+            self.state = State::Answered(text);
+            if let Some((_, answer)) = self.talk.0.last_mut() {
+                *answer = instead.to_owned();
+            }
+        }
+        still
     }
 
     pub fn change(&self) -> Option<Change> {
@@ -656,6 +680,7 @@ mod tests {
         let sight = Sight {
             clock: "Thursday, 2026-12-24, 10:41",
             timers: &["timer 1, countdown: 5:00 left".into()],
+            apps: false,
             vitals: Vitals {
                 cpu: Some(87.6),
                 cpu_temp: Some(91.0),
@@ -772,11 +797,10 @@ mod tests {
         let reply = || {
             let remember = vec!["Adı Deniz".to_owned()];
             Ok(Reply {
-                wishes: Vec::new(),
-                conversions: Vec::new(),
                 text: "Hey!".into(),
                 remember,
                 forget: vec![1],
+                ..Reply::default()
             })
         };
         let old = Notes::parse("Adı Ada");
@@ -820,11 +844,9 @@ mod tests {
         chat.start_over();
         assert!(chat.is_thinking());
         let reply = Reply {
-            wishes: Vec::new(),
-            conversions: Vec::new(),
             text: "Hey!".into(),
             remember: vec!["Adı Deniz".into()],
-            forget: Vec::new(),
+            ..Reply::default()
         };
         assert!(!chat.answer(number, Ok(reply), 0, Some(&mut notes)));
         assert_eq!(notes, Notes::default());
@@ -832,6 +854,37 @@ mod tests {
         chat.start_over();
         assert_eq!((chat.asked(), chat.offer()), ("", Offer::Hints));
         assert_eq!(ask(&mut chat, &notes).1.messages.len(), 1);
+    }
+
+    #[test]
+    fn the_names_of_apps_never_go_back_to_the_ai() {
+        let mut chat = Chat::default();
+        let asked = |chat: &mut Chat| {
+            let (_, question) = put(chat, "Danke", 1000).unwrap();
+            let sent = format!("{question:?}");
+            assert!(!sent.contains("Firefox"), "{sent}");
+            question.messages[1].1.clone()
+        };
+        let (number, _) = put(&mut chat, "Was ist offen?", 1000).unwrap();
+        let reply = Reply {
+            text: "Offen: Firefox".into(),
+            instead: Some("Offen: {apps}".into()),
+            ..Reply::default()
+        };
+        chat.answer(number, Ok(reply.clone()), 1000, None);
+        assert_eq!(chat.line(), Text::Exactly("Offen: Firefox".into()));
+        assert_eq!(asked(&mut chat), "Offen: {apps}");
+
+        // It turns out later that an app did not open
+        let mut chat = Chat::default();
+        let (number, _) = put(&mut chat, "Mach auf", 1000).unwrap();
+        chat.answer(number, Ok(reply), 1000, None);
+        let sorry = || "Firefox did not open.".to_owned();
+        assert!(!chat.correct(number + 1, sorry(), "(no)"));
+        assert!(chat.correct(number, sorry(), "(no)"));
+        assert_eq!(chat.line(), Text::Exactly(sorry()));
+        assert_eq!(asked(&mut chat), "(no)");
+        assert!(!chat.correct(number, sorry(), "(no)"), "too late");
     }
 
     #[test]

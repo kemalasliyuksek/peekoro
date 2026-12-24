@@ -1,23 +1,29 @@
-//! Asks Claude and the system's password store in the background.
+//! Asks Claude and the system's password store in the background, and opens apps there.
 
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 
 use peekoro_chat::{Error, Key, Spent, answer, key};
+use peekoro_core::apps::{App, Desk};
 use peekoro_core::chat::{Question, Reply, Trouble};
+use peekoro_core::words::Language;
 
 enum Job {
     Look,
     Save(Key),
     Forget,
-    Ask(u64, Question),
+    /// With the language for the names of apps, if it may look at them.
+    Ask(u64, Question, Option<Language>),
+    Open(u64, Vec<App>),
 }
 
 pub enum Report {
     /// Whether there is a key.
     Key(Result<bool, Trouble>),
-    /// With the number of the question and what was paid for it.
-    Answer(u64, Result<Reply, Trouble>, Spent),
+    /// With the number of the question, what was paid for it, and the apps if it is about them.
+    Answer(u64, Result<Reply, Trouble>, Spent, Option<Desk>),
+    /// This app did not open, which the question with that number was about.
+    NotOpened(u64, App),
 }
 
 /// Stops when dropped, after what it is just asking for, and forgets the key.
@@ -31,6 +37,15 @@ impl Conversation {
             let mut known: Option<Key> = None;
             for job in inbox {
                 report(match job {
+                    Job::Open(number, apps) => {
+                        for app in apps {
+                            if let Err(error) = peekoro_apps::launch(&app) {
+                                eprintln!("peekoro: an app did not open: {error}");
+                                report(Report::NotOpened(number, app));
+                            }
+                        }
+                        continue;
+                    }
                     Job::Look => Report::Key(match find(&mut known) {
                         Ok(_) => Ok(true),
                         Err(Trouble::NoKey) => Ok(false),
@@ -50,7 +65,7 @@ impl Conversation {
                         }
                         Report::Key(forgotten.map(|()| false))
                     }
-                    Job::Ask(number, question) => {
+                    Job::Ask(number, question, apps) => {
                         let (reply, spent) = match find(&mut known) {
                             Ok(key) => {
                                 let (reply, spent) = answer(&key, &question);
@@ -58,7 +73,17 @@ impl Conversation {
                             }
                             Err(trouble) => (Err(trouble), Spent::default()),
                         };
-                        Report::Answer(number, reply, spent)
+                        let errand = reply.as_ref().ok().map(|reply| &reply.apps);
+                        let errand = errand.filter(|errand| !errand.is_empty());
+                        let desk = errand.zip(apps).map(|(errand, language)| {
+                            let installed = peekoro_apps::installed(language);
+                            let list = errand.list.then(|| peekoro_apps::open(&installed));
+                            Desk {
+                                open: list.flatten(),
+                                installed,
+                            }
+                        });
+                        Report::Answer(number, reply, spent, desk)
                     }
                 });
             }
@@ -83,8 +108,12 @@ impl Conversation {
         self.send(Job::Forget);
     }
 
-    pub fn ask(&self, number: u64, question: Question) {
-        self.send(Job::Ask(number, question));
+    pub fn ask(&self, number: u64, question: Question, apps: Option<Language>) {
+        self.send(Job::Ask(number, question, apps));
+    }
+
+    pub fn open(&self, number: u64, apps: Vec<App>) {
+        self.send(Job::Open(number, apps));
     }
 }
 

@@ -10,6 +10,7 @@ cxx = "1"
 cxx-qt = "0.10"
 cxx-qt-lib = { version = "0.10", features = ["qt_gui", "qt_qml"] }
 peekoro-agents = { path = "../agents" }
+peekoro-apps = { path = "../apps" }
 peekoro-chat = { path = "../chat" }
 peekoro-core = { path = "../core" }
 peekoro-rates = { path = "../rates" }

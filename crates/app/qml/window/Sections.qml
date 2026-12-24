@@ -274,6 +274,13 @@ Item {
                 live: App.pet.chatShown
                 about: App.pet.spent
             }
+            OptionLine {
+                key: "opens_apps"
+                kind: "toggle"
+                visible: App.pet.appsKnown
+                live: App.pet.chatShown
+                about: App.words.more_opens_apps
+            }
             Key {}
         }
         Sources {

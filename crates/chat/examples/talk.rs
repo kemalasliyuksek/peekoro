@@ -64,6 +64,7 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
             vitals: sampler.sample(),
             exchange: Money::from_code("TRY").map(|own| ((2026, 12, 24), own)),
             clock: "Thursday, 2026-12-24, 21:00",
+            apps: true,
             ..Sight::default()
         };
         let Some(question) = talk.ask(&text, Personality::default(), &sight, notes.as_ref()) else {
@@ -78,8 +79,9 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
                     "Peeko: {said} [{time:.1} s, {:.2} cents, {spent:?}]",
                     spent.micros() as f64 / 1e4
                 );
-                if !reply.wishes.is_empty() || !reply.conversions.is_empty() {
-                    println!("{:?} {:?}", reply.wishes, reply.conversions);
+                let (wishes, conversions, apps) = (&reply.wishes, &reply.conversions, &reply.apps);
+                if !(wishes.is_empty() && conversions.is_empty() && apps.is_empty()) {
+                    println!("{wishes:?} {conversions:?} {apps:?}");
                 }
                 talk.answered(&text, said);
                 if let Some(notes) = &mut notes {
