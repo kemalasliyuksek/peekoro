@@ -315,6 +315,9 @@ page-agents = Agent'lar
 page-rates = Kurlar
 
 page-close = Kapat
+page-minimize = Küçült
+page-maximize = Büyüt
+page-restore = Önceki boyut
 page-settings = Ayarlar
 page-back = Geri
 

@@ -81,17 +81,37 @@ Window {
 
     title: "Peekoro"
     width: 900
-    height: Math.min(776, Screen.desktopAvailableHeight - 60)
+    height: Math.min(framed ? 806 : 776, Screen.desktopAvailableHeight - 60)
     minimumWidth: 820
     minimumHeight: 480
-    color: App.fill
+    color: framed ? "transparent" : App.fill
+    flags: framed ? Qt.Window | Qt.FramelessWindowHint : Qt.Window
+
+    /// Has its own title bar and frame. Windows and macOS keep theirs, nobody could try ours there.
+    readonly property bool framed: Qt.platform.os === "linux"
+    readonly property bool full: visibility === Window.Maximized || visibility === Window.FullScreen
+    /// Room for the frame, which a full window does not have.
+    readonly property int rim: framed && !full ? 2 : 0
+    property bool wasFull: false
+    onVisibilityChanged: {
+        if (full)
+            wasFull = true;
+        else if (visibility === Window.Windowed)
+            wasFull = false;
+    }
 
     function open(section) {
         if (section)
             turnTo(section);
         if (!visible)
             peeko.perform(sections.find(s => s.name === goal).acts);
-        show();
+        // show() alone would make a full window small again
+        if (!visible || visibility === Window.Minimized) {
+            if (wasFull)
+                showMaximized();
+            else
+                show();
+        }
         raise();
         requestActivate();
     }
@@ -144,7 +164,7 @@ Window {
 
         // The bubble changes the words in between
         NumberAnimation {
-            target: window.contentItem
+            targets: [side, main]
             property: "opacity"
             to: 0
             duration: 80
@@ -153,19 +173,44 @@ Window {
             duration: 140
         }
         NumberAnimation {
-            target: window.contentItem
+            targets: [side, main]
             property: "opacity"
             to: 1
             duration: 100
         }
     }
 
+    Stepped {
+        visible: window.rim > 0
+        anchors.fill: parent
+        steps: 2
+        tint: App.fill
+        rim: App.frame
+    }
     Rectangle {
+        visible: window.rim === 0
+        anchors.fill: parent
+        color: App.fill
+    }
+    Item {
         id: side
 
         width: 204
         height: parent.height
-        color: App.side
+
+        Repeater {
+            // Follows the steps of the corners
+            model: window.rim > 0 ? 3 : 1
+            Rectangle {
+                required property int index
+
+                x: window.rim > 0 ? window.rim + index * 3 : 0
+                y: window.rim > 0 ? window.rim + (2 - index) * 3 : 0
+                width: 204 - x
+                height: side.height - 2 * y
+                color: App.side
+            }
+        }
 
         Row {
             x: 20
@@ -301,8 +346,10 @@ Window {
         readonly property real room: Math.min(760, width - 56)
 
         x: side.width
-        width: parent.width - x
-        height: parent.height
+        y: window.framed ? 30 : 0
+        // The edges to pull at are beside the scroll bar, not on it
+        width: parent.width - x - (window.rim > 0 ? 5 : 0)
+        height: parent.height - y - window.rim
 
         Actor {
             id: peeko
@@ -452,6 +499,14 @@ Window {
                 current: window.current
                 onWanted: section => window.turnTo(section)
             }
+        }
+    }
+
+    Loader {
+        active: window.framed
+        anchors.fill: parent
+        sourceComponent: Top {
+            full: window.full
         }
     }
 }

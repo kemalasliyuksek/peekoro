@@ -343,6 +343,9 @@ page-rates = Rates
 
 # Read out by screen readers
 page-close = Close
+page-minimize = Minimize
+page-maximize = Maximize
+page-restore = Restore
 page-settings = Settings
 page-back = Back
 

@@ -100,6 +100,8 @@ int main(int argc, char **argv)
             if (verb == "wait") then(rest.toInt(), [] {});
             else if (verb == "move") move(5, screen.width() - 0.5 - rest.section(',', 0, 0).toDouble(), rest.section(',', 1).toDouble());
             else if (verb == "click") click(5);
+            else if (verb == "down") then(5, [&] { input.button(BTN_LEFT, 1); });
+            else if (verb == "up") then(5, [&] { input.button(BTN_LEFT, 0); });
             else if (verb == "key") key(5);
             else if (verb == "press") then(40, [&, rest] { input.keyboard_key(rest.toInt(), 1); input.keyboard_key(rest.toInt(), 0); });
             else if (verb == "wheel") then(5, [&, rest] { input.axis(0, wl_fixed_from_double(rest.toDouble())); });

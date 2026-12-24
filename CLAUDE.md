@@ -70,4 +70,4 @@ Copy `crates/core/words/en.ftl`, write it anew in Peeko's voice instead of trans
 
 Add it at the end of `Setting` in `crates/core/src/settings.rs`; the compiler and the tests point to the rest. QML finds it by its name in the file: give it an `OptionLine` in the right section of `crates/app/qml/window/Sections.qml`. The bubble only has what is changed often (`Quick` in `Bubble.qml`), with names of at most 18 characters.
 
-In QML never call an `id` like a property every item has (`layer`, `state`, `data`): the property wins and nothing complains.
+In QML never call an `id` like a property every item has (`layer`, `state`, `data`, `top`): the property wins and nothing complains.
