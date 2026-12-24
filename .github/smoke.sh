@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# The app must start and keep running, without a complaint about its QML files.
+# The app must start and keep running, without a complaint about its QML files. Starting it again
+# must only open the window of the first one.
 set -u
 export QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1
 "$1" > smoke.log 2>&1 &
 pid=$!
-sleep 5
+sleep 4
+timeout 5 "$1" || { echo "The second copy did not stop"; kill "$pid"; exit 1; }
+sleep 2
 if ! kill -0 "$pid" 2>/dev/null; then
   cat smoke.log
   echo "The app stopped by itself"

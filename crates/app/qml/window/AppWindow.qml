@@ -81,7 +81,7 @@ Window {
 
     title: "Peekoro"
     width: 900
-    height: 720
+    height: Math.min(776, Screen.desktopAvailableHeight - 60)
     minimumWidth: 820
     minimumHeight: 480
     color: App.fill
@@ -173,7 +173,7 @@ Window {
             spacing: 10
 
             Image {
-                source: "../../assets/icon.png"
+                source: "../../assets/icon-22.png"
                 width: 44
                 height: 44
                 smooth: false

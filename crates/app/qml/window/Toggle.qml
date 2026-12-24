@@ -5,13 +5,19 @@ import dev.peekoro.app
 T.Switch {
     id: toggle
 
-    required property Option option
+    required property string name
+    required property bool value
+    signal picked(bool value)
 
     implicitWidth: 44
     implicitHeight: 24
-    checked: option.chosen === 1
-    onToggled: option.choose(checked ? 1 : 0)
-    Accessible.name: option.name
+    checked: value
+    onToggled: {
+        picked(checked);
+        // Shows what has become of it, even if that is nothing
+        checked = Qt.binding(() => value);
+    }
+    Accessible.name: name
 
     HoverHandler {
         cursorShape: Qt.PointingHandCursor

@@ -3,19 +3,24 @@ mod conversation;
 mod exchange;
 mod forecasts;
 mod readings;
+mod startup;
 mod storage;
 mod view;
 
-use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
+use cxx_qt_lib::{QQmlApplicationEngine, QString, QUrl};
+use peekoro_core::startup::{ID, QUIET};
 
 fn main() {
-    view::ffi::configure_qt();
-    let mut app = QGuiApplication::new();
+    let _application = view::ffi::new_application(&QString::from(ID));
+    let quiet = std::env::args().skip(1).any(|argument| argument == QUIET);
+    if view::ffi::is_running_already(quiet) {
+        return;
+    }
+    view::ffi::set_icon();
+    view::ffi::listen(view::open_window);
     let mut engine = QQmlApplicationEngine::new();
     if let Some(engine) = engine.as_mut() {
         engine.load(&QUrl::from("qrc:/qt/qml/dev/peekoro/app/qml/Main.qml"));
     }
-    if let Some(app) = app.as_mut() {
-        app.exec();
-    }
+    view::ffi::run();
 }

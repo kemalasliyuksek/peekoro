@@ -110,6 +110,37 @@ QtObject {
         pet.close();
     }
 
+    readonly property Tray tray: Tray {
+        onOpened: root.openWindow("")
+        onLeft: root.leave()
+    }
+    readonly property Connections again: Connections {
+        target: root.pet
+        function onWindowWanted() {
+            root.openWindow("");
+        }
+    }
+
+    /// Peeko walks off before the program ends.
+    function leave() {
+        study.item?.close();
+        pet.close();
+        leaving.start();
+    }
+
+    readonly property Timer leaving: Timer {
+        property int waited: 0
+
+        interval: 100
+        repeat: true
+        onTriggered: {
+            waited += interval;
+            // It may be called out again meanwhile
+            if (!root.pet.petShown || waited >= 4000)
+                Qt.quit();
+        }
+    }
+
     /// Peeko was clicked since it came out.
     property bool touched: false
     readonly property bool petShown: pet.petShown

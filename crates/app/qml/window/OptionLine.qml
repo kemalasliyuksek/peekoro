@@ -28,7 +28,9 @@ Line {
             id: toggle
 
             Toggle {
-                option: line.option
+                name: line.name
+                value: line.option.chosen === 1
+                onPicked: value => line.option.choose(value ? 1 : 0)
             }
         },
         Component {

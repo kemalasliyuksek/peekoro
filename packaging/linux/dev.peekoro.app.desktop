@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Peekoro
+Comment=A desktop pet at the edge of the screen
+Comment[tr]=Ekranın kenarında yaşayan bir masaüstü dostu
+Exec=peekoro
+Icon=dev.peekoro.app
+Categories=Utility;
+Keywords=peeko;pet;axolotl;weather;agents;
+Keywords[tr]=peeko;aksolotl;hava;kur;agent;
+StartupNotify=true
+StartupWMClass=dev.peekoro.app

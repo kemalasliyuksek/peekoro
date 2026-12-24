@@ -378,6 +378,7 @@ page-notes = Notes
 
 # The small line below a setting
 page-more_position = Along the edge, from top to bottom
+page-more_starts_itself = I wait at the edge, nothing opens
 page-more_energy = How much I play by myself
 page-more_sleep = When I am out and you leave me alone
 page-more_shows_heat = I look out from the edge when a limit is passed
@@ -391,6 +392,7 @@ page-more_tells_rates = A rate moved at least 2% in a day
 
 # Everything else in the window
 page-rates_to_show = Rates to show
+page-starts_itself = Start with the computer
 page-reset_all = Reset the settings
 page-reset_about = Your city is deleted too. The key and the notes stay.
 page-reset = Reset
@@ -420,3 +422,9 @@ page-weather = Weather
 # At the start of a line, a link follows
 page-data_by_start = Data by
 page-and = and
+
+# The menu of the icon in the system tray
+page-tray_open = Open settings
+page-tray_call = Call Peeko
+page-tray_hide = Hide Peeko
+page-tray_quit = Quit Peekoro

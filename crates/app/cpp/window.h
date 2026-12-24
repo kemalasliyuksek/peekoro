@@ -1,21 +1,139 @@
 #pragma once
+#include <QtCore/QDir>
 #include <QtCore/QLocale>
+#include <QtCore/QSettings>
+#include <QtCore/QStandardPaths>
 #include <QtCore/QStringList>
-#include <QtGui/QGuiApplication>
+#include <QtGui/QIcon>
 #include <QtGui/QRegion>
+#include <QtNetwork/QLocalServer>
+#include <QtNetwork/QLocalSocket>
 #include <QtQuick/QQuickWindow>
+#include <QtWidgets/QApplication>
+
+#include <memory>
 
 #include "rust/cxx.h"
 
 namespace peekoro {
 
-// Call before the application is created.
-inline void configureQt()
+// Qt's tray icon falls back to widgets where the desktop has no tray, and a widget without a
+// QApplication ends the program.
+inline std::unique_ptr<QApplication> newApplication(const QString &id)
 {
+    QGuiApplication::setApplicationName(QStringLiteral("Peekoro"));
+    QGuiApplication::setDesktopFileName(id);
     // The pet's window closes whenever its monitor goes away
     QGuiApplication::setQuitOnLastWindowClosed(false);
     // A few small images need no GPU: without it the pet takes about 20 MB instead of 70
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    // No widget is ever drawn, so the desktop's own style would only take memory
+    QApplication::setStyle(QStringLiteral("fusion"));
+    static int count = 1;
+    static char name[] = "peekoro";
+    static char *arguments[] = {name, nullptr};
+    return std::make_unique<QApplication>(count, arguments);
+}
+
+inline void run()
+{
+    QApplication::exec();
+}
+
+inline void setIcon()
+{
+    QIcon icon;
+    for (const int size : {16, 22, 32, 44, 48, 64, 128, 256})
+        icon.addFile(QStringLiteral(":/qt/qml/dev/peekoro/app/assets/icon-%1.png").arg(size));
+    QGuiApplication::setWindowIcon(icon);
+}
+
+// Where the running copy listens. Only the user's own programs get there.
+inline QString meetingPoint()
+{
+#ifdef Q_OS_LINUX
+    return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + QStringLiteral("/peekoro");
+#else
+    return QStringLiteral("peekoro-") + QDir::home().dirName();
+#endif
+}
+
+// Whether there is a copy already. It is asked to open its window, unless this is to stay quiet.
+inline bool isRunningAlready(bool quiet)
+{
+    QLocalSocket socket;
+    socket.connectToServer(meetingPoint());
+    if (!socket.waitForConnected(1000))
+        return false;
+    if (!quiet) {
+        // On Wayland a window only comes to the front with the token of the click that wanted it
+        socket.write("open " + qgetenv("XDG_ACTIVATION_TOKEN") + '\n');
+        socket.waitForBytesWritten(1000);
+    }
+    socket.disconnectFromServer();
+    return true;
+}
+
+// Waits for other copies, for as long as the application lives.
+inline void listen(rust::Fn<void()> opened)
+{
+    auto *server = new QLocalServer(qApp);
+    server->setSocketOptions(QLocalServer::UserAccessOption);
+    QObject::connect(server, &QLocalServer::newConnection, server, [server, opened] {
+        while (QLocalSocket *socket = server->nextPendingConnection()) {
+            socket->setReadBufferSize(4096);
+            QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+            const auto read = [socket, opened] {
+                if (!socket->canReadLine())
+                    return;
+                const QByteArray line = socket->readLine().trimmed();
+                if (!line.startsWith("open"))
+                    return;
+                if (const QByteArray token = line.mid(5); !token.isEmpty())
+                    qputenv("XDG_ACTIVATION_TOKEN", token);
+                opened();
+            };
+            QObject::connect(socket, &QLocalSocket::readyRead, socket, read);
+            read();
+        }
+    });
+    // One that crashed leaves its file behind
+    QLocalServer::removeServer(meetingPoint());
+    if (!server->listen(meetingPoint()))
+        qWarning("peekoro: other copies cannot find this one: %s", qPrintable(server->errorString()));
+}
+
+#ifdef Q_OS_WIN
+inline QSettings startedPrograms()
+{
+    return QSettings(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+                     QSettings::NativeFormat);
+}
+#endif
+
+inline bool startsWithWindows()
+{
+#ifdef Q_OS_WIN
+    return startedPrograms().contains(QStringLiteral("Peekoro"));
+#else
+    return false;
+#endif
+}
+
+// Without a command it no longer does. Tells whether that worked.
+inline bool setStartsWithWindows([[maybe_unused]] const QString &command)
+{
+#ifdef Q_OS_WIN
+    QSettings programs = startedPrograms();
+    if (command.isEmpty())
+        programs.remove(QStringLiteral("Peekoro"));
+    else
+        programs.setValue(QStringLiteral("Peekoro"), command);
+    programs.sync();
+    return programs.status() == QSettings::NoError;
+#else
+    return false;
+#endif
 }
 
 // The languages the user prefers, the best one first.

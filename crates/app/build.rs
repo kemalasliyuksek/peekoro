@@ -11,12 +11,21 @@ fn main() {
     println!("cargo::rerun-if-changed=assets");
     println!("cargo::rerun-if-changed=qml/window");
     let mut qml = files("qml/window", ".qml");
-    qml.extend(["qml/Main.qml", "qml/Bubble.qml", edge_window].map(String::from));
+    qml.extend(
+        [
+            "qml/Main.qml",
+            "qml/Bubble.qml",
+            "qml/Tray.qml",
+            edge_window,
+        ]
+        .map(String::from),
+    );
     let mut qml: Vec<QmlFile> = qml.into_iter().map(QmlFile::from).collect();
     qml.push(QmlFile::from("qml/App.qml").singleton(true));
     CxxQtBuilder::new_qml_module(QmlModule::new("dev.peekoro.app").qml_files(qml))
         .qt_module("Quick")
         .qt_module("Network")
+        .qt_module("Widgets")
         .files(["src/view.rs"])
         .include_dir("cpp")
         .qrc_resources(files("assets", ".png"))

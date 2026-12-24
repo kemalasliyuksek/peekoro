@@ -350,6 +350,7 @@ page-notes = Notlar
 
 # The small line below a setting
 page-more_position = Kenar boyunca, yukarıdan aşağı
+page-more_starts_itself = Kenarda beklerim, pencere açılmaz
 page-more_energy = Kendi kendime ne kadar oynadığım
 page-more_sleep = Dışarıdayken benimle ilgilenmezsen
 page-more_shows_heat = Sınır aşılınca kenardan çıkıp haber veririm
@@ -363,6 +364,7 @@ page-more_tells_rates = Bir kur günde en az %2 değişince
 
 # Everything else in the window
 page-rates_to_show = Gösterilecek kurlar
+page-starts_itself = Bilgisayar açılınca başla
 page-reset_all = Ayarları sıfırla
 page-reset_about = Seçtiğin şehir de silinir. Anahtarın ve notların kalır.
 page-reset = Sıfırla
@@ -392,3 +394,9 @@ page-weather = Hava
 # At the start of a line, a link follows
 page-data_by_start = Kaynak:
 page-and = ve
+
+# The menu of the icon in the system tray
+page-tray_open = Ayarları aç
+page-tray_call = Peeko'yu çağır
+page-tray_hide = Peeko'yu gizle
+page-tray_quit = Peekoro'yu kapat

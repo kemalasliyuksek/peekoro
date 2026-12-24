@@ -408,6 +408,16 @@ impl Pet {
         }
     }
 
+    /// The user wants to see it without going to the edge.
+    pub fn invite(&mut self) {
+        if !self.is_called_out() {
+            self.rouse();
+            self.trigger.disarm();
+            self.presence.wake();
+            self.presence.click();
+        }
+    }
+
     /// Something is coming that goes with this act.
     pub fn announce(&mut self, act: Act) {
         self.rouse();
@@ -1706,6 +1716,22 @@ mod tests {
             }
             assert!(waited <= PATIENCE + FRAME * 4, "{waited:?} at {at}");
         }
+    }
+
+    #[test]
+    fn comes_all_the_way_out_when_invited() {
+        let mut pet = Pet::new(1);
+        pet.invite();
+        assert!(pet.is_called_out());
+        for _ in 0..600 {
+            pet.tick(Duration::from_millis(16));
+        }
+        assert!(pet.is_out());
+        pet.close();
+        assert!(!pet.is_called_out());
+        // Changes its mind on the way
+        pet.invite();
+        assert!(pet.is_called_out());
     }
 
     #[test]

@@ -3,9 +3,10 @@
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::pin::Pin;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use cxx_qt::{CxxQtType, Threading};
+use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QRectF, QString, QStringList, QVariant};
 use peekoro_chat::Key;
 use peekoro_core::acts::Act;
@@ -28,7 +29,7 @@ use crate::conversation::{self, Conversation};
 use crate::exchange::Exchange;
 use crate::forecasts::{Forecasts, Report};
 use crate::readings::{Reading, Readings};
-use crate::storage;
+use crate::{startup, storage};
 
 /// Size of one sprite pixel, before rounding it to whole screen pixels.
 const SPRITE_SCALE: f64 = 3.0;
@@ -57,9 +58,36 @@ pub mod ffi {
         include!("window.h");
         type QQuickWindow;
 
+        type QApplication;
+
         #[namespace = "peekoro"]
-        #[cxx_name = "configureQt"]
-        fn configure_qt();
+        #[cxx_name = "newApplication"]
+        fn new_application(id: &QString) -> UniquePtr<QApplication>;
+
+        /// Returns when the application is to end.
+        #[namespace = "peekoro"]
+        fn run();
+
+        #[namespace = "peekoro"]
+        #[cxx_name = "setIcon"]
+        fn set_icon();
+
+        #[namespace = "peekoro"]
+        #[cxx_name = "isRunningAlready"]
+        fn is_running_already(quiet: bool) -> bool;
+
+        #[namespace = "peekoro"]
+        fn listen(opened: fn());
+
+        #[cfg(windows)]
+        #[namespace = "peekoro"]
+        #[cxx_name = "startsWithWindows"]
+        fn starts_with_windows() -> bool;
+
+        #[cfg(windows)]
+        #[namespace = "peekoro"]
+        #[cxx_name = "setStartsWithWindows"]
+        fn set_starts_with_windows(command: &QString) -> bool;
 
         #[namespace = "peekoro"]
         #[cxx_name = "systemLanguages"]
@@ -91,6 +119,10 @@ pub mod ffi {
         #[qml_element]
         #[qproperty(bool, trigger_shown, READ, NOTIFY)]
         #[qproperty(bool, pet_shown, READ, NOTIFY)]
+        /// Outside, or on the way there.
+        #[qproperty(bool, called, READ, NOTIFY)]
+        /// Whether it starts together with the computer.
+        #[qproperty(bool, starts_itself, READ, NOTIFY)]
         #[qproperty(bool, ticking, READ, NOTIFY)]
         /// Whether it moves faster than it does while standing still.
         #[qproperty(bool, lively, READ, NOTIFY)]
@@ -201,6 +233,17 @@ pub mod ffi {
         #[qinvokable]
         fn close(self: Pin<&mut Self>);
 
+        /// Comes out without anybody at the edge.
+        #[qinvokable]
+        fn invite(self: Pin<&mut Self>);
+
+        /// The user has started Peekoro once more.
+        #[qsignal]
+        fn window_wanted(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn start_itself(self: Pin<&mut Self>, on: bool);
+
         #[qinvokable]
         fn toggle_settings(self: Pin<&mut Self>);
 
@@ -301,6 +344,8 @@ enum Section {
 pub struct PetViewRust {
     trigger_shown: bool,
     pet_shown: bool,
+    called: bool,
+    starts_itself: bool,
     ticking: bool,
     lively: bool,
     pixel: f64,
@@ -492,6 +537,16 @@ fn sheet_name(mood: Mood, sheet: Sheet) -> QString {
     QString::from(&format!("{}-{}", mood.name(), sheet.name()))
 }
 
+/// For what reaches the application without going through QML.
+static VIEW: OnceLock<Mutex<CxxQtThread<ffi::PetView>>> = OnceLock::new();
+
+/// Another copy was started, which has left it to this one.
+pub fn open_window() {
+    if let Some(Ok(thread)) = VIEW.get().map(Mutex::lock) {
+        let _ = thread.queue(|view| view.window_wanted());
+    }
+}
+
 impl Default for PetViewRust {
     fn default() -> Self {
         let (settings, place) = storage::load();
@@ -506,6 +561,8 @@ impl Default for PetViewRust {
         Self {
             trigger_shown: true,
             pet_shown: false,
+            called: false,
+            starts_itself: startup::is_on(),
             ticking: false,
             lively: false,
             pixel: SPRITE_SCALE,
@@ -646,6 +703,29 @@ impl ffi::PetView {
         self.publish();
     }
 
+    fn invite(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().pet.invite();
+        self.publish();
+    }
+
+    fn start_itself(mut self: Pin<&mut Self>, on: bool) {
+        let done = startup::set(on);
+        if let Err(error) = &done {
+            eprintln!("peekoro: starting with the computer cannot be changed: {error}");
+        }
+        self.as_mut().rust_mut().not_saved = done.is_err();
+        self.as_mut().look_at_startup();
+        self.publish();
+    }
+
+    fn look_at_startup(mut self: Pin<&mut Self>) {
+        let on = startup::is_on();
+        if self.starts_itself != on {
+            self.as_mut().rust_mut().starts_itself = on;
+            self.starts_itself_changed();
+        }
+    }
+
     fn toggle_settings(mut self: Pin<&mut Self>) {
         let open = !self.settings_open;
         self.as_mut().show_settings(open);
@@ -687,7 +767,10 @@ impl ffi::PetView {
 
     fn reset_settings(mut self: Pin<&mut Self>) {
         self.as_mut().apply(Settings::default());
-        self.set_place(None);
+        self.as_mut().set_place(None);
+        if self.starts_itself {
+            self.start_itself(false);
+        }
     }
 
     fn search_place(mut self: Pin<&mut Self>, name: &QString) {
@@ -824,6 +907,8 @@ impl ffi::PetView {
             _ => Section::Usual,
         };
         rust.not_saved = false;
+        // The user may have changed it in the system's own settings
+        self.as_mut().look_at_startup();
         self.as_mut().look_for_key();
         self.publish();
     }
@@ -1120,6 +1205,7 @@ impl ffi::PetView {
     fn converse(mut self: Pin<&mut Self>) {
         if self.readings.is_none() {
             let thread = self.qt_thread();
+            VIEW.get_or_init(|| Mutex::new(self.qt_thread()));
             let readings = Readings::start(move |reading| {
                 // Fails only when the app is closing
                 let _ = thread.queue(move |view| view.hear(reading));
@@ -1264,6 +1350,7 @@ impl ffi::PetView {
             self.pet.is_trigger_shown() || self.handover > 0
         );
         update!(pet_shown, pet_shown_changed, self.pet.is_visible());
+        update!(called, called_changed, self.pet.is_called_out());
         update!(ticking, ticking_changed, ticking);
         update!(lively, lively_changed, self.pet.is_lively());
 

@@ -74,6 +74,16 @@ Item {
         Card {
             title: App.words.app
 
+            Line {
+                name: App.words.starts_itself
+                about: App.words.more_starts_itself
+
+                Toggle {
+                    name: App.words.starts_itself
+                    value: App.pet.startsItself
+                    onPicked: value => App.pet.startItself(value)
+                }
+            }
             OptionLine {
                 key: "theme"
                 kind: "pick"

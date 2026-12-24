@@ -11,6 +11,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `money.py`: the coin that stands for exchange rates, tossed, on a wave or sinking
 - `chat.py`: thinking about a question, having an answer or none, and talking
 - `export_sprites.py`: writes the images and click shapes the app uses
+- `icon.py`: the icon in all its sizes, from Peeko's face or from the whole drawing
 - `render.sh`: renders everything into `gifs/`
 
 ## Character
