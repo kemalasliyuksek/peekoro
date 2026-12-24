@@ -87,6 +87,8 @@ The cloud never comes or goes at once. When nobody waits for the thought any mor
 
 The bubble has only what Peeko says, with its tail at the mouth. Everything to read or to press is in the panel below, and Peeko stands on it: the shadow (row 41 of a pose) lies on its upper edge, so nothing is drawn below that row.
 
+In a chat the user has a bubble of their own above Peeko's, in a dark pink nobody takes for Peeko's, with a smaller tail on the left. Both grow upwards. Once they no longer fit below the top of the screen their lines get longer, to the left, and only as much as needed.
+
 ## Tips
 
 When the setting allows it, Peeko looks around the edge every few hours with a tip in a small bubble. It comes out as always, and only its mouth moves while the bubble is there (`peek_talk`). News takes its place at once.

@@ -1,31 +1,36 @@
 import QtQuick
 
-// Points from the right side of a bubble at Peeko. Its middle is at `y`.
+// Points from a side of a bubble at the one who speaks. Its middle is at `y`.
 Item {
     id: tail
 
     required property real p
+    property bool mirrored: false
+    /// Its height in every column, from the bubble outwards.
+    property var rows: [7, 5, 3, 1]
+    property color tint: App.fill
+    property color rim: App.line
 
     Repeater {
-        model: [7, 5, 3, 1]
+        model: tail.rows
         Item {
             id: part
 
             required property int modelData
             required property int index
 
-            x: (index - 1) * tail.p
+            x: (tail.mirrored ? -index : index - 1) * tail.p
             y: -(modelData + 1) / 2 * tail.p
             Rectangle {
                 width: tail.p
                 height: (part.modelData + 2) * tail.p
-                color: App.line
+                color: tail.rim
             }
             Rectangle {
                 y: tail.p
                 width: tail.p
                 height: part.modelData * tail.p
-                color: App.fill
+                color: tail.tint
             }
         }
     }

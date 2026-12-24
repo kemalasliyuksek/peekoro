@@ -8,9 +8,11 @@ QtObject {
     property bool ready: false
     readonly property int stageHeight: Math.ceil(pet.stageHeight * pet.pixel)
     readonly property int topMargin: pet.topMargin(stage.Screen.height, stageHeight, Math.ceil(below * pet.pixel), anchor)
-    /// How far the panel can reach below Peeko's stage, and long answers above it, in sprite pixels.
+    /// How far the panel can reach below Peeko's stage, and a chat above it, in sprite pixels.
     readonly property int below: 60
-    readonly property int above: 14
+    readonly property int above: 100
+    /// The longest line in a chat.
+    readonly property int widest: 190
     // Peeko's place on the edge. Follows the setting once nobody presses its arrows any more:
     // they move along, away from under the pointer.
     property real anchor: 0
@@ -160,22 +162,22 @@ QtObject {
         height: 1
         topMargin: root.topMargin
         takesFocus: true
-        visible: root.ready && root.pet.talking && (panel.typing || root.touched && root.pet.closesOutside)
+        visible: root.ready && root.pet.talking && (asking.typing || root.touched && root.pet.closesOutside)
         onVisibleChanged: held = false
         onActiveChanged: {
             if (active)
                 held = true;
             else if (held && visible)
-                Qt.callLater(root.pet.closesOutside ? root.pet.close : panel.stopTyping);
+                Qt.callLater(root.pet.closesOutside ? root.pet.close : asking.stopTyping);
         }
 
         TextInput {
             id: written
 
             focus: true
-            readOnly: !panel.typing
-            maximumLength: panel.longest
-            Keys.onEscapePressed: panel.stopTyping()
+            readOnly: !asking.typing
+            maximumLength: asking.longest
+            Keys.onEscapePressed: asking.called = false
         }
     }
 
@@ -183,7 +185,7 @@ QtObject {
     // each visit would let the desktop fade and scale it.
     readonly property EdgeWindow stage: EdgeWindow {
         // Room for the bubble and the panel is always there: resizing would blink. Clicks go through it.
-        width: Math.ceil((root.pet.stageWidth + 115) * root.pet.pixel)
+        width: Math.min(Screen.width, Math.ceil((root.pet.stageWidth + root.widest + 20) * root.pet.pixel))
         height: Math.ceil((root.above + root.pet.stageHeight + root.below) * root.pet.pixel)
         topMargin: Math.max(0, root.topMargin - root.above * root.pet.pixel)
         /// Where Peeko's part begins. At the top of the edge there is less room above.
@@ -200,7 +202,7 @@ QtObject {
             onNearChanged: root.pet.setHovered(near)
             onClicked: mouse => {
                 // Clicks on what it says or stands on are not meant for Peeko
-                const beside = [speech, panel].some(item => item.contains(mapToItem(item, mouse.x, mouse.y)));
+                const beside = [speech, panel, asking].some(item => item.visible && item.contains(mapToItem(item, mouse.x, mouse.y)));
                 if (!root.pet.talking || !beside)
                     root.pet.click();
             }
@@ -210,8 +212,11 @@ QtObject {
             id: panel
 
             pet: root.pet
-            input: written
+            chatting: asking.shown
             onWanted: section => root.openWindow(section)
+            onChatPushed: asking.called = !asking.called
+            // Next time Peeko may have something to say
+            onVisibleChanged: if (!visible) asking.called = false
             x: parent.width - width - 2 * root.pet.pixel
             y: stage.petTop + root.pet.ground * root.pet.pixel
             opacity: root.pet.talking ? 1 : 0
@@ -232,12 +237,47 @@ QtObject {
             floor: panel.y - 2 * root.pet.pixel
             edge: parent.width - (root.pet.stageWidth - 2) * root.pet.pixel
             onWanted: section => root.openWindow(section)
+            more: asking.shown && asking.keyless ? App.words.key_about : ""
+            onChanged: stage.fit()
+            onLowestChanged: stage.fit()
         }
+
+        Asking {
+            id: asking
+
+            pet: root.pet
+            input: written
+            covered: panel.settingsShown
+            edge: speech.edge - 6 * p
+            foot: speech.y - 3 * p
+            onWanted: section => root.openWindow(section)
+            onChanged: stage.fit()
+        }
+
+        /// Gives both bubbles the shortest lines with which they fit below the top of the window.
+        function fit() {
+            const p = root.pet.pixel;
+            const most = asking.shown ? Math.floor(Math.min(root.widest, width / p - root.pet.stageWidth - 20)) : 90;
+            const room = speech.lowest - 6 * p;
+            let long = 90;
+            while (long < most && speech.tallAt(long * p) + asking.tallAt(long * p) > room)
+                long = Math.min(most, long + 4);
+            const over = asking.shown ? speech.tallAt(long * p) + asking.tallAt(long * p) - room : 0;
+            speech.sunk = Math.max(0, Math.min(speech.floor - speech.lowest, over));
+            speech.fit(long * p);
+            asking.fit(long * p, room + speech.sunk - speech.tallAt(long * p));
+        }
+
 
         Binding {
             target: root.pet
             property: "panel"
             value: Qt.rect(panel.x, panel.y, panel.width, panel.height)
+        }
+        Binding {
+            target: root.pet
+            property: "asking"
+            value: asking.shown ? Qt.rect(asking.x, asking.y, asking.width, asking.height) : Qt.rect(0, 0, 0, 0)
         }
         Binding {
             target: root.pet

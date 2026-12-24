@@ -31,6 +31,12 @@ QtObject {
     readonly property color alarm: mix("#d2500a", "#ff8a3d")
     readonly property color snow: mix("#8fb4d8", "#ffffff")
 
+    // What the user says
+    readonly property color mine: mix("#b04a70", "#a04366")
+    readonly property color mineLine: mix("#8c3557", "#f0b6c5")
+    readonly property color mineInk: "#fff6f8"
+    readonly property color mineSoft: "#ecc0cd"
+
     // Only in the window. Its smaller text and its controls need more contrast.
     readonly property color side: mix("#fbecec", "#231e28")
     readonly property color card: mix("#ffffff", "#352d3b")

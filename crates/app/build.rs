@@ -14,7 +14,9 @@ fn main() {
     qml.extend(
         [
             "qml/Main.qml",
+            "qml/Asking.qml",
             "qml/Panel.qml",
+            "qml/PixelPicture.qml",
             "qml/Speech.qml",
             "qml/Tray.qml",
             "qml/Said.qml",

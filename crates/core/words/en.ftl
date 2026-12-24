@@ -324,7 +324,6 @@ page-data_by = data by
 
 # The chat
 page-chat = Chat
-page-you = You:
 page-write = Write to Peeko
 page-send = Send
 # Questions to begin with. They are sent as they stand here.

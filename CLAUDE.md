@@ -9,7 +9,7 @@ Read `design/README.md` before touching Peeko's looks, movements or words. It ha
 | Crate | Does |
 | --- | --- |
 | `core` | All behaviour, without Qt or the system: what Peeko does (`pet`), says (`speech`) and comes out for (`news`), its tips (`tips`), what an AI is told in a chat (`chat`) and what is noted from it (`memory`), the settings. Tested. |
-| `app` | What is on the screen: `view.rs` is the bridge to QML; the other files are background threads that ask and report. `qml/Main.qml` is Peeko at the edge, with what it says in `Speech.qml` (outside) and `Whisper.qml` (looking around the edge) and the panel it stands on in `Panel.qml`, `qml/window/` is the window with all settings, `App.qml` has what both share: the words and the colours, `Tray.qml` is the icon in the system tray |
+| `app` | What is on the screen: `view.rs` is the bridge to QML; the other files are background threads that ask and report. `qml/Main.qml` is Peeko at the edge, with what it says in `Speech.qml` (outside) and `Whisper.qml` (looking around the edge) and the panel it stands on in `Panel.qml`. `Asking.qml` is the user's own bubble in a chat, `qml/window/` is the window with all settings, `App.qml` has what both share: the words and the colours, `Tray.qml` is the icon in the system tray |
 | `system`, `agents`, `weather`, `rates` | Ask the computer, Claude Code, Open-Meteo and Frankfurter. Each can be replaced by another source with the same functions |
 | `chat` | Lets Claude answer as Peeko, and keeps the user's key in the system's password store |
 | `web` | The only way to the internet |

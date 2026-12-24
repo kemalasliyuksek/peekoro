@@ -300,7 +300,6 @@ page-graph_about = Son 7 gün ve bir önceki güne göre değişim.
 page-data_by = Kaynak:
 
 page-chat = Sohbet
-page-you = Sen:
 page-write = Peeko'ya yaz
 page-send = Gönder
 page-hint_computer = Bilgisayarım nasıl?

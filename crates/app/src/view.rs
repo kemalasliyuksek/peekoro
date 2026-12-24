@@ -114,8 +114,7 @@ pub mod ffi {
             stage_width: f64,
             top: f64,
             pixel: f64,
-            bubble: &QRectF,
-            panel: &QRectF,
+            boxes: &[QRectF],
         );
 
         #[namespace = "peekoro"]
@@ -238,6 +237,8 @@ pub mod ffi {
         #[qproperty(QRectF, bubble)]
         /// The same for the panel it stands on.
         #[qproperty(QRectF, panel)]
+        /// And for what the user says, which is empty without a chat.
+        #[qproperty(QRectF, asking)]
         /// Where the pet's stage begins in the window.
         #[qproperty(f64, stage_top)]
         type PetView = super::PetViewRust;
@@ -304,7 +305,7 @@ pub mod ffi {
         #[qinvokable]
         fn look_at_agents(&self);
 
-        /// Whether the page with the chat is open.
+        /// Whether the user has the chat open.
         #[qinvokable]
         fn look_at_chat(self: Pin<&mut Self>, open: bool);
 
@@ -444,6 +445,7 @@ pub struct PetViewRust {
     closes_outside: bool,
     bubble: QRectF,
     panel: QRectF,
+    asking: QRectF,
     stage_top: f64,
 
     language: Words,
@@ -472,7 +474,7 @@ pub struct PetViewRust {
     tip_section: QString,
     peek_reach: i32,
     reporter: Reporter,
-    /// The panel shows the chat.
+    /// The user has the chat open.
     chatting: bool,
     section: Section,
     chat: Chat,
@@ -493,7 +495,7 @@ pub struct PetViewRust {
     /// While above zero, the trigger still holds the pointer for the window.
     handover: u8,
     /// What the window's input shape was last built from.
-    shape: (Vec<i32>, f64, f64, QRectF, QRectF),
+    shape: (Vec<i32>, f64, f64, [QRectF; 3]),
 }
 
 impl PetViewRust {
@@ -698,6 +700,7 @@ impl Default for PetViewRust {
             closes_outside: settings.closing == Closing::Outside,
             bubble: QRectF::default(),
             panel: QRectF::default(),
+            asking: QRectF::default(),
             stage_top: 0.0,
             language,
             spoken,
@@ -737,7 +740,7 @@ impl Default for PetViewRust {
             readings: None,
             last_tick: None,
             handover: 0,
-            shape: (Vec::new(), 0.0, 0.0, QRectF::default(), QRectF::default()),
+            shape: (Vec::new(), 0.0, 0.0, Default::default()),
         }
     }
 }
@@ -1261,23 +1264,15 @@ impl ffi::PetView {
             } else {
                 QRectF::default()
             };
-            let panel = if self.pet.is_out() {
-                self.panel.clone()
+            let (panel, asking) = if self.pet.is_out() {
+                (self.panel.clone(), self.asking.clone())
             } else {
-                QRectF::default()
+                Default::default()
             };
-            let shape = (rects, self.stage_top, pixel, bubble, panel);
+            let shape = (rects, self.stage_top, pixel, [bubble, panel, asking]);
             if self.shape != shape {
                 let stage_width = f64::from(STAGE_WIDTH) * pixel;
-                ffi::set_input_shape(
-                    window,
-                    &shape.0,
-                    stage_width,
-                    shape.1,
-                    pixel,
-                    &shape.3,
-                    &shape.4,
-                );
+                ffi::set_input_shape(window, &shape.0, stage_width, shape.1, pixel, &shape.3);
                 self.as_mut().rust_mut().shape = shape;
             }
         }

@@ -14,6 +14,9 @@ Item {
     required property real floor
     /// Where Peeko begins.
     required property real edge
+    /// Comes after what the pet says.
+    property string more: ""
+    onMoreChanged: tell()
     property string said: ""
     /// Where in the window those words lead, if anywhere.
     property string section: ""
@@ -23,7 +26,7 @@ Item {
     signal wanted(string section)
 
     function hear() {
-        said = pet.line;
+        said = more === "" ? pet.line : pet.line + " " + more;
         section = pet.tipSection;
     }
 
@@ -66,12 +69,56 @@ Item {
         }
     }
 
-    property real wide: line.width + 10 * p
-    // The tail needs a straight side between the corners, even next to a single line
-    property real tall: Math.max(17 * p, line.height + 7 * p)
+    /// Its lower side, unless it has to begin at the very top.
+    readonly property real lowest: Math.min(floor, faceY + 8 * p)
+    /// How much lower it stands to leave room above.
+    property real sunk: 0
+    /// The size may have to change.
+    signal changed
+    onSaidChanged: changed()
+
+    Text {
+        id: ruler
+
+        visible: false
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        font.weight: line.font.weight
+        font.features: line.font.features
+    }
+
+    // Long answers get smaller letters
+    function lettersFor(text) {
+        return text.length > 160 ? 13 : 15;
+    }
+
+    /// Its height if a line may be `most` long. Few words need no long lines.
+    function tallAt(most) {
+        // Not by bindings, which would still have the words before
+        ruler.font.pixelSize = lettersFor(said);
+        ruler.text = said;
+        ruler.width = said.length > 60 ? most : most - 20 * p;
+        // The tail needs a straight side between the corners, even next to a single line
+        return Math.ceil(Math.max(17 * p, ruler.contentHeight + 7 * p) / p) * p;
+    }
+
+    function fit(most) {
+        tall = tallAt(most);
+        wide = Math.min(Math.ceil(ruler.implicitWidth), ruler.width) + 10 * p;
+    }
+
+    property real wide: 0
+    property real tall: 0
 
     Behavior on wide {
         // Not while it opens, which would show it growing
+        enabled: speech.opacity === 1
+        NumberAnimation {
+            duration: 160
+            easing.type: Easing.InOutQuad
+        }
+    }
+    Behavior on sunk {
         enabled: speech.opacity === 1
         NumberAnimation {
             duration: 160
@@ -89,7 +136,7 @@ Item {
     width: Math.ceil(wide / p) * p
     height: Math.ceil(tall / p) * p
     x: edge - width
-    y: Math.min(floor - height, Math.max(3 * p, faceY + 8 * p - height))
+    y: Math.min(floor - height, Math.max(3 * p, lowest + sunk - height))
     opacity: pet.talking ? 1 : 0
     visible: opacity > 0
 
@@ -119,12 +166,12 @@ Item {
         x: 5 * speech.p
         // Said has a little room below its letters
         y: (speech.height - height) / 2 + 1
-        // Long answers get more room, and smaller letters
-        width: Math.min(implicitWidth, (text.length > 60 ? 90 : 70) * speech.p)
+        // Follows the bubble while that grows
+        width: speech.width - 10 * speech.p
         text: speech.said
         section: speech.section
         enabled: speech.pet.talking
-        font.pixelSize: text.length > 160 ? 13 : 15
+        font.pixelSize: speech.lettersFor(text)
         font.features: ({
                 "tnum": 1
             })

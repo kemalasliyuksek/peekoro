@@ -22,65 +22,17 @@ Item {
     width: 111 * p
     height: Math.ceil(tall / p) * p
 
-    /// Whether the user is writing in the chat. The keys arrive at `input`, which lives in a window
-    /// that can have the focus.
-    property bool typing: false
-    /// How much a question takes.
-    readonly property int longest: 500
-    /// What has been written in the chat and not been sent.
-    property string draft: ""
-    required property TextInput input
     /// The user wants a section of the window.
     signal wanted(string section)
+    /// The user wants to talk, or no longer.
+    signal chatPushed
+    property bool chatting: false
 
     property real tall: content.room
     /// Fully there. What changes from now on is seen.
     readonly property bool open: opacity === 1 && content.opacity === 1
     /// What is on show. Follows the pet through a short fade, never at once.
     property bool settingsShown: false
-    /// The question Peeko answers in the chat.
-    property string asked: ""
-    /// What that answer has done to the notes about the user.
-    property string change: ""
-    readonly property bool lookingAtChat: !settingsShown && pages.current === "chat"
-    onLookingAtChatChanged: {
-        stopTyping();
-        pet.lookAtChat(lookingAtChat);
-        ask();
-    }
-
-    function hear() {
-        asked = pet.chatQuestion;
-        change = pet.chatChange;
-    }
-
-    function ask() {
-        if (open && lookingAtChat || changing.running)
-            changing.restart();
-        else
-            hear();
-    }
-
-    SequentialAnimation {
-        id: changing
-
-        NumberAnimation {
-            target: question
-            property: "opacity"
-            to: 0
-            duration: 90
-        }
-        ScriptAction {
-            script: panel.hear()
-        }
-        NumberAnimation {
-            target: question
-            property: "opacity"
-            to: 1
-            duration: 120
-        }
-    }
-
     Behavior on tall {
         // Qt lays the rows out only once the bubble is visible. It opens at its size, not growing.
         enabled: panel.opacity === 1
@@ -96,12 +48,6 @@ Item {
         }
         function onLanguageChosen() {
             turning.restart();
-        }
-        function onChatQuestionChanged() {
-            panel.ask();
-        }
-        function onChatChangeChanged() {
-            panel.ask();
         }
     }
     SequentialAnimation {
@@ -192,41 +138,6 @@ Item {
             color: reading.alarming ? panel.alarm : panel.soft
             font.weight: reading.alarming ? Font.DemiBold : Font.Normal
             anchors.verticalCenter: parent.verticalCenter
-        }
-    }
-
-    component PixelPicture: Item {
-        id: drawing
-
-        /// One string per row. # is a pixel, other letters have a colour of their own.
-        required property var picture
-        property real cell: panel.p
-        property color tint: panel.soft
-        readonly property var colours: ({
-                "#": tint,
-                "y": "#f2b84b",
-                "b": "#6f9fe8",
-                "w": App.snow
-            })
-
-        width: picture[0].length * cell
-        height: picture.length * cell
-
-        Repeater {
-            model: drawing.picture.length * drawing.picture[0].length
-            Rectangle {
-                required property int index
-                readonly property int column: index % drawing.picture[0].length
-                readonly property int row: Math.floor(index / drawing.picture[0].length)
-                readonly property string letter: drawing.picture[row]?.[column] ?? "."
-
-                visible: letter !== "."
-                x: column * drawing.cell
-                y: row * drawing.cell
-                width: drawing.cell
-                height: drawing.cell
-                color: drawing.colours[letter] ?? "transparent"
-            }
         }
     }
 
@@ -548,174 +459,6 @@ Item {
         return at.toLocaleString(Qt.locale(panel.words.locale), soon ? "HH:mm" : "ddd");
     }
 
-    component Field: Rectangle {
-        id: field
-
-        required property string name
-        /// Stands there while nobody writes.
-        property string value: ""
-        property string hint: ""
-        readonly property bool typing: panel.typing
-        readonly property string content: typing ? panel.input.displayText : value
-        signal sent
-
-        height: 21
-        color: panel.empty
-
-        Item {
-            id: room
-
-            x: 6
-            width: parent.width - 12 - 24
-            height: parent.height
-            clip: true
-
-            Label {
-                id: written
-
-                // Follows the caret through a long text
-                x: field.typing ? Math.min(0, room.width - 3 - before.advanceWidth) : 0
-                width: field.typing ? implicitWidth : room.width
-                elide: field.typing ? Text.ElideNone : Text.ElideRight
-                anchors.verticalCenter: parent.verticalCenter
-                text: field.content || (field.typing ? "" : field.hint)
-                color: field.content ? panel.ink : panel.soft
-                font.weight: Font.DemiBold
-            }
-            TextMetrics {
-                id: before
-
-                font: written.font
-                text: field.typing ? panel.input.displayText.slice(0, panel.input.cursorPosition) : ""
-            }
-            Rectangle {
-                id: caret
-
-                visible: field.typing
-                x: written.x + before.advanceWidth
-                y: 4
-                width: 2
-                height: 13
-                color: panel.bar
-
-                SequentialAnimation on opacity {
-                    running: caret.visible
-                    loops: Animation.Infinite
-                    PropertyAction {
-                        value: 1
-                    }
-                    PauseAnimation {
-                        duration: 530
-                    }
-                    PropertyAction {
-                        value: 0
-                    }
-                    PauseAnimation {
-                        duration: 530
-                    }
-                }
-            }
-        }
-        MouseArea {
-            anchors.fill: parent
-            enabled: panel.pet.talking && field.enabled
-            cursorShape: Qt.IBeamCursor
-            onClicked: panel.startTyping()
-
-            Accessible.role: Accessible.EditableText
-            Accessible.name: field.name
-        }
-        PixelButton {
-            anchors.right: parent.right
-            width: 9 * panel.p
-            height: parent.height
-            name: panel.words.send
-            picture: ["..#..", "...#.", "#####", "...#.", "..#.."]
-            pictureX: 2
-            pictureY: 1
-            lit: field.content !== ""
-            onPushed: field.sent()
-        }
-    }
-
-    component Hint: Row {
-        id: hint
-
-        required property string text
-        signal pushed
-
-        height: 17
-        spacing: 6
-
-        PixelPicture {
-            anchors.verticalCenter: parent.verticalCenter
-            picture: ["#..", ".#.", "..#", ".#.", "#.."]
-            cell: panel.fine
-            tint: panel.bar
-        }
-        Tab {
-            text: hint.text
-            calm: panel.ink
-            onPushed: hint.pushed()
-        }
-    }
-
-    /// Fades in and out in its place.
-    component Fading: Column {
-        property bool shown: false
-
-        spacing: content.spacing
-        enabled: shown
-        opacity: shown ? 1 : 0
-        visible: opacity > 0
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: 120
-            }
-        }
-    }
-
-    function startTyping() {
-        typing = true;
-        // Unlike clear(), this also empties what Ctrl+Z would bring back
-        input.text = draft;
-    }
-
-    function stopTyping() {
-        if (!typing)
-            return;
-        draft = input.text;
-        input.text = "";
-        typing = false;
-    }
-
-    function send() {
-        if (pet.ask(typing ? input.text : draft)) {
-            draft = "";
-            if (typing)
-                input.text = "";
-        }
-    }
-
-    Connections {
-        target: panel.input
-        function onAccepted() {
-            panel.send();
-        }
-    }
-    Connections {
-        target: panel.pet
-        function onTalkingChanged() {
-            if (!panel.pet.talking)
-                panel.stopTyping();
-        }
-    }
-    onVisibleChanged: {
-        // Next time Peeko may have something to say
-        if (!visible && pages.wanted === "chat")
-            pages.wanted = "computer";
-    }
     // Stepped corners: the outline first, then the same shape one pixel smaller
     Repeater {
         model: [0, 1]
@@ -793,12 +536,6 @@ Item {
                     current: pages.current === "rates"
                     onPushed: pages.wanted = "rates"
                 }
-                Tab {
-                    visible: panel.pet.chatShown
-                    text: panel.words.chat
-                    current: pages.current === "chat"
-                    onPushed: pages.wanted = "chat"
-                }
             }
             Label {
                 visible: panel.settingsShown
@@ -823,12 +560,12 @@ Item {
             id: pages
 
             property string wanted: "computer"
-            readonly property string current: wanted === "agents" && panel.pet.agentsShown || wanted === "rates" && panel.pet.ratesShown || wanted === "chat" && panel.pet.chatShown ? wanted : "computer"
+            readonly property string current: wanted === "agents" && panel.pet.agentsShown || wanted === "rates" && panel.pet.ratesShown ? wanted : "computer"
 
             visible: !panel.settingsShown
             width: parent.width
             // All are equally tall, so the tabs stay under the pointer
-            height: Math.max(computer.height, panel.pet.agentsShown ? others.height : 0, panel.pet.ratesShown ? money.height : 0, panel.pet.chatShown ? chat.most : 0)
+            height: Math.max(computer.height, panel.pet.agentsShown ? others.height : 0, panel.pet.ratesShown ? money.height : 0)
             Page {
                 id: computer
 
@@ -887,140 +624,6 @@ Item {
                         value: Number(panel.pet.limitValues[index] ?? -1)
                         alarming: value >= 90
                         note: panel.moment(panel.pet.limitResets[index] ?? "")
-                    }
-                }
-            }
-            Page {
-                id: chat
-
-                /// With what a missing key means, which is the longest.
-                readonly property real most: 86 + spacing + 21
-                readonly property string offer: panel.pet.chatOffer
-                readonly property bool keyless: offer === "add_key"
-
-                // The place to write stays at the bottom
-                y: pages.height - height
-                current: pages.current === "chat"
-
-                Item {
-                    width: parent.width
-                    height: 86
-
-                    Item {
-                        id: question
-
-                        width: parent.width
-                        height: Math.max(17, asking.height)
-                        // Right above the place to write, or above what there is to press
-                        y: parent.height - height - (chat.offer === "" ? 0 : 22)
-                        visible: panel.asked !== "" && !chat.keyless
-
-                        Behavior on y {
-                            enabled: panel.open && question.opacity === 1
-                            NumberAnimation {
-                                duration: 120
-                            }
-                        }
-
-                        Label {
-                            id: asking
-
-                            width: parent.width - (mark.visible ? mark.width + 10 : 0)
-                            text: panel.words.you + " " + panel.asked.replace(/\s+/g, " ")
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            maximumLineCount: chat.offer === "" ? 4 : 3
-                            elide: Text.ElideRight
-                            color: panel.soft
-                        }
-                        Row {
-                            id: mark
-
-                            anchors.right: parent.right
-                            visible: panel.change !== ""
-                            spacing: 5
-
-                            PixelPicture {
-                                anchors.verticalCenter: parent.verticalCenter
-                                cell: panel.fine
-                                // A bookmark, empty once something is forgotten
-                                picture: panel.change === "noted" ? ["#####", "#####", "#####", "#####", "#####", "##.##", "#...#"] : ["#####", "#...#", "#...#", "#...#", "#.#.#", "##.##", "#...#"]
-                                tint: panel.bar
-                            }
-                            Tab {
-                                text: panel.change === "noted" ? panel.words.noted : panel.words.forgotten
-                                calm: panel.bar
-                                font.underline: hovered
-                                onPushed: panel.wanted("memory")
-                            }
-                        }
-                    }
-
-                    Fading {
-                        anchors.bottom: parent.bottom
-                        shown: chat.offer === "hints" && !(panel.typing ? panel.input.displayText : panel.draft)
-
-                        Hint {
-                            text: panel.words.hint_computer
-                            onPushed: panel.pet.ask(text)
-                        }
-                        Hint {
-                            visible: panel.pet.sky !== ""
-                            text: panel.words.hint_outside
-                            onPushed: panel.pet.ask(text)
-                        }
-                        Hint {
-                            text: panel.words.hint_day
-                            onPushed: panel.pet.ask(text)
-                        }
-                    }
-                    Fading {
-                        anchors.bottom: parent.bottom
-                        shown: chat.offer === "retry"
-
-                        Hint {
-                            text: panel.words.retry
-                            onPushed: panel.pet.askAgain()
-                        }
-                    }
-                    Fading {
-                        anchors.bottom: parent.bottom
-                        shown: chat.offer === "new_key"
-
-                        Hint {
-                            text: panel.words.new_key
-                            onPushed: panel.wanted("chat")
-                        }
-                    }
-                    Fading {
-                        anchors.bottom: parent.bottom
-                        shown: chat.keyless
-
-                        Label {
-                            width: content.width
-                            wrapMode: Text.WordWrap
-                            text: panel.words.key_about
-                            color: panel.soft
-                        }
-                        Hint {
-                            text: panel.words.add_key
-                            onPushed: panel.wanted("chat")
-                        }
-                    }
-                }
-                Field {
-                    width: content.width
-                    name: panel.words.write
-                    hint: name
-                    value: panel.draft
-                    enabled: !chat.keyless
-                    opacity: chat.keyless ? 0 : 1
-                    onSent: panel.send()
-
-                    Behavior on opacity {
-                        NumberAnimation {
-                            duration: 120
-                        }
                     }
                 }
             }
@@ -1161,7 +764,22 @@ Item {
         height: 13 * panel.p
         onPushed: panel.pet.toggleSettings()
     }
+    PixelButton {
+        visible: panel.pet.chatShown && !panel.settingsShown
+        anchors.right: gear.left
+        width: 11 * panel.p
+        height: 13 * panel.p
+        name: panel.words.chat
+        picture: [".#########.", "#.........#", "#.........#", "#..#.#.#..#", "#.........#", "#.........#", ".#########.", "..##.......", "..#........"]
+        cell: gear.cell
+        pictureX: (11 - 11 * cell / panel.p) / 2
+        pictureY: gear.pictureY + 2 * cell / panel.p
+        lit: panel.chatting
+        onPushed: panel.chatPushed()
+    }
     HeadButton {
+        id: gear
+
         visible: !panel.settingsShown
         name: panel.words.settings
         // Teeth need finer pixels than the rest, still whole ones on the screen
