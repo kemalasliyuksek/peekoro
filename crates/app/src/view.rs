@@ -785,8 +785,8 @@ impl ffi::PetView {
         match report {
             conversation::Report::Key(key) => rust.chat.learn_access(key),
             conversation::Report::Answer(number, answer) => {
-                let length = answer.as_ref().ok().map(|answer| answer.chars().count());
-                rust.chat.answer(number, answer, now());
+                let length = answer.as_ref().ok().map(|reply| reply.text.chars().count());
+                rust.chat.answer(number, answer, now(), None);
                 if !rust.chat.is_thinking() {
                     rust.pet.answer(length);
                 }
@@ -812,7 +812,7 @@ impl ffi::PetView {
         };
         let asked = rust
             .chat
-            .ask(&text.to_string(), settings.personality, &sight);
+            .ask(&text.to_string(), settings.personality, &sight, None);
         let Some((number, question)) = asked else {
             return false;
         };

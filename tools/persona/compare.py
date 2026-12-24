@@ -68,7 +68,7 @@ def trait(name, value):
 
 def system(personality):
     traits = "\n".join(trait(name, value) for name, value in (USUAL | personality).items())
-    return "\n\n".join([read("rules.md"), read("peeko.md"), read("traits.md"), traits, SEEN])
+    return "\n\n".join([read("rules.md"), read("forgets.md"), read("peeko.md"), read("traits.md"), traits, SEEN])
 
 
 def chosen(args):

@@ -4,10 +4,10 @@
 use std::time::Duration;
 use std::{fmt, thread};
 
-use peekoro_core::chat::{Question, Speaker, Trouble, tidy};
+use peekoro_core::chat::{Question, Reply, Speaker, Trouble, tidy};
 use peekoro_web::Answer;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 pub mod key;
 pub use key::Key;
@@ -47,25 +47,34 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// Tokens that an answer has used. Each kind has a price of its own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Spent {
+    pub input_tokens: u64,
+    pub cache_creation_input_tokens: u64,
+    pub cache_read_input_tokens: u64,
+    pub output_tokens: u64,
+}
+
 /// Blocks until Peeko has an answer.
-pub fn answer(key: &Key, question: &Question) -> Result<String, Error> {
+pub fn answer(key: &Key, question: &Question) -> Result<(Reply, Spent), Error> {
     let headers = [
         ("x-api-key", key.secret()),
         ("anthropic-version", VERSION),
         ("anthropic-beta", FALLBACK),
     ];
     let request = request(question);
+    let remembers = question.notes.is_some();
     patiently(BREATH, || {
         let answer = peekoro_web::post(MESSAGES, &headers, &request, PATIENCE);
-        read(&answer.map_err(|error| Error::new(Trouble::Offline, error.to_string()))?)
+        let answer = answer.map_err(|error| Error::new(Trouble::Offline, error.to_string()))?;
+        read(&answer, remembers)
     })
 }
 
 /// Tries once more when the service has a problem, which is often over a moment later.
-fn patiently(
-    breath: Duration,
-    mut ask: impl FnMut() -> Result<String, Error>,
-) -> Result<String, Error> {
+fn patiently<T>(breath: Duration, mut ask: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
     match ask() {
         Err(error) if error.trouble == Trouble::Busy => {
             thread::sleep(breath);
@@ -87,19 +96,44 @@ fn request(question: &Question) -> String {
             json!({"role": role, "content": text})
         })
         .collect();
+    // Whatever stays the same is read again for a twentieth of the price within five minutes. So
+    // it comes first, and what changes most comes last.
+    let lasting = |text: &String| json!({"type": "text", "text": text, "cache_control": {"type": "ephemeral"}});
+    let mut system = vec![lasting(&question.character)];
+    system.extend(question.notes.as_ref().map(lasting));
+    system.push(json!({"type": "text", "text": question.sight}));
+    // A chat needs no deep thoughts, and they would take time and money
+    let mut output = json!({"effort": "low"});
+    if question.notes.is_some() {
+        output["format"] = json!({"type": "json_schema", "schema": schema()});
+    }
     json!({
         "model": MODEL,
         "max_tokens": MOST_TOKENS,
-        // A chat needs no deep thoughts, and they would take time and money
-        "output_config": {"effort": "low"},
+        "output_config": output,
         "fallbacks": "default",
-        "system": question.system,
+        "system": system,
         "messages": messages,
     })
     .to_string()
 }
 
-fn read(answer: &Answer) -> Result<String, Error> {
+/// An answer together with what to remember. `persona/remembers.md` explains it.
+fn schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "answer": {"type": "string"},
+            "remember": {"type": "array", "items": {"type": "string"}},
+            "forget": {"type": "array", "items": {"type": "integer"}},
+        },
+        "required": ["answer", "remember", "forget"],
+        "additionalProperties": false,
+    })
+}
+
+/// `remembers`: whether it was asked for in the form of `schema`.
+fn read(answer: &Answer, remembers: bool) -> Result<(Reply, Spent), Error> {
     if answer.status != 200 {
         return Err(refusal(answer));
     }
@@ -108,6 +142,8 @@ fn read(answer: &Answer) -> Result<String, Error> {
     struct Message {
         content: Vec<Block>,
         stop_reason: Option<String>,
+        #[serde(default)]
+        usage: Spent,
     }
     #[derive(Deserialize)]
     struct Block {
@@ -115,15 +151,42 @@ fn read(answer: &Answer) -> Result<String, Error> {
         #[serde(default)]
         text: String,
     }
+    #[derive(Deserialize)]
+    struct Form {
+        answer: String,
+        remember: Vec<String>,
+        forget: Vec<i64>,
+    }
 
     let message: Message = serde_json::from_str(&answer.body)
         .map_err(|_| Error::new(Trouble::Lost, "unexpected answer"))?;
-    if message.stop_reason.as_deref() == Some("refusal") {
+    let stopped = message.stop_reason.as_deref();
+    if stopped == Some("refusal") {
         return Err(Error::new(Trouble::Refused, "the model refused"));
+    }
+    if stopped == Some("schema_enforcement_failed") {
+        // Asking again usually helps
+        return Err(Error::new(Trouble::Busy, "an answer in the wrong form"));
+    }
+    if remembers && stopped != Some("end_turn") {
+        return Err(Error::new(Trouble::Lost, "half an answer"));
     }
     let texts = message.content.into_iter().filter(|b| b.r#type == "text");
     let text: String = texts.map(|block| block.text).collect();
-    tidy(&text).ok_or_else(|| Error::new(Trouble::Lost, "an answer without words"))
+    let mut reply = Reply::from(text);
+    if remembers {
+        let form: Form = serde_json::from_str(&reply.text)
+            .map_err(|_| Error::new(Trouble::Lost, "an answer in the wrong form"))?;
+        let forget = form.forget.into_iter();
+        reply = Reply {
+            text: form.answer,
+            remember: form.remember,
+            forget: forget.filter_map(|n| n.try_into().ok()).collect(),
+        };
+    }
+    reply.text =
+        tidy(&reply.text).ok_or_else(|| Error::new(Trouble::Lost, "an answer without words"))?;
+    Ok((reply, message.usage))
 }
 
 fn refusal(answer: &Answer) -> Error {
@@ -164,15 +227,18 @@ fn refusal(answer: &Answer) -> Error {
 mod tests {
     use super::*;
     use peekoro_core::chat::{Personality, Sight, Talk};
+    use peekoro_core::memory::Notes;
 
     fn told(status: u16, body: &str) -> Result<String, Trouble> {
         let body = body.to_owned();
-        read(&Answer { status, body }).map_err(|error| error.trouble)
+        let read = read(&Answer { status, body }, false);
+        read.map(|(reply, _)| reply.text)
+            .map_err(|error| error.trouble)
     }
 
     fn question(talk: &Talk) -> Question {
         let personality = Personality::default();
-        talk.ask("Naber \"Peeko\"?", personality, &Sight::default())
+        talk.ask("Naber \"Peeko\"?", personality, &Sight::default(), None)
             .unwrap()
     }
 
@@ -188,12 +254,96 @@ mod tests {
         ]);
         assert_eq!(request["messages"], expected);
         assert_eq!(request["model"], MODEL);
+        let system = request["system"].as_array().unwrap();
         assert!(
-            request["system"]
+            system[0]["text"]
                 .as_str()
                 .unwrap()
                 .contains("You are Peeko")
         );
+        assert_eq!(request["output_config"], json!({"effort": "low"}));
+    }
+
+    fn remembering(notes: &str) -> Value {
+        let notes = Notes::parse(notes);
+        let sight = Sight::default();
+        let question = Talk::default().ask("Hi", Personality::default(), &sight, Some(&notes));
+        serde_json::from_str(&request(&question.unwrap())).unwrap()
+    }
+
+    #[test]
+    fn what_changes_all_the_time_is_not_kept_in_the_cache() {
+        let forgetful: Value = serde_json::from_str(&request(&question(&Talk::default()))).unwrap();
+        for (request, kept) in [(forgetful, 1), (remembering("Adı Deniz"), 2)] {
+            let system = request["system"].as_array().unwrap();
+            assert_eq!(system.len(), kept + 1);
+            let (last, first) = system.split_last().unwrap();
+            assert!(
+                first
+                    .iter()
+                    .all(|b| b["cache_control"]["type"] == "ephemeral")
+            );
+            assert!(last.get("cache_control").is_none());
+            assert!(last["text"].as_str().unwrap().contains("What you see"));
+        }
+    }
+
+    #[test]
+    fn asks_for_notes_only_if_it_may_remember() {
+        let request = remembering("Adı Deniz");
+        assert!(
+            request["system"][1]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Adı Deniz")
+        );
+        let format = &request["output_config"]["format"];
+        assert_eq!(format["type"], "json_schema");
+        // The service refuses a form in which these do not match
+        let form = &format["schema"];
+        let names = form["properties"].as_object().unwrap().len();
+        assert_eq!(form["required"].as_array().unwrap().len(), names);
+        assert_eq!(form["additionalProperties"], false);
+    }
+
+    #[test]
+    fn takes_the_notes_apart_from_the_words() {
+        let told = |text: &str, stop: &str| {
+            let body = json!({
+                "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": text}],
+                "stop_reason": stop,
+                "usage": {"input_tokens": 7, "cache_read_input_tokens": 1800, "output_tokens": 30},
+            });
+            let body = body.to_string();
+            read(&Answer { status: 200, body }, true).map_err(|error| error.trouble)
+        };
+        let good = r#"{"answer":" Memnun oldum. ","remember":["Adı Deniz"],"forget":[2,-1]}"#;
+        let (reply, spent) = told(good, "end_turn").unwrap();
+        assert_eq!(reply.text, "Memnun oldum.");
+        assert_eq!(
+            (reply.remember, reply.forget),
+            (vec!["Adı Deniz".into()], vec![2])
+        );
+        assert_eq!(
+            (spent.input_tokens, spent.cache_read_input_tokens),
+            (7, 1800)
+        );
+        assert_eq!(spent.cache_creation_input_tokens, 0);
+
+        // Raw JSON must never end up in the bubble
+        let silent = r#"{"answer":"","remember":[],"forget":[]}"#;
+        for text in [
+            silent,
+            "Memnun oldum.",
+            r#"{"answer":"Mem"#,
+            r#"{"answer":"Hi"}"#,
+            "",
+        ] {
+            assert_eq!(told(text, "end_turn"), Err(Trouble::Lost), "{text}");
+        }
+        assert_eq!(told(good, "max_tokens"), Err(Trouble::Lost));
+        assert_eq!(told(good, "refusal"), Err(Trouble::Refused));
+        assert_eq!(told("", "schema_enforcement_failed"), Err(Trouble::Busy));
     }
 
     #[test]
@@ -248,12 +398,12 @@ mod tests {
                 tries += 1;
                 match tries {
                     1 => Err(Error::new(trouble, "")),
-                    _ => Ok("Hi".into()),
+                    _ => Ok("Hi"),
                 }
             });
             (tries, answer.map_err(|error| error.trouble))
         };
-        assert_eq!(tries(Trouble::Busy), (2, Ok("Hi".into())));
+        assert_eq!(tries(Trouble::Busy), (2, Ok("Hi")));
         assert_eq!(tries(Trouble::TooFast), (1, Err(Trouble::TooFast)));
         assert_eq!(tries(Trouble::Offline), (1, Err(Trouble::Offline)));
     }

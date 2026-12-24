@@ -1,12 +1,15 @@
 //! Talking with Peeko: what an AI is told before it speaks as Peeko, and what becomes of its
 //! answer. The rules and the character are in `persona/`. `tools/persona/compare.py` tries them.
 
+use crate::memory::Notes;
 use crate::rates::Row;
 use crate::vitals::{Gpu, GpuKind, Vitals};
 use crate::weather::{Sky, Weather};
 use crate::words::{Language, Text, Words};
 
 const RULES: &str = include_str!("../persona/rules.md");
+const FORGETS: &str = include_str!("../persona/forgets.md");
+const REMEMBERS: &str = include_str!("../persona/remembers.md");
 const CHARACTER: &str = include_str!("../persona/peeko.md");
 const TRAITS: &str = include_str!("../persona/traits.md");
 
@@ -178,7 +181,13 @@ pub enum Speaker {
 /// All an AI needs to answer as Peeko.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
-    pub system: String,
+    /// Who it is and what the rules are. The same for every question of a chat.
+    pub character: String,
+    /// What it remembers about the user, which changes now and then. Nothing if it may not
+    /// remember anything. Otherwise it also has to say what to remember and what to forget.
+    pub notes: Option<String>,
+    /// What it sees, which changes all the time.
+    pub sight: String,
     /// The last one is what the user has just asked.
     pub messages: Vec<(Speaker, String)>,
 }
@@ -189,14 +198,20 @@ pub struct Talk(Vec<(String, String)>);
 
 impl Talk {
     /// Nothing if there is nothing to ask.
-    pub fn ask(&self, text: &str, personality: Personality, sight: &Sight) -> Option<Question> {
+    pub fn ask(
+        &self,
+        text: &str,
+        personality: Personality,
+        sight: &Sight,
+        notes: Option<&Notes>,
+    ) -> Option<Question> {
         let text = asked(text)?;
         let parts = [
             RULES.trim(),
+            notes.map_or(FORGETS, |_| REMEMBERS).trim(),
             CHARACTER.trim(),
             TRAITS.trim(),
             &personality.describe(),
-            &sight.describe(),
         ];
         let before = self.0.iter().flat_map(|(question, answer)| {
             [
@@ -205,7 +220,9 @@ impl Talk {
             ]
         });
         Some(Question {
-            system: parts.join("\n\n"),
+            character: parts.join("\n\n"),
+            notes: notes.map(Notes::describe),
+            sight: sight.describe(),
             messages: before.chain([(Speaker::User, text)]).collect(),
         })
     }
@@ -224,6 +241,24 @@ impl Talk {
 fn asked(text: &str) -> Option<String> {
     let text: String = text.trim().chars().take(LONGEST_QUESTION).collect();
     (!text.is_empty()).then_some(text)
+}
+
+/// What an AI has answered.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reply {
+    pub text: String,
+    pub remember: Vec<String>,
+    /// Numbers of notes, from 1
+    pub forget: Vec<usize>,
+}
+
+impl From<String> for Reply {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            ..Self::default()
+        }
+    }
 }
 
 /// What fits the bubble of what an AI has said, if it is anything at all.
@@ -309,6 +344,8 @@ pub struct Chat {
     talk: Talk,
     state: State,
     asked: String,
+    /// The notes that went with the question.
+    sent: Option<Notes>,
     access: Access,
     /// Tells an answer from one to an older question.
     number: u64,
@@ -323,12 +360,14 @@ impl Chat {
         text: &str,
         personality: Personality,
         sight: &Sight,
+        notes: Option<&Notes>,
     ) -> Option<(u64, Question)> {
         if self.is_thinking() {
             return None;
         }
         self.expire(sight.now);
-        let question = self.talk.ask(text, personality, sight)?;
+        let question = self.talk.ask(text, personality, sight, notes)?;
+        self.sent = notes.cloned();
         self.asked = asked(text)?;
         self.state = State::Thinking;
         self.last = sight.now;
@@ -336,16 +375,28 @@ impl Chat {
         Some((self.number, question))
     }
 
-    pub fn answer(&mut self, number: u64, answer: Result<String, Trouble>, now: u64) {
+    /// Writes down what is worth it, if there are still notes to write to. Returns whether they
+    /// have changed.
+    pub fn answer(
+        &mut self,
+        number: u64,
+        answer: Result<Reply, Trouble>,
+        now: u64,
+        notes: Option<&mut Notes>,
+    ) -> bool {
         if number != self.number || !self.is_thinking() {
-            return;
+            return false;
+        }
+        let mut noted = false;
+        if let (Ok(reply), Some(notes), Some(sent)) = (&answer, notes, self.sent.take()) {
+            noted = notes.update(&sent, &reply.remember, &reply.forget);
         }
         self.last = now;
         self.state = match answer {
-            Ok(answer) => {
+            Ok(Reply { text, .. }) => {
                 self.access = Access::Stored;
-                self.talk.answered(&self.asked, &answer);
-                State::Answered(answer)
+                self.talk.answered(&self.asked, &text);
+                State::Answered(text)
             }
             Err(trouble) => {
                 match trouble {
@@ -358,6 +409,7 @@ impl Chat {
                 State::Failed(trouble)
             }
         };
+        noted
     }
 
     /// What the system's password store has said: whether there is a key.
@@ -446,7 +498,7 @@ mod tests {
     use crate::weather::Hour;
 
     fn ask(talk: &Talk, text: &str) -> Question {
-        talk.ask(text, Personality::default(), &Sight::default())
+        talk.ask(text, Personality::default(), &Sight::default(), None)
             .unwrap()
     }
 
@@ -549,13 +601,14 @@ mod tests {
 
     #[test]
     fn the_rules_come_first_and_what_it_sees_last() {
-        let system = ask(&Talk::default(), "Hi").system;
+        let question = ask(&Talk::default(), "Hi");
+        assert!(question.sight.starts_with("# What you see right now"));
+        let system = question.character;
         let parts = [
             "You are Peeko",
             "# Who you are",
             "# Your personality right now",
             "- Humor, 50",
-            "# What you see right now",
         ];
         let places = parts.map(|part| system.find(part).expect(part));
         assert!(places.is_sorted(), "{places:?}");
@@ -565,7 +618,7 @@ mod tests {
     fn remembers_the_last_answers_only() {
         let mut talk = Talk::default();
         assert_eq!(
-            talk.ask("  \n", Personality::default(), &Sight::default()),
+            talk.ask("  \n", Personality::default(), &Sight::default(), None),
             None
         );
         for i in 0..REMEMBERED + 3 {
@@ -583,7 +636,65 @@ mod tests {
             now,
             ..Sight::default()
         };
-        chat.ask(text, Personality::default(), &sight)
+        chat.ask(text, Personality::default(), &sight, None)
+    }
+
+    fn said(text: &str) -> Result<Reply, Trouble> {
+        Ok(text.to_owned().into())
+    }
+
+    #[test]
+    fn knows_whether_it_may_remember() {
+        let ask = |notes| {
+            let sight = Sight::default();
+            let question = Talk::default().ask("Hi", Personality::default(), &sight, notes);
+            question.unwrap()
+        };
+        let forgets = ask(None);
+        assert!(forgets.character.contains("You remember nothing"));
+        assert!(!forgets.character.contains("You keep a few notes"));
+        assert_eq!(forgets.notes, None);
+
+        let notes = Notes::parse("Adı Deniz");
+        let remembers = ask(Some(&notes));
+        assert!(!remembers.character.contains("You remember nothing"));
+        assert!(remembers.character.contains("You keep a few notes"));
+        assert!(remembers.notes.unwrap().contains("1. Adı Deniz"));
+        // Otherwise a new note would make all of it expensive again
+        let none = Notes::default();
+        assert_eq!(ask(Some(&none)).character, remembers.character);
+    }
+
+    #[test]
+    fn notes_are_kept_only_while_it_may_remember() {
+        let sight = Sight::default();
+        let reply = || {
+            let remember = vec!["Adı Deniz".to_owned()];
+            Ok(Reply {
+                text: "Hey!".into(),
+                remember,
+                forget: vec![1],
+            })
+        };
+        let old = Notes::parse("Adı Ada");
+        let ask = |chat: &mut Chat, notes| {
+            let asked = chat.ask("Hi", Personality::default(), &sight, notes);
+            asked.unwrap().0
+        };
+
+        let (mut chat, mut notes) = (Chat::default(), old.clone());
+        let number = ask(&mut chat, Some(&old));
+        assert!(!chat.answer(number + 1, reply(), 0, Some(&mut notes)));
+        assert!(chat.answer(number, reply(), 0, Some(&mut notes)));
+        assert_eq!(notes, Notes::parse("Adı Deniz"));
+        assert!(!chat.answer(number, reply(), 0, Some(&mut notes)), "twice");
+
+        // Switched off, or on, while it was thinking
+        let number = ask(&mut chat, Some(&old));
+        assert!(!chat.answer(number, reply(), 0, None));
+        let (number, mut notes) = (ask(&mut chat, None), old.clone());
+        assert!(!chat.answer(number, reply(), 0, Some(&mut notes)));
+        assert_eq!(notes, old);
     }
 
     #[test]
@@ -595,9 +706,9 @@ mod tests {
         assert!(chat.is_thinking());
         assert_eq!(chat.asked(), "Hi");
         assert!(put(&mut chat, "Hello?", 1000).is_none(), "one at a time");
-        chat.answer(number + 1, Ok("To nobody".into()), 1001);
+        chat.answer(number + 1, said("To nobody"), 1001, None);
         assert!(chat.is_thinking());
-        chat.answer(number, Ok("Hey!".into()), 1001);
+        chat.answer(number, said("Hey!"), 1001, None);
         assert_eq!(chat.line(), Text::Exactly("Hey!".into()));
         assert_eq!(chat.offer(), Offer::Nothing);
         let (_, question) = put(&mut chat, "More", 1002).unwrap();
@@ -608,7 +719,7 @@ mod tests {
     fn a_failed_question_can_be_asked_again_and_is_sent_once() {
         let mut chat = Chat::default();
         let (number, _) = put(&mut chat, "Hi", 1000).unwrap();
-        chat.answer(number, Err(Trouble::Offline), 1001);
+        chat.answer(number, Err(Trouble::Offline), 1001, None);
         assert_eq!(chat.line(), Trouble::Offline.text());
         assert_eq!(chat.offer(), Offer::Retry);
         let again = chat.asked().to_owned();
@@ -622,7 +733,7 @@ mod tests {
         let (number, _) = put(&mut chat, "Hi", 1000).unwrap();
         chat.expire(1000 + 2 * FORGOTTEN_AFTER);
         assert!(chat.is_thinking());
-        chat.answer(number, Ok("Hey!".into()), 1001);
+        chat.answer(number, said("Hey!"), 1001, None);
         chat.expire(1000 + FORGOTTEN_AFTER);
         assert_eq!(chat.asked(), "Hi");
         let later = 1001 + FORGOTTEN_AFTER;
@@ -639,7 +750,7 @@ mod tests {
         chat.learn_access(Ok(true));
         assert_eq!(chat.offer(), Offer::Hints);
         let (number, _) = put(&mut chat, "Hi", 1000).unwrap();
-        chat.answer(number, Err(Trouble::BadKey), 1001);
+        chat.answer(number, Err(Trouble::BadKey), 1001, None);
         assert_eq!(chat.offer(), Offer::NewKey);
         assert_eq!(chat.key_line(), Some(Trouble::BadKey.text()));
         chat.expire(1001 + FORGOTTEN_AFTER);

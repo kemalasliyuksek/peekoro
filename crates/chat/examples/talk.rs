@@ -2,32 +2,52 @@
 //!
 //! cargo run -p peekoro-chat --example talk -- key       keeps a key in the system's password store
 //! cargo run -p peekoro-chat --example talk              talks, with that key
+//! cargo run -p peekoro-chat --example talk -- notes     the same, and takes notes until it ends
 //! cargo run -p peekoro-chat --example talk -- forget    forgets the key
 
 use std::io::{self, BufRead, Write};
 use std::time::{Duration, Instant};
 use std::{env, thread};
 
-use peekoro_chat::{Key, answer, key};
+use peekoro_chat::{Key, Spent, answer, key};
 use peekoro_core::chat::{Personality, Sight, Talk, Trouble};
+use peekoro_core::memory::Notes;
 use peekoro_core::words::{Language, Words};
 use peekoro_system::Sampler;
 
+/// Dollars for a million tokens: fresh, written to the cache, read from it, and answered
+const PRICES: [f64; 4] = [2.0, 2.5, 0.1, 10.0];
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     match env::args().nth(1).as_deref() {
-        None => talk()?,
+        None => talk(None)?,
+        Some("notes") => talk(Some(Notes::default()))?,
         Some("key") => {
             let text = rpassword::prompt_password("Key (stays hidden): ")?;
             key::save(&Key::new(&text).ok_or("That is not a key.")?)?;
             println!("Kept in the system's password store.");
         }
         Some("forget") => key::forget()?,
-        Some(other) => return Err(format!("{other}? Only key or forget.").into()),
+        Some(other) => return Err(format!("{other}? Only key, notes or forget.").into()),
     }
     Ok(())
 }
 
-fn talk() -> io::Result<()> {
+fn cents(spent: Spent) -> f64 {
+    let tokens = [
+        spent.input_tokens,
+        spent.cache_creation_input_tokens,
+        spent.cache_read_input_tokens,
+        spent.output_tokens,
+    ];
+    let dollars = tokens
+        .iter()
+        .zip(PRICES)
+        .map(|(&n, price)| n as f64 * price);
+    dollars.sum::<f64>() / 1e4
+}
+
+fn talk(mut notes: Option<Notes>) -> io::Result<()> {
     let tags = env::var("LANG").into_iter();
     let words = Words::new(Language::preferred(tags));
     let complain = |error: peekoro_chat::Error| {
@@ -60,14 +80,24 @@ fn talk() -> io::Result<()> {
             vitals: sampler.sample(),
             ..Sight::default()
         };
-        let Some(question) = talk.ask(&text, Personality::default(), &sight) else {
+        let Some(question) = talk.ask(&text, Personality::default(), &sight, notes.as_ref()) else {
             continue;
         };
         let begun = Instant::now();
         match answer(&key, &question) {
-            Ok(said) => {
-                println!("Peeko: {said} [{:.1} s]", begun.elapsed().as_secs_f32());
-                talk.answered(&text, &said);
+            Ok((reply, spent)) => {
+                let (said, time) = (&reply.text, begun.elapsed().as_secs_f32());
+                println!(
+                    "Peeko: {said} [{time:.1} s, {:.2} cents, {spent:?}]",
+                    cents(spent)
+                );
+                talk.answered(&text, said);
+                if let Some(notes) = &mut notes {
+                    let sent = notes.clone();
+                    if notes.update(&sent, &reply.remember, &reply.forget) {
+                        println!("{}", notes.describe());
+                    }
+                }
             }
             Err(error) => {
                 complain(error);
