@@ -1,5 +1,5 @@
-/// Default height of the pet on the edge: halfway between the top corner and the middle.
-pub const DEFAULT_ANCHOR: f64 = 0.25;
+/// Default height of the pet on the edge: near the top, with room for the panel below.
+pub const DEFAULT_ANCHOR: f64 = 0.2;
 
 /// Top margin that centres a window of `window_height` on `anchor` (0 = top, 1 = bottom),
 /// kept fully on screen together with `below` more pixels under it. For that the lower half of the
@@ -22,8 +22,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_sits_between_the_top_corner_and_the_middle() {
-        assert_eq!(top_margin(1000, 100, 200, DEFAULT_ANCHOR) + 50, 250);
+    fn default_sits_near_the_top() {
+        assert_eq!(top_margin(1000, 100, 200, DEFAULT_ANCHOR) + 50, 200);
     }
 
     #[test]
