@@ -26,13 +26,16 @@ Item {
     property bool typing: false
     required property TextInput input
 
-    property real tall: content.height + 24
+    property real tall: content.room
+    /// Fully there. What changes from now on is seen.
+    readonly property bool open: opacity === 1 && content.opacity === 1
     /// What is on show. Follows the pet through a short fade, never at once.
     property bool settingsShown: false
     property string said: ""
 
     Behavior on tall {
-        enabled: bubble.visible
+        // Qt lays the rows out only once the bubble is visible. It opens at its size, not growing.
+        enabled: bubble.opacity === 1
         NumberAnimation {
             duration: 160
             easing.type: Easing.InOutQuad
@@ -617,9 +620,22 @@ Item {
     Column {
         id: content
 
-        anchors.centerIn: parent
+        readonly property real room: height + 24
+
+        // Holds on to the top while the bubble grows or shrinks around it
+        y: 12 + (Math.ceil(room / bubble.p) * bubble.p - room) / 2
+        anchors.horizontalCenter: parent.horizontalCenter
         width: 299
         spacing: 5
+        // Together with `tall`, so that the words never run ahead of the bubble
+        move: Transition {
+            enabled: bubble.open
+            NumberAnimation {
+                property: "y"
+                duration: 160
+                easing.type: Easing.InOutQuad
+            }
+        }
 
         Label {
             // Leaves the corner to the buttons
@@ -971,6 +987,23 @@ Item {
         required property bool current
 
         spacing: content.spacing
+        add: Transition {
+            enabled: bubble.open
+            SequentialAnimation {
+                PropertyAction {
+                    property: "opacity"
+                    value: 0
+                }
+                PauseAnimation {
+                    duration: 120
+                }
+                NumberAnimation {
+                    property: "opacity"
+                    to: 1
+                    duration: 120
+                }
+            }
+        }
         enabled: current
         opacity: current ? 1 : 0
 

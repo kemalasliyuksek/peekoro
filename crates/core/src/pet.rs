@@ -458,6 +458,11 @@ impl Pet {
         self.mood
     }
 
+    /// On its way out or already there: the time to find out what to say.
+    pub fn is_called_out(&self) -> bool {
+        self.presence.goal() == Goal::Out
+    }
+
     /// Standing outside, ready to talk.
     pub fn is_out(&self) -> bool {
         self.presence.goal() == Goal::Out && self.presence.reveal() >= 2.0

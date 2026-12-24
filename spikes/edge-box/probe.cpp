@@ -50,7 +50,7 @@ void burst(const QString &prefix, int count, int screenWidth)
         const qint64 at = clock.elapsed();
         QFile file(prefix + ".raw");
         if (!file.open(QIODevice::ReadWrite | QIODevice::Truncate)) return;
-        const QDBusReply<QVariantMap> reply = kwin.call("CaptureArea", screenWidth - 180, 80, 180u, 220u,
+        const QDBusReply<QVariantMap> reply = kwin.call("CaptureArea", screenWidth - 520, 80, 520u, 260u,
             QVariantMap(), QVariant::fromValue(QDBusUnixFileDescriptor(file.handle())));
         if (!reply.isValid()) { say("BURST", reply.error().message()); return; }
         const QVariantMap m = reply.value();

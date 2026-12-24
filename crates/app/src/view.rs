@@ -231,6 +231,8 @@ pub struct PetViewRust {
     sprite_height: i32,
     mirrored: bool,
 
+    /// Peeko is on its way out or there, and everything is being read.
+    preparing: bool,
     talking: bool,
     line: QString,
     /// Readings are -1 when unknown.
@@ -372,6 +374,7 @@ impl Default for PetViewRust {
             sprite_width: Sheet::Peek.size().0,
             sprite_height: Sheet::Peek.size().1,
             mirrored: false,
+            preparing: false,
             talking: false,
             line: QString::default(),
             cpu: -1,
@@ -730,7 +733,8 @@ impl ffi::PetView {
         top_margin(screen_height, window_height, anchor)
     }
 
-    /// Peeko starts talking once it stands outside. Until then only the temperatures are read.
+    /// Peeko starts talking once it stands outside. Everything is read from its first step on, so
+    /// that the bubble opens with all there is to say. Until then only the temperatures are read.
     fn converse(mut self: Pin<&mut Self>) {
         if self.readings.is_none() {
             let thread = self.qt_thread();
@@ -761,8 +765,8 @@ impl ffi::PetView {
             });
             self.as_mut().rust_mut().exchange = Some(exchange);
         }
-        let out = self.pet.is_out();
-        if out && !self.talking {
+        let out = self.pet.is_called_out();
+        if out && !self.preparing {
             let mut rust = self.as_mut().rust_mut();
             rust.speech.begin();
             rust.vitals = Vitals::default();
@@ -771,6 +775,7 @@ impl ffi::PetView {
             // The page itself stays until the bubble has faded out
             self.as_mut().rust_mut().pet.set_attentive(false);
         }
+        self.as_mut().rust_mut().preparing = out;
         if let Some(readings) = &self.readings {
             readings.set_talking(out);
         }
@@ -948,8 +953,7 @@ impl ffi::PetView {
         let vitals = self.vitals;
         let whole = |value: Option<f32>| value.map_or(-1, |v| v.round() as i32);
         let asleep = vitals.gpu == Some(Gpu::Asleep);
-        update!(talking, talking_changed, self.pet.is_out());
-        if self.talking {
+        if self.preparing {
             // While the bubble fades out it keeps what it said last
             let line = if self.not_saved {
                 NOT_SAVED
@@ -979,5 +983,7 @@ impl ffi::PetView {
                 whole(vitals.battery.map(|b| b.level))
             );
         }
+        // Last, so that the bubble opens with everything in place
+        update!(talking, talking_changed, self.pet.is_out());
     }
 }
