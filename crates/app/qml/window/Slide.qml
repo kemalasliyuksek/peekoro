@@ -56,6 +56,7 @@ T.Slider {
                     color: index < slide.option.chosen ? App.strong : App.track
 
                     Behavior on color {
+                        enabled: App.settled
                         ColorAnimation {
                             duration: 120
                         }

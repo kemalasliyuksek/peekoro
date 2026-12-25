@@ -217,11 +217,23 @@ Window {
             y: 18
             spacing: 10
 
-            Image {
-                source: "../../assets/icon-22.png"
+            Item {
                 width: 44
                 height: 44
-                smooth: false
+
+                Repeater {
+                    model: 2
+                    Coat {
+                        id: coat
+
+                        Image {
+                            source: coat.colour ? "../../assets/" + coat.colour + "/face-22.png" : ""
+                            width: 44
+                            height: 44
+                            smooth: false
+                        }
+                    }
+                }
             }
             Phrase {
                 height: 44
@@ -301,6 +313,7 @@ Window {
                                     tint: place.current ? App.strong : App.note
 
                                     Behavior on tint {
+                                        enabled: App.settled
                                         ColorAnimation {
                                             duration: 120
                                         }
@@ -315,6 +328,7 @@ Window {
                                     color: place.current ? App.ink : App.note
 
                                     Behavior on color {
+                                        enabled: App.settled
                                         ColorAnimation {
                                             duration: 120
                                         }

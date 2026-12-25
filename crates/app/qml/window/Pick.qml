@@ -82,6 +82,7 @@ Item {
                     color: choice.current ? App.chosen : choice.hovered ? App.ink : App.note
 
                     Behavior on color {
+                        enabled: App.settled
                         ColorAnimation {
                             duration: 120
                         }

@@ -365,6 +365,7 @@ Item {
             color: asking.content !== "" || asking.pet.thinking ? App.mineInk : App.mineSoft
 
             Behavior on color {
+                enabled: App.settled
                 ColorAnimation {
                     duration: 120
                 }

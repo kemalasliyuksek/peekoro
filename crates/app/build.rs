@@ -16,6 +16,8 @@ fn main() {
             "qml/Main.qml",
             "qml/Asking.qml",
             "qml/Cards.qml",
+            "qml/Coat.qml",
+            "qml/Colours.qml",
             "qml/Digits.qml",
             "qml/EdgeTimes.qml",
             "qml/Panel.qml",
@@ -38,8 +40,21 @@ fn main() {
         .qt_module("Widgets")
         .files(["src/view.rs"])
         .include_dir("cpp")
-        .qrc_resources(files("assets", ".png"))
+        .qrc_resources(pictures("assets"))
         .build();
+}
+
+/// Those of the app itself and those of every theme, which has a folder of its own.
+fn pictures(folder: &str) -> Vec<String> {
+    let mut themes: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| format!("{folder}/{}", entry.file_name().display()))
+        .collect();
+    themes.sort();
+    let themed = themes.iter().flat_map(|theme| files(theme, ".png"));
+    files(folder, ".png").into_iter().chain(themed).collect()
 }
 
 fn files(folder: &str, ending: &str) -> Vec<String> {

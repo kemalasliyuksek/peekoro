@@ -33,11 +33,13 @@ T.Switch {
         rim: toggle.checked ? App.strong : App.frame
 
         Behavior on tint {
+            enabled: App.settled
             ColorAnimation {
                 duration: 120
             }
         }
         Behavior on rim {
+            enabled: App.settled
             ColorAnimation {
                 duration: 120
             }

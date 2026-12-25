@@ -10,7 +10,8 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `agents.py`: the robot fish that stands for AI agents, and the bowl that stands for their limits
 - `money.py`: the coin that stands for exchange rates, tossed, on a wave or sinking
 - `chat.py`: thinking about a question, having an answer or none, and talking
-- `export_sprites.py`: writes the images and click shapes the app uses
+- `themes.py`: the palettes of the themes, and the colours of the app around them
+- `export_sprites.py`: writes the images of every theme, the click shapes and the colours the app uses
 - `icon.py`: the icon in all its sizes, from Peeko's face or from the whole drawing
 - `render.sh`: renders everything into `gifs/`
 
@@ -43,11 +44,21 @@ When a mood begins while Peeko hides, it can come out halfway by itself to show 
 
 To add one (low battery, a finished agent, rain...):
 
-1. Draw its sheets and add them to `MOODS` in `export_sprites.py`, then run it. It writes the images and the click shapes.
+1. Draw its sheets and add them to `moods` in `export_sprites.py`, then run it. It writes the images and the click shapes.
 2. Add it to `Mood` in `crates/core/src/pet.rs`: its name, how often the paws move, and whether it is worth coming out for.
 3. Decide in `Mood::of` when Peeko feels it, and give it words in `speech.rs` and `crates/core/words/`.
 
 The tests check that every mood has every sheet.
+
+## Themes
+
+A theme is one palette for Peeko and one for everything around it, by day and by night: rose, lavender, gold, mint, ocean and coal. Only rose is chosen by hand. The app's colours in the others are worked out from it: the same lightness, another hue. So everything stays as easy to read, and `themes.py` stops when something is not.
+
+What Peeko plays with keeps its own colours (fish, coin, umbrella, water), and so do rain, snow and the warning about the heat, which is red instead of orange only in gold. In the heat Peeko reddens in every theme. Green, blue and purple would turn grey on the way there, so they pass through a `blush`. The icon of the app stays rose, the faces in the tray and the window do not.
+
+When the theme changes, the new colours appear above the old ones, with Peeko in the middle of whatever it does.
+
+To add one: put it into `PETS` and `SHADES` in `themes.py`, run `export_sprites.py` and `icon.py`, and add it to `Colour` in `crates/core/src/settings.rs` in the same order, with its name in every language.
 
 ## Transitions
 
@@ -59,7 +70,7 @@ After four minutes without a click or news Peeko starts to yawn, and after five 
 
 ## Weather
 
-Peeko knows the weather only after the user has chosen a city. Rain, snow, cold and strong sun each have an act, which comes up now and then while that weather lasts. What falls past Peeko takes no clicks (`SHAPES` in `export_sprites.py`).
+Peeko knows the weather only after the user has chosen a city. Rain, snow, cold and strong sun each have an act, which comes up now and then while that weather lasts. What falls past Peeko takes no clicks (`shapes` in `export_sprites.py`).
 
 When rain or snow is likely within two hours, Peeko looks out from the edge once with a small cloud above it (`peek_rain`, `peek_snow`), at most every three hours and only if the setting allows it. When it comes out after that, it says what is coming and shows the act first. News about the computer still comes before the weather.
 
@@ -89,7 +100,7 @@ The bubble has only what Peeko says, with its tail at the mouth. Everything to r
 
 The panel opens as small as it can. Only the weather page is taller: now, the next 24 hours in steps of three, today in detail, and seven days. The panel grows once that page is chosen, and where the screen ends too soon Peeko moves up with it. The next time it opens with the first page again. The link to the source stands at the very bottom of the page and nowhere else in the panel.
 
-In a chat the user has a bubble of their own above Peeko's, in a dark pink nobody takes for Peeko's, with a smaller tail on the left. Both grow upwards. Once they no longer fit below the top of the screen their lines get longer, to the left, and only as much as needed.
+In a chat the user has a bubble of their own above Peeko's, in a dark colour nobody takes for Peeko's, with a smaller tail on the left. Both grow upwards. Once they no longer fit below the top of the screen their lines get longer, to the left, and only as much as needed.
 
 ## Cards and the time at the edge
 
@@ -113,7 +124,7 @@ An act is a little thing Peeko does once while it stands outside: a reaction to 
 
 To add one:
 
-1. Draw it and add it to its mood in `MOODS` in `export_sprites.py`, under a name that is not one of the sheets above, then run it.
+1. Draw it and add it to its mood in `moods` in `export_sprites.py`, under a name that is not one of the sheets above, then run it.
 2. Add it to `Act` in `crates/core/src/acts.rs`, and give it a few words of at most 24 characters in `crates/core/words/`, or none.
 3. Add it to `reactions`, `fidgets` or `games`. Listed more than once means more often. Games are what Peeko sits down for every minute or two.
 4. A longer act can say something new on the way: give `later` the frame and the words.
@@ -128,7 +139,7 @@ To add one:
 - At the screen edge, draw only what fits inside the screen. The body always runs past the edge, and only the tail shows above the head.
 - Keep the mouth level on a tilted head: at 5 px wide, a tilt breaks its shape.
 - While hidden, only two paw tips stay on the edge. They rest almost all the time and tap once every few minutes, or about twice a minute in a strong mood. The peek starts from these same pixels.
-- Morphs change the palette only.
+- Themes change the palette only: every shape stays the same, and the export fails if one does not.
 
 ## Known weak spots
 

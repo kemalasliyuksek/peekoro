@@ -13,6 +13,7 @@ T.ScrollBar {
         color: bar.pressed || bar.hovered ? App.strong : App.track
 
         Behavior on color {
+            enabled: App.settled
             ColorAnimation {
                 duration: 120
             }

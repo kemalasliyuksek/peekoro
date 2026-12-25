@@ -1,12 +1,13 @@
 """Peekoro's icon: Peeko's face where there are few pixels, all of Peeko where there are more."""
 from pathlib import Path
 from PIL import Image
+from themes import PETS
 
 ROOT = Path(__file__).parent.parent
 ASSETS = ROOT / "crates" / "app" / "assets"
 ICONS = ROOT / "packaging" / "linux" / "icons" / "hicolor"
-COLOURS = {"a": "#f07896", "b": "#cc3e68", "c": "#ffdce0", "d": "#fabec8", "e": "#eca8b6", "f": "#faf9f4", "g": "#221c28", "h": "#de92a4"}
-OUTLINE = "#7d2546"
+LIGHT_IN_EYES = (250, 249, 244)
+OUTLINE = (125, 37, 70, 255)
 
 # The left halves. The right ones mirror them, except for the light in the eyes.
 FACE_22 = """
@@ -40,8 +41,10 @@ bbbddddb
 """.split()
 
 
-def colour(code):
-    return (*(int(code[i:i + 2], 16) for i in (1, 3, 5)), 255)
+def colours(theme):
+    q = PETS[theme]
+    between = tuple((a + b) // 2 for a, b in zip(q["c"], q["d"]))
+    return dict(zip("abcdefgh", (q["g2"], q["g"], q["l"], q["c"], between, LIGHT_IN_EYES, q["eye"], q["d"])))
 
 
 def square(image, size):
@@ -54,18 +57,19 @@ def larger(image, times):
     return image.resize((image.width * times, image.height * times), Image.Resampling.NEAREST)
 
 
-def face(half):
+def face(half, theme="rose"):
     image = Image.new("RGBA", (2 * len(half[0]), len(half)))
+    shades = colours(theme)
     for y, row in enumerate(half):
         for x, code in enumerate(row + row[::-1].replace("gf", "fg")):
             if code != ".":
-                image.putpixel((x, y), colour(COLOURS[code]))
+                image.putpixel((x, y), (*shades[code], 255))
     return image
 
 
 def whole():
     """Peeko as it stands outside, without its shadow and with a line around it."""
-    pet = Image.open(ASSETS / "calm-idle.png").convert("RGBA").crop((8, 15, 44, 41))
+    pet = Image.open(ASSETS / "rose" / "calm-idle.png").convert("RGBA").crop((8, 15, 44, 41))
     image = Image.new("RGBA", (pet.width + 2, pet.height + 2))
     image.alpha_composite(pet, (1, 1))
     around = image.copy()
@@ -74,7 +78,7 @@ def whole():
             near = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
             near = [p for p in near if 0 <= p[0] < image.width and 0 <= p[1] < image.height]
             if not image.getpixel((x, y))[3] and any(image.getpixel(p)[3] for p in near):
-                around.putpixel((x, y), colour(OUTLINE))
+                around.putpixel((x, y), OUTLINE)
     return around
 
 
@@ -91,6 +95,11 @@ def main():
             folder = ICONS / f"{size}x{size}" / "apps"
             folder.mkdir(parents=True, exist_ok=True)
             icon.save(folder / "dev.peekoro.app.png")
+    # In the tray and in the window the face has the colours of the theme
+    for theme in PETS:
+        themed = square(face(FACE_22, theme), 22)
+        themed.save(ASSETS / theme / "face-22.png")
+        larger(themed, 2).save(ASSETS / theme / "face-44.png")
 
 
 if __name__ == "__main__":

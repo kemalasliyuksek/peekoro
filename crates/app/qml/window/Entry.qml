@@ -21,6 +21,7 @@ T.TextField {
         rim: entry.activeFocus ? App.strong : App.frame
 
         Behavior on rim {
+            enabled: App.settled
             ColorAnimation {
                 duration: 120
             }

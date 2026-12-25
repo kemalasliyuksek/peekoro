@@ -29,16 +29,29 @@ Item {
         height: parent.height
         clip: true
 
-        Image {
-            id: image
+        Repeater {
+            id: coats
 
-            readonly property int frames: Math.max(1, implicitWidth / actor.wide)
+            readonly property int frames: Math.max(1, (itemAt(App.front) as Coat)?.wide / actor.wide || 1)
 
-            source: "../../assets/calm-" + actor.sheet + ".png"
-            smooth: false
-            x: -actor.frame * actor.wide * actor.pixel
-            width: implicitWidth * actor.pixel
-            height: implicitHeight * actor.pixel
+            model: 2
+            Coat {
+                id: coat
+
+                readonly property real wide: image.implicitWidth
+
+                ground: 41 * actor.pixel
+
+                Image {
+                    id: image
+
+                    source: coat.colour ? "../../assets/" + coat.colour + "/calm-" + actor.sheet + ".png" : ""
+                    smooth: false
+                    x: -actor.frame * actor.wide * actor.pixel
+                    width: implicitWidth * actor.pixel
+                    height: implicitHeight * actor.pixel
+                }
+            }
         }
     }
     Timer {
@@ -48,7 +61,7 @@ Item {
         running: actor.playing
         onTriggered: {
             const frame = actor.frame + (actor.wanted ? 2 : 1);
-            if (frame < image.frames) {
+            if (frame < coats.frames) {
                 actor.frame = frame;
                 return;
             }

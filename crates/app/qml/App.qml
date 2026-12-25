@@ -13,7 +13,12 @@ QtObject {
     /// 0 by day, 1 by night, and in between while the colours change.
     property real night: dark ? 1 : 0
     property bool ready: false
-    Component.onCompleted: ready = true
+    /// Nothing changes its colours as a whole. A fade of its own could only lag behind that.
+    readonly property bool settled: worn === 1 && (night === 0 || night === 1)
+    Component.onCompleted: {
+        dress();
+        ready = true;
+    }
 
     Behavior on night {
         enabled: app.ready
@@ -22,36 +27,88 @@ QtObject {
         }
     }
 
-    readonly property color fill: mix("#fff8f6", "#2b2530")
-    readonly property color line: mix("#c2788c", "#dd8fa3")
-    readonly property color ink: mix("#3a2a33", "#f6e9ec")
-    readonly property color soft: mix("#85707b", "#b39fa9")
-    readonly property color empty: mix("#f1dcdf", "#443a48")
-    readonly property color bar: mix("#e0587d", "#f47797")
-    readonly property color cord: mix("#a9808f", "#a8899a")
-    readonly property color alarm: mix("#d2500a", "#ff8a3d")
-    readonly property color snow: mix("#8fb4d8", "#ffffff")
-    readonly property color wet: mix("#4a78c4", "#8db4f2")
+    // Every theme has its own, by day and by night. See design/themes.py.
+    readonly property var themes: colours.themes
+    property Colours colours: Colours {}
+    readonly property color fill: shade("fill")
+    readonly property color line: shade("line")
+    readonly property color ink: shade("ink")
+    readonly property color soft: shade("soft")
+    readonly property color empty: shade("empty")
+    readonly property color bar: shade("bar")
+    readonly property color cord: shade("cord")
+    readonly property color alarm: shade("alarm")
+    readonly property color snow: shade("snow")
+    readonly property color wet: shade("wet")
+    readonly property color ring: shade("ring")
 
     // What the user says
-    readonly property color mine: mix("#b04a70", "#a04366")
-    readonly property color mineLine: mix("#8c3557", "#f0b6c5")
-    readonly property color mineInk: "#fff6f8"
-    readonly property color mineSoft: "#ecc0cd"
+    readonly property color mine: shade("mine")
+    readonly property color mineLine: shade("mineLine")
+    readonly property color mineInk: shade("mineInk")
+    readonly property color mineSoft: shade("mineSoft")
 
     // Only in the window. Its smaller text and its controls need more contrast.
-    readonly property color side: mix("#fbecec", "#231e28")
-    readonly property color card: mix("#ffffff", "#352d3b")
-    readonly property color well: mix("#f8e8ea", "#28222d")
-    readonly property color picked: mix("#f7d6dc", "#3d3344")
-    readonly property color note: mix("#6d5863", "#b39fa9")
-    readonly property color strong: mix("#c23560", "#f47797")
-    readonly property color chosen: mix("#ffffff", "#2b1620")
-    readonly property color frame: mix("#a08490", "#8f7d92")
-    readonly property color track: mix("#ecd3d8", "#51455a")
+    readonly property color side: shade("side")
+    readonly property color card: shade("card")
+    readonly property color well: shade("well")
+    readonly property color picked: shade("picked")
+    readonly property color note: shade("note")
+    readonly property color strong: shade("strong")
+    readonly property color chosen: shade("chosen")
+    readonly property color frame: shade("frame")
+    readonly property color track: shade("track")
 
-    function mix(day: color, night: color): color {
-        const part = (a, b) => a + (b - a) * app.night;
-        return Qt.rgba(part(day.r, night.r), part(day.g, night.g), part(day.b, night.b), 1);
+    /// Peeko wears the colours of one theme. While they change it wears two, and the new ones,
+    /// those of `front`, appear above the old ones.
+    property var coats: ["", ""]
+    property int front: 0
+    /// How much of the new ones can be seen.
+    property real worn: 1
+
+    function dress() {
+        // When it changes again on the way, that waits until this is done
+        if (dressing.running || pet.colour === coats[front])
+            return;
+        const coats_ = [...coats];
+        coats_[1 - front] = pet.colour;
+        coats = coats_;
+        if (coats[front] === "") {
+            front = 1 - front;
+            return;
+        }
+        worn = 0;
+        front = 1 - front;
+        dressing.start();
+    }
+
+    readonly property Connections changing: Connections {
+        target: app.pet
+        function onColourChanged() {
+            app.dress();
+        }
+    }
+    readonly property NumberAnimation dressing: NumberAnimation {
+        target: app
+        property: "worn"
+        from: 0
+        to: 1
+        duration: 250
+        onFinished: {
+            app.coats = app.coats.map((coat, index) => index === app.front ? coat : "");
+            app.dress();
+        }
+    }
+
+    function shade(name: string): color {
+        const of = coat => mix(themes[coat][name][0], themes[coat][name][1], night);
+        const coat = coats[front] || pet.colour;
+        const old = coats[1 - front];
+        return worn < 1 && old ? mix(of(old), of(coat), worn) : of(coat);
+    }
+
+    function mix(one: color, other: color, share: real): color {
+        const part = (a, b) => a + (b - a) * share;
+        return Qt.rgba(part(one.r, other.r), part(one.g, other.g), part(one.b, other.b), 1);
     }
 }

@@ -11,7 +11,7 @@ P.SystemTrayIcon {
 
     visible: true
     tooltip: Application.name
-    icon.source: Qt.resolvedUrl("../assets/icon-44.png")
+    icon.source: Qt.resolvedUrl("../assets/" + App.pet.colour + "/face-44.png")
     onActivated: reason => {
         // On macOS the same click already opens the menu
         if (reason === P.SystemTrayIcon.Trigger && Qt.platform.os !== "osx")

@@ -6,7 +6,7 @@ Line {
     id: line
 
     required property string key
-    /// toggle, pick, slide, blocks or dropdown
+    /// toggle, pick, faces, slide, blocks or dropdown
     required property string kind
     property Option option: Option {
         key: line.key
@@ -18,6 +18,7 @@ Line {
         sourceComponent: ({
                 toggle: toggle,
                 pick: pick,
+                faces: faces,
                 slide: slide,
                 blocks: blocks,
                 dropdown: dropdown
@@ -37,6 +38,13 @@ Line {
             id: pick
 
             Pick {
+                option: line.option
+            }
+        },
+        Component {
+            id: faces
+
+            Faces {
                 option: line.option
             }
         },

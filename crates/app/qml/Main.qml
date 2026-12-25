@@ -402,18 +402,29 @@ QtObject {
             }
 
             Repeater {
-                // All sheets stay loaded, so switching never shows an empty frame
-                model: root.pet.sheets
+                model: 2
 
-                Image {
-                    required property string modelData
+                Coat {
+                    id: coat
 
-                    source: "../assets/" + modelData + ".png"
-                    visible: root.pet.sheet === modelData
-                    smooth: false
-                    x: -root.pet.frame * sprite.width
-                    width: implicitWidth * sprite.pixel
-                    height: implicitHeight * sprite.pixel
+                    // Around the edge there is no shadow, and the sheets for that are taller
+                    ground: root.pet.spriteHeight === 46 ? (root.pet.ground - root.pet.spriteY) * sprite.pixel : sprite.height
+
+                    Repeater {
+                        // All sheets stay loaded, so switching never shows an empty frame
+                        model: coat.colour ? root.pet.sheets : []
+
+                        Image {
+                            required property string modelData
+
+                            source: "../assets/" + coat.colour + "/" + modelData + ".png"
+                            visible: root.pet.sheet === modelData
+                            smooth: false
+                            x: -root.pet.frame * sprite.width
+                            width: implicitWidth * sprite.pixel
+                            height: implicitHeight * sprite.pixel
+                        }
+                    }
                 }
             }
         }

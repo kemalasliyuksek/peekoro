@@ -121,6 +121,7 @@ Item {
             Accessible.onPressAction: if (reading.pressable) panel.pet.watch(reading.part)
 
             Behavior on color {
+                enabled: App.settled
                 ColorAnimation {
                     duration: 120
                 }
@@ -249,6 +250,7 @@ Item {
                 tint: on ? panel.bar : panel.empty
 
                 Behavior on tint {
+                    enabled: App.settled
                     ColorAnimation {
                         duration: 120
                     }

@@ -283,6 +283,8 @@ pub mod ffi {
         #[qproperty(QString, notice, READ, NOTIFY)]
         /// system, light or dark
         #[qproperty(QString, theme, READ, NOTIFY)]
+        /// The theme it has now, by its name in `Colours.qml`.
+        #[qproperty(QString, colour, READ, NOTIFY)]
         /// Height on the screen edge, 0 = top, 1 = bottom.
         #[qproperty(f64, anchor, READ, NOTIFY)]
         #[qproperty(bool, closes_outside, READ, NOTIFY)]
@@ -536,6 +538,7 @@ pub struct PetViewRust {
     key_state: QString,
     notice: QString,
     theme: QString,
+    colour: QString,
     anchor: f64,
     closes_outside: bool,
     bubble: QRectF,
@@ -1002,6 +1005,7 @@ impl Default for PetViewRust {
             key_state: QString::default(),
             notice: QString::default(),
             theme: theme(&settings),
+            colour: QString::from(settings.colour.name()),
             anchor: settings.anchor(),
             closes_outside: settings.closing == Closing::Outside,
             bubble: QRectF::default(),
@@ -2004,6 +2008,11 @@ impl ffi::PetView {
         );
         update!(setting_chosen, setting_chosen_changed, chosen(&settings));
         update!(theme, theme_changed, theme(&settings));
+        update!(
+            colour,
+            colour_changed,
+            QString::from(settings.colour.name())
+        );
         update!(anchor, anchor_changed, settings.anchor());
         update!(
             closes_outside,

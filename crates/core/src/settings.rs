@@ -49,6 +49,24 @@ pub enum Theme {
     Dark,
 }
 
+/// The colours of Peeko and of everything around it. By day and by night, see `Theme`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Colour {
+    Rose,
+    Lavender,
+    Gold,
+    Mint,
+    Ocean,
+    Coal,
+}
+
+impl Colour {
+    /// Its name in the file, and that of its folder with drawings.
+    pub fn name(self) -> &'static str {
+        COLOUR[find(COLOUR, self)].1
+    }
+}
+
 /// When it has a tip if there is nothing else to say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tips {
@@ -126,6 +144,15 @@ const THEME: &Choices<Theme> = &[
     (Theme::System, "system", "value-as_system"),
     (Theme::Light, "light", "value-light"),
     (Theme::Dark, "dark", "value-dark"),
+];
+/// The same names in the same order as in `design/themes.py`.
+const COLOUR: &Choices<Colour> = &[
+    (Colour::Rose, "rose", "value-rose"),
+    (Colour::Lavender, "lavender", "value-lavender"),
+    (Colour::Gold, "gold", "value-golden"),
+    (Colour::Mint, "mint", "value-mint"),
+    (Colour::Ocean, "ocean", "value-ocean"),
+    (Colour::Coal, "coal", "value-coal"),
 ];
 const TIPS: &Choices<Tips> = &[
     (Tips::Never, "never", "value-off"),
@@ -248,10 +275,11 @@ pub enum Setting {
     Budget,
     OpensApps,
     SearchesWeb,
+    Colour,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 31] = [
+    pub const ALL: [Setting; 32] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -283,6 +311,7 @@ impl Setting {
         Setting::Budget,
         Setting::OpensApps,
         Setting::SearchesWeb,
+        Setting::Colour,
     ];
 
     /// Its name in the file.
@@ -319,6 +348,7 @@ impl Setting {
             Setting::Budget => "budget",
             Setting::OpensApps => "opens_apps",
             Setting::SearchesWeb => "searches_web",
+            Setting::Colour => "colour",
         }
     }
 
@@ -355,6 +385,7 @@ impl Setting {
             Setting::Budget => "set-budget",
             Setting::OpensApps => "set-opens_apps",
             Setting::SearchesWeb => "set-searches_web",
+            Setting::Colour => "set-colour",
         })
     }
 
@@ -385,6 +416,7 @@ impl Setting {
             Setting::Theme => names(THEME),
             Setting::Tips => names(TIPS),
             Setting::Budget => names(BUDGET),
+            Setting::Colour => names(COLOUR),
             Setting::ShowsHeat
             | Setting::ShowsRain
             | Setting::WatchesClaude
@@ -443,6 +475,7 @@ pub struct Settings {
     pub opens_apps: bool,
     /// Whether it looks things up on the web when it is asked in a chat.
     pub searches_web: bool,
+    pub colour: Colour,
 }
 
 impl Default for Settings {
@@ -475,6 +508,7 @@ impl Default for Settings {
             budget: Some(2),
             opens_apps: false,
             searches_web: false,
+            colour: Colour::Rose,
         }
     }
 }
@@ -534,6 +568,7 @@ impl Settings {
             Setting::Sounds => Text::new(SWITCH[find(SWITCH, self.sounds)].2),
             Setting::OpensApps => Text::new(SWITCH[find(SWITCH, self.opens_apps)].2),
             Setting::SearchesWeb => Text::new(SWITCH[find(SWITCH, self.searches_web)].2),
+            Setting::Colour => Text::new(COLOUR[find(COLOUR, self.colour)].2),
             Setting::Budget => {
                 let words = Text::new(BUDGET[find(BUDGET, self.budget)].2);
                 self.budget.into_iter().fold(words, |w, n| w.number("n", n))
@@ -638,6 +673,7 @@ impl Settings {
             Setting::Budget => put(&mut self.budget, read(BUDGET, value)),
             Setting::OpensApps => put(&mut self.opens_apps, read(SWITCH, value)),
             Setting::SearchesWeb => put(&mut self.searches_web, read(SWITCH, value)),
+            Setting::Colour => put(&mut self.colour, read(COLOUR, value)),
         }
     }
 
@@ -683,6 +719,7 @@ impl Settings {
             Setting::Budget => format!("\"{}\"", BUDGET[find(BUDGET, self.budget)].1),
             Setting::OpensApps => self.opens_apps.to_string(),
             Setting::SearchesWeb => self.searches_web.to_string(),
+            Setting::Colour => format!("\"{}\"", self.colour.name()),
         }
     }
 }
@@ -690,6 +727,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shapes::SHEETS;
     use crate::words::Words;
 
     #[test]
@@ -724,6 +762,29 @@ mod tests {
         let choices = between.choices(Setting::Position);
         let below = Text::new("percent").number("n", 60);
         assert_eq!(choices[between.chosen(Setting::Position)], below);
+    }
+
+    #[test]
+    fn every_colour_has_its_drawings_and_shades() {
+        let app = concat!(env!("CARGO_MANIFEST_DIR"), "/../app");
+        let shades = std::fs::read_to_string(format!("{app}/qml/Colours.qml")).unwrap();
+        // Each begins with the name of the theme alone on a line, in the order of the setting
+        let themes: Vec<&str> = shades
+            .lines()
+            .filter_map(|line| line.trim().strip_suffix("\": {")?.strip_prefix('"'))
+            .collect();
+        assert_eq!(themes, COLOUR.iter().map(|c| c.1).collect::<Vec<_>>());
+
+        let drawings = |theme: &str| {
+            let folder = std::fs::read_dir(format!("{app}/assets/{theme}")).unwrap();
+            let mut files: Vec<_> = folder.map(|file| file.unwrap().file_name()).collect();
+            files.sort();
+            files
+        };
+        assert!(drawings("rose").len() > SHEETS.len());
+        for theme in themes {
+            assert_eq!(drawings(theme), drawings("rose"), "{theme}");
+        }
     }
 
     #[test]

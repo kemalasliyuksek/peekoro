@@ -534,7 +534,7 @@ Item {
                         steps: 2
                         thick: cards.p
                         tint: App.fill
-                        rim: one.ringing ? Qt.tint(App.bar, Qt.alpha(App.dark ? "#ffffff" : "#6b1233", 0.275 * (1 - Math.cos(rocking.time)))) : App.line
+                        rim: one.ringing ? Qt.tint(App.bar, Qt.alpha(App.ring, 0.275 * (1 - Math.cos(rocking.time)))) : App.line
                     }
                     // Clicks on a card are not meant for Peeko
                     MouseArea {

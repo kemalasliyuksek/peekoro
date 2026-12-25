@@ -43,7 +43,10 @@ WHEAD=["....llllllll........","..llcccccccccll.....",".lcccccccccccccl....","lcc
 WBODY=["..cccccccc",".cccccccww",".ccccccwww","ccccccwwww","ccccccwwww","ccccccwwww",".dcccccww."]
 STRIDE=[3,2,1,0,-1,-2,-3,-2,0,2,3,3]; LIFT=[0,0,0,0,0,0,0,1,2,2,1,0]; DIP=[1,1,0,0,0,0,1,1,0,0,0,0]
 RED_HOT,SWEAT=(232,70,66),(130,206,250)   # heat colours the top of the head and the paws
-def flush(c,t): return tuple(int(a*(1-t)+b*t) for a,b in zip(c,RED_HOT))
+BLUSH=[None]   # the colour in between, see themes.py
+def flush(c,t):
+    c=tuple(int(a*(1-t)+b*t) for a,b in zip(c,RED_HOT))
+    return tuple(int(a+(b-a)*1.7*t*(1-t)) for a,b in zip(c,BLUSH[0])) if BLUSH[0] else c
 def walk(q,f,bg,gr,typ=False,hot=False):
     im=Image.new("RGB",(W,H),bg)
     def p(x,y,c):
@@ -253,7 +256,7 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
                 c=q[k]
                 if k=="c" and x>=19: c=tuple((a+b)//2 for a,b in zip(q["c"],q["d"]))
                 if k=="c" and q["spot"] and any(0<=x-a<2 and 0<=y-b<1+(a%2) for a,b in sp): c=q["spot"]
-                if st in(9,17,18) and m is HEAD and y<6: t=(.8-.13*y)*(.85+.15*math.sin(ph*2) if st==9 else .85*(1 if puff else (HEAT if st==17 else WARM)[f])); c=tuple(int(a*(1-t)+b*t) for a,b in zip(c,(232,70,66)))
+                if st in(9,17,18) and m is HEAD and y<6: t=(.8-.13*y)*(.85+.15*math.sin(ph*2) if st==9 else .85*(1 if puff else (HEAT if st==17 else WARM)[f])); c=flush(c,t)
                 if st==31 and g["heat"] and m is HEAD and y<6: c=flush(c,(.8-.13*y)*g["heat"])
                 p(X+x,Y+y,c)
     blit(BODY,bx,by,SPB); blit(HEAD,hx,hy,SPH)

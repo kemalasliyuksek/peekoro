@@ -28,6 +28,7 @@ T.Button {
         rim: push.sure ? App.strong : App.frame
 
         Behavior on tint {
+            enabled: App.settled
             ColorAnimation {
                 duration: 120
             }

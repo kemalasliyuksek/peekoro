@@ -68,6 +68,7 @@ Item {
                 tint: !knob.hovered ? App.note : knob.ends ? App.chosen : App.ink
 
                 Behavior on tint {
+                    enabled: App.settled
                     ColorAnimation {
                         duration: 120
                     }

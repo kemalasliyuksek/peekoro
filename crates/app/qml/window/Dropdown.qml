@@ -23,6 +23,7 @@ T.ComboBox {
         rim: dropdown.hovered || dropdown.popup.visible ? App.strong : App.frame
 
         Behavior on rim {
+            enabled: App.settled
             ColorAnimation {
                 duration: 120
             }

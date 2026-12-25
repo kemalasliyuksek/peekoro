@@ -99,6 +99,11 @@ Item {
                 kind: "pick"
             }
             OptionLine {
+                key: "colour"
+                kind: "faces"
+                about: App.words.more_colour
+            }
+            OptionLine {
                 key: "language"
                 kind: "dropdown"
                 last: true

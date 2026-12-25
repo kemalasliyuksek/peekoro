@@ -20,6 +20,7 @@ Text {
     Accessible.onPressAction: if (leads) pushed()
 
     Behavior on color {
+        enabled: App.settled
         ColorAnimation {
             duration: 120
         }

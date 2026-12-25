@@ -1,12 +1,15 @@
-"""Exports transparent sprite sheets and their click shapes for the app."""
+"""Exports transparent sprite sheets in the colours of every theme, and their click shapes, for the app."""
 import math
 import subprocess
+from multiprocessing import get_context
 from pathlib import Path
 from PIL import Image
 import agents
 import blocks
 import chat
 import money
+import poses
+import themes
 import weather
 from edge_peek import E, EH, edge
 from poses import GY, H, MORPHS, SWEAT, W, cell, flush, walk
@@ -234,71 +237,95 @@ SHEET_NAMES = (
     "peek_rise", "peek_sink", "peek_talk",
 )  # fmt: skip
 
+
 # A mood is a full set of sheets, so that Peeko looks the same way wherever it is. "enter" and
 # "leave" play once between calm and the mood. See "Moods" in README.md.
-MOODS = {
-    "calm": {
-        "hint": [tapping(f) for f in range(15)],
-        "peek": peeking(),
-        "walk": [walking(f) for f in range(12)],
-        "idle": [standing(0, f) for f in range(24)],
-        "giggle": [standing(19, f) for f in range(14)],
-        "turn": turning(),
-        "arrive": arriving(),
-        "love": with_arms([standing(14, f) for f in range(24)]),
-        "jump": with_arms([standing(7, f) for f in range(16)]),
-        "wave": with_arms([standing(1, f) for f in range(18)]),
-        "surprise": [standing(20, f) for f in range(14)],
-        "dizzy": [standing(21, f) for f in range(28)],
-        "look": [standing(22, f) for f in range(24)],
-        "flick": [standing(23, f) for f in range(12)],
-        "chase": chasing_tail(),
-        "sit": playing(blocks.sitting()),
-        "blocks_fall": playing(blocks.play()),
-        "blocks_stand": playing(blocks.play("stand")),
-        "yawn": [standing(26, f) for f in range(22)],
-        "doze": [standing(27, f) for f in range(30)],
-        "sleep": [standing(25, f) for f in range(36)],  # loops; "dream" fits in between
-        "dream": [standing(29, f) for f in range(36)],
-        "wake": [standing(28, f) for f in range(28)],
-        **{name: about_the_weather(name) for name in weather.ACTS},
-        **{name: on_the_wide_stage(name) for name in SCENES},
-        **{name: chatting(name) for name in chat.ACTS},
-        "peek_talk": peek_talk(),
-        **{f"peek_{kind}": weather.clouded(looking(), kind) for kind in ("rain", "snow")},
-        **{f"peek_{kind}": agents.heralded(looking(agents.HERALDS[kind], True), kind) for kind in agents.HERALDS},
-        **{f"peek_{kind}": money.heralded(looking(money.HERALDS[kind], True), kind) for kind in money.HERALDS},
-    },
-    "hot": {
-        "hint": [sweating(f) for f in range(27)],
-        "peek": peeking(hot=True),
-        "walk": [walking(f, hot=True) for f in range(12)],
-        "idle": [standing(9, f) for f in range(24)],
-        "turn": turning(9),
-        "arrive": arriving(9),
-        "enter": [standing(18, f) for f in range(18)],
-        "leave": [standing(17, f) for f in range(24)],
-        "peek_enter": peek_enter(),
-        "peek_leave": peek_leave(),
-        "hint_enter": [paws_changing(f, 14, True) for f in range(14)],
-        "hint_leave": [paws_changing(f, 14, False) for f in range(14)],
-        "puff": [standing(24, f) for f in range(12)],
-        **{name: chatting(name, hot=True) for name in chat.ACTS},
-    },
-}
+def moods():
+    return {
+        "calm": {
+            "hint": [tapping(f) for f in range(15)],
+            "peek": peeking(),
+            "walk": [walking(f) for f in range(12)],
+            "idle": [standing(0, f) for f in range(24)],
+            "giggle": [standing(19, f) for f in range(14)],
+            "turn": turning(),
+            "arrive": arriving(),
+            "love": with_arms([standing(14, f) for f in range(24)]),
+            "jump": with_arms([standing(7, f) for f in range(16)]),
+            "wave": with_arms([standing(1, f) for f in range(18)]),
+            "surprise": [standing(20, f) for f in range(14)],
+            "dizzy": [standing(21, f) for f in range(28)],
+            "look": [standing(22, f) for f in range(24)],
+            "flick": [standing(23, f) for f in range(12)],
+            "chase": chasing_tail(),
+            "sit": playing(blocks.sitting()),
+            "blocks_fall": playing(blocks.play()),
+            "blocks_stand": playing(blocks.play("stand")),
+            "yawn": [standing(26, f) for f in range(22)],
+            "doze": [standing(27, f) for f in range(30)],
+            "sleep": [standing(25, f) for f in range(36)],  # loops; "dream" fits in between
+            "dream": [standing(29, f) for f in range(36)],
+            "wake": [standing(28, f) for f in range(28)],
+            **{name: about_the_weather(name) for name in weather.ACTS},
+            **{name: on_the_wide_stage(name) for name in SCENES},
+            **{name: chatting(name) for name in chat.ACTS},
+            "peek_talk": peek_talk(),
+            **{f"peek_{kind}": weather.clouded(looking(), kind) for kind in ("rain", "snow")},
+            **{f"peek_{kind}": agents.heralded(looking(agents.HERALDS[kind], True), kind) for kind in agents.HERALDS},
+            **{f"peek_{kind}": money.heralded(looking(money.HERALDS[kind], True), kind) for kind in money.HERALDS},
+        },
+        "hot": {
+            "hint": [sweating(f) for f in range(27)],
+            "peek": peeking(hot=True),
+            "walk": [walking(f, hot=True) for f in range(12)],
+            "idle": [standing(9, f) for f in range(24)],
+            "turn": turning(9),
+            "arrive": arriving(9),
+            "enter": [standing(18, f) for f in range(18)],
+            "leave": [standing(17, f) for f in range(24)],
+            "peek_enter": peek_enter(),
+            "peek_leave": peek_leave(),
+            "hint_enter": [paws_changing(f, 14, True) for f in range(14)],
+            "hint_leave": [paws_changing(f, 14, False) for f in range(14)],
+            "puff": [standing(24, f) for f in range(12)],
+            **{name: chatting(name, hot=True) for name in chat.ACTS},
+        },
+    }
 
 
 # Click shapes that are not those of the picture: what falls or swims past Peeko takes no clicks
-SHAPES = {
-    **{("calm", name): about_the_weather(name, air=False) for name in weather.ACTS},
-    **{("calm", name): on_the_wide_stage(name, alone=True) for name in SCENES},
-    **{(mood, name): chatting(name, mood == "hot", alone=True) for mood in MOODS for name in chat.ACTS},
-    **{("calm", f"peek_{kind}"): looking() for kind in ("rain", "snow", *agents.HERALDS, *money.HERALDS)},
-}
+def shapes():
+    return {
+        **{("calm", name): about_the_weather(name, air=False) for name in weather.ACTS},
+        **{("calm", name): on_the_wide_stage(name, alone=True) for name in SCENES},
+        **{(mood, name): chatting(name, mood == "hot", alone=True) for mood in ("calm", "hot") for name in chat.ACTS},
+        **{("calm", f"peek_{kind}"): looking() for kind in ("rain", "snow", *agents.HERALDS, *money.HERALDS)},
+    }
+
+
+def draw(theme):
+    """Writes every sheet in the colours of a theme and returns their names, sizes and click shapes."""
+    MORPHS[0] = themes.PETS[theme]
+    poses.BLUSH[0] = MORPHS[0].get("blush")
+    folder = ASSETS / theme
+    folder.mkdir(parents=True, exist_ok=True)
+    own, done = shapes(), []
+    for mood, sheets in moods().items():
+        for name, frames in sheets.items():
+            w, h = frames[0].size
+            sheet = Image.new("RGBA", (w * len(frames), h))
+            for i, frame in enumerate(frames):
+                sheet.paste(frame, (i * w, 0))
+            sheet.save(folder / f"{mood}-{name}.png", optimize=True)
+            done.append((mood, name, (w, h), [shape(frame) for frame in own.get((mood, name), frames)]))
+    return done
 
 
 def export():
-    ASSETS.mkdir(parents=True, exist_ok=True)
+    with get_context("spawn").Pool(len(themes.PETS)) as pool:
+        first, *others = pool.map(draw, themes.PETS, chunksize=1)
+    # The app has only one set of click shapes
+    assert all(other == first for other in others), "a theme changes more than the colours"
     rust = [
         "// Generated by design/export_sprites.py. Do not edit.",
         "",
@@ -307,22 +334,16 @@ def export():
         "",
     ]
     names = []
-    for mood, sheets in MOODS.items():
-        for name, frames in sheets.items():
-            w, h = frames[0].size
-            sheet = Image.new("RGBA", (w * len(frames), h))
-            for i, frame in enumerate(frames):
-                sheet.paste(frame, (i * w, 0))
-            sheet.save(ASSETS / f"{mood}-{name}.png", optimize=True)
-            print(mood, name, len(frames), (w, h))
-            const = f"{mood}_{name}".upper()
-            title = f"Sheet::{name.title().replace('_', '')}"
-            if name not in SHEET_NAMES:
-                title = f"Sheet::Act(Act::{name.title().replace('_', '')})"
-            names.append((f"Mood::{mood.title()}", title, const))
-            rust.append(f"const {const}: [&[Rect]; {len(frames)}] = [")
-            rust += ["&[" + ", ".join(map(str, shape(frame))) + "]," for frame in SHAPES.get((mood, name), frames)]
-            rust.append("];")
+    for mood, name, size, rects in first:
+        print(mood, name, len(rects), size)
+        const = f"{mood}_{name}".upper()
+        title = f"Sheet::{name.title().replace('_', '')}"
+        if name not in SHEET_NAMES:
+            title = f"Sheet::Act(Act::{name.title().replace('_', '')})"
+        names.append((f"Mood::{mood.title()}", title, const))
+        rust.append(f"const {const}: [&[Rect]; {len(rects)}] = [")
+        rust += ["&[" + ", ".join(map(str, frame)) + "]," for frame in rects]
+        rust.append("];")
     rust.append(f"pub const SHEETS: [(Mood, Sheet); {len(names)}] = [")
     rust += [f"({mood}, {sheet})," for mood, sheet, _ in names]
     rust += ["];", "/// The click shape of every frame. Empty if the mood does not have the sheet."]
@@ -332,6 +353,7 @@ def export():
     rust += ["_ => &[],", "}", "}"]
     out = CRATES / "core" / "src" / "shapes.rs"
     out.write_text("\n".join(rust) + "\n")
+    themes.export()
     subprocess.run(["rustfmt", "--edition", "2024", out], check=True)
 
 
