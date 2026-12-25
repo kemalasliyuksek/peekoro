@@ -100,6 +100,30 @@ Window {
             wasFull = false;
     }
 
+    /// What the next window needs to look like this one.
+    function remember() {
+        return {
+            section: goal,
+            scrolled: body.contentY,
+            full: wasFull,
+            width,
+            height
+        };
+    }
+
+    function resume(last) {
+        current = last.section;
+        goal = last.section;
+        body.contentY = last.scrolled;
+        wasFull = last.full;
+        // The size of a full window is not one to go back to
+        if (!wasFull) {
+            width = last.width;
+            height = last.height;
+        }
+        speech.hear();
+    }
+
     function open(section) {
         if (section)
             turnTo(section);

@@ -18,7 +18,7 @@ use peekoro_core::budget::{Month, Purse};
 use peekoro_core::chat::{Access, Chat, Offer, Reply, Sight, Trouble};
 use peekoro_core::memory::{Change, Notes};
 use peekoro_core::news::Reporter;
-use peekoro_core::pet::{GROUND, Mood, Pet, SHEETS, STAGE_HEIGHT, STAGE_WIDTH, Sheet, peek_reach};
+use peekoro_core::pet::{GROUND, Mood, Pet, STAGE_HEIGHT, STAGE_WIDTH, Sheet, peek_reach};
 use peekoro_core::placement::top_margin;
 use peekoro_core::rates::{self, Rates, written_change};
 use peekoro_core::research::Inquiry;
@@ -87,6 +87,10 @@ pub mod ffi {
         #[namespace = "peekoro"]
         #[cxx_name = "setIcon"]
         fn set_icon();
+
+        #[namespace = "peekoro"]
+        #[cxx_name = "giveMemoryBack"]
+        fn give_memory_back();
 
         #[namespace = "peekoro"]
         #[cxx_name = "isRunningAlready"]
@@ -172,8 +176,6 @@ pub mod ffi {
         #[qproperty(i32, stage_height, READ, CONSTANT)]
         /// Where in the stage the panel begins.
         #[qproperty(i32, ground, READ, CONSTANT)]
-        /// Every sheet there is, to load them all before they are needed.
-        #[qproperty(QStringList, sheets, READ, CONSTANT)]
         #[qproperty(QString, sheet, READ, NOTIFY)]
         #[qproperty(QString, mood, READ, NOTIFY)]
         #[qproperty(i32, frame, READ, NOTIFY)]
@@ -333,6 +335,10 @@ pub mod ffi {
         #[qinvokable]
         fn start_itself(self: Pin<&mut Self>, on: bool);
 
+        /// The window with the settings is gone, and what it took is of no more use.
+        #[qinvokable]
+        fn tidy(&self);
+
         #[qinvokable]
         fn toggle_settings(self: Pin<&mut Self>);
 
@@ -463,7 +469,6 @@ pub struct PetViewRust {
     stage_width: i32,
     stage_height: i32,
     ground: i32,
-    sheets: QStringList,
     sheet: QString,
     mood: QString,
     frame: i32,
@@ -928,12 +933,6 @@ impl Default for PetViewRust {
             stage_width: STAGE_WIDTH,
             stage_height: STAGE_HEIGHT,
             ground: GROUND,
-            sheets: SHEETS
-                .iter()
-                .map(|&(mood, sheet)| sheet_name(mood, sheet))
-                .collect::<Vec<_>>()
-                .iter()
-                .collect(),
             sheet: QString::default(),
             mood: QString::default(),
             frame: 0,
@@ -1104,6 +1103,10 @@ impl ffi::PetView {
     fn invite(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().pet.invite();
         self.publish();
+    }
+
+    fn tidy(&self) {
+        ffi::give_memory_back();
     }
 
     fn start_itself(mut self: Pin<&mut Self>, on: bool) {

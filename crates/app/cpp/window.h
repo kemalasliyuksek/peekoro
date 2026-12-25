@@ -18,6 +18,10 @@
 
 #include <memory>
 
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
 #include "rust/cxx.h"
 
 #ifdef Q_OS_WIN
@@ -30,6 +34,14 @@
 #endif
 
 namespace peekoro {
+
+// glibc keeps what was freed for later use, unless it is asked to give it back.
+inline void giveMemoryBack()
+{
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+}
 
 // Qt's tray icon falls back to widgets where the desktop has no tray, and a widget without a
 // QApplication ends the program.

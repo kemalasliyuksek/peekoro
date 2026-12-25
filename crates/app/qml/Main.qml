@@ -121,10 +121,32 @@ QtObject {
         }
     }
 
-    // The window with all settings. Takes about 17 MB, so not before somebody wants it.
+    // The window with all settings. Takes more than 20 MB, so it is only there while somebody wants it.
     readonly property Loader study: Loader {
+        /// How the last one was left.
+        property var before: null
+
         active: false
         source: "window/AppWindow.qml"
+        onLoaded: if (before) item.resume(before)
+    }
+    readonly property Timer clearing: Timer {
+        // Whoever closed it by mistake gets it back as it was
+        interval: 5000
+        running: root.study.item !== null && !root.study.item.visible
+        onTriggered: {
+            root.study.before = root.study.item.remember();
+            root.study.active = false;
+            tidying.start();
+        }
+    }
+    readonly property Timer tidying: Timer {
+        // Qt takes the window apart a moment later
+        interval: 500
+        onTriggered: {
+            gc();
+            root.pet.tidy();
+        }
     }
 
     /// Without a section it opens where it was.
@@ -410,20 +432,14 @@ QtObject {
                     // Around the edge there is no shadow, and the sheets for that are taller
                     ground: root.pet.spriteHeight === 46 ? (root.pet.ground - root.pet.spriteY) * sprite.pixel : sprite.height
 
-                    Repeater {
-                        // All sheets stay loaded, so switching never shows an empty frame
-                        model: coat.colour ? root.pet.sheets : []
-
-                        Image {
-                            required property string modelData
-
-                            source: "../assets/" + coat.colour + "/" + modelData + ".png"
-                            visible: root.pet.sheet === modelData
-                            smooth: false
-                            x: -root.pet.frame * sprite.width
-                            width: implicitWidth * sprite.pixel
-                            height: implicitHeight * sprite.pixel
-                        }
+                    Image {
+                        // All sheets together would take 23 MB. One is there at once, within a millisecond,
+                        // so there is no empty frame in between.
+                        source: coat.colour && root.pet.sheet ? "../assets/" + coat.colour + "/" + root.pet.sheet + ".png" : ""
+                        smooth: false
+                        x: -root.pet.frame * sprite.width
+                        width: implicitWidth * sprite.pixel
+                        height: implicitHeight * sprite.pixel
                     }
                 }
             }
