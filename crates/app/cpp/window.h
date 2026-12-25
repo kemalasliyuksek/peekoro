@@ -54,6 +54,10 @@ inline std::unique_ptr<QApplication> newApplication(const QString &id, const QSt
     QGuiApplication::setQuitOnLastWindowClosed(false);
     // A few small images need no GPU: without it the pet takes about 20 MB instead of 70
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    // On a scale such as 125 % Qt would draw the whole window anew whenever Peeko moves, which took
+    // seven times as much of the CPU with the weather open
+    if (!qEnvironmentVariableIsSet("QSG_SOFTWARE_RENDERER_FORCE_PARTIAL_UPDATES"))
+        qputenv("QSG_SOFTWARE_RENDERER_FORCE_PARTIAL_UPDATES", "1");
     // No widget is ever drawn, so the desktop's own style would only take memory
     QApplication::setStyle(QStringLiteral("fusion"));
     static int count = 1;

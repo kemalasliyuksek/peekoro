@@ -229,6 +229,8 @@ pub fn launch(app: &App) -> io::Result<()> {
 
 fn start(mut command: Command) -> io::Result<()> {
     command.stdin(Stdio::null()).stdout(Stdio::null());
+    // Meant for Peekoro's own windows (newApplication in window.h)
+    command.env_remove("QSG_SOFTWARE_RENDERER_FORCE_PARTIAL_UPDATES");
     let mut child = command.spawn()?;
     let begun = Instant::now();
     while begun.elapsed() < START {
