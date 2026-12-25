@@ -87,11 +87,13 @@ The cloud never comes or goes at once. When nobody waits for the thought any mor
 
 The bubble has only what Peeko says, with its tail at the mouth. Everything to read or to press is in the panel below, and Peeko stands on it: the shadow (row 41 of a pose) lies on its upper edge, so nothing is drawn below that row.
 
+The panel opens as small as it can. Only the weather page is taller: now, the next 24 hours in steps of three, today in detail, and seven days. The panel grows once that page is chosen, and where the screen ends too soon Peeko moves up with it. The next time it opens with the first page again. The link to the source stands at the very bottom of the page and nowhere else in the panel.
+
 In a chat the user has a bubble of their own above Peeko's, in a dark pink nobody takes for Peeko's, with a smaller tail on the left. Both grow upwards. Once they no longer fit below the top of the screen their lines get longer, to the left, and only as much as needed.
 
 ## Cards and the time at the edge
 
-Countdowns, alarms and stopwatches are cards that hang on two cords below the panel, one below the other. They come only once the panel is there: they fall out from behind it, swing a little and come to rest, and what moves does so in whole pixels. Where the screen ends too soon they hang to the left of the panel, two in a column. A card that rings swings until somebody answers. One that was deleted stays for a few seconds, so that it can be brought back.
+Countdowns, alarms and stopwatches are cards that hang on two cords below the panel, one below the other. They come only once the panel is there: they fall out from behind it, swing a little and come to rest, and what moves does so in whole pixels. Where the screen ends too soon they hang to the left of the panel, two in a column. When the panel grows over their place, they slide there behind it. A card that rings swings until somebody answers. One that was deleted stays for a few seconds, so that it can be brought back.
 
 A click on the CPU or the RAM in the panel hangs up a card with who uses the most of it, six at most. Behind each name lies a bar, as long as its share of the first one. An app has its own icon, a service a small cog, and the card a small chart. While it hangs, rows slide to their new places and the card grows or shrinks with them. The same click again pulls it up, a click on the other row fades its contents over in place.
 

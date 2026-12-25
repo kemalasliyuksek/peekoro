@@ -209,7 +209,18 @@ QtObject {
         height: Math.min(Screen.height - topMargin, Math.ceil((root.above + root.pet.stageHeight + root.below + root.hanging) * root.pet.pixel))
         topMargin: Math.max(0, root.topMargin - root.above * root.pet.pixel)
         /// Where Peeko's part begins. At the top of the edge there is less room above.
-        readonly property real petTop: Math.round((root.topMargin - topMargin) / root.pet.pixel) * root.pet.pixel
+        readonly property real petTop: home - Math.round(lift / root.pet.pixel) * root.pet.pixel
+        readonly property real home: Math.round((root.topMargin - topMargin) / root.pet.pixel) * root.pet.pixel
+        /// Peeko moves up while the panel would not fit below it.
+        readonly property real risen: root.pet.talking ? Math.min(home, Math.max(0, home + (root.pet.ground + 2) * root.pet.pixel + panel.goal - height)) : 0
+        property real lift: risen
+
+        Behavior on lift {
+            NumberAnimation {
+                duration: 160
+                easing.type: Easing.InOutQuad
+            }
+        }
         visible: root.ready
         onClosing: root.reopen()
         onFrameSwapped: root.pet.painted(root.stage)
@@ -234,6 +245,7 @@ QtObject {
 
             pet: root.pet
             board: Qt.rect(panel.x, panel.y, panel.width, panel.height)
+            edge: stage.home - stage.risen + root.pet.ground * root.pet.pixel + panel.goal
             floor: stage.height
             open: panel.opacity === 1 && root.pet.talking
             chatting: asking.shown

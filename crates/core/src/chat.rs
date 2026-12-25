@@ -741,6 +741,9 @@ mod tests {
             feels: 1.0,
             sky: Sky::Cloudy,
             day: true,
+            humidity: None,
+            wind: None,
+            offset: 0,
             days: vec![
                 Day {
                     number: 20_811,
@@ -748,6 +751,10 @@ mod tests {
                     low: 1.1,
                     high: 10.7,
                     chance: Some(10),
+                    rain: None,
+                    uv: None,
+                    sunrise: None,
+                    sunset: None,
                 },
                 Day {
                     number: 20_812,
@@ -755,11 +762,17 @@ mod tests {
                     low: 4.0,
                     high: 14.7,
                     chance: None,
+                    rain: None,
+                    uv: None,
+                    sunrise: None,
+                    sunset: None,
                 },
             ],
             hours: vec![Hour {
                 from: 2800,
                 sky: Sky::Rain,
+                temp: 4.0,
+                day: true,
                 chance: 90,
             }],
         };

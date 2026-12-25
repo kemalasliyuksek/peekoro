@@ -31,13 +31,17 @@ pub fn weather(place: &Place) -> Result<Weather, Error> {
             ("longitude", &place.longitude().to_string()),
             (
                 "current",
-                "temperature_2m,apparent_temperature,weather_code,is_day",
+                "temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m",
             ),
-            ("hourly", "precipitation_probability,weather_code"),
-            ("forecast_hours", "6"),
+            (
+                "hourly",
+                "precipitation_probability,weather_code,temperature_2m,is_day",
+            ),
+            // A day, also with an answer that is two hours old
+            ("forecast_hours", "26"),
             (
                 "daily",
-                "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+                "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,uv_index_max,sunrise,sunset",
             ),
             // The most there is
             ("forecast_days", "16"),
@@ -95,12 +99,16 @@ fn read_weather(text: &str) -> Option<Weather> {
         apparent_temperature: f32,
         weather_code: u8,
         is_day: u8,
+        relative_humidity_2m: Option<u8>,
+        wind_speed_10m: Option<f32>,
     }
     #[derive(Deserialize)]
     struct Hourly {
         time: Vec<u64>,
         precipitation_probability: Vec<Option<u8>>,
         weather_code: Vec<Option<u8>>,
+        temperature_2m: Vec<Option<f32>>,
+        is_day: Vec<Option<u8>>,
     }
 
     #[derive(Deserialize)]
@@ -110,6 +118,18 @@ fn read_weather(text: &str) -> Option<Weather> {
         temperature_2m_max: Vec<Option<f32>>,
         temperature_2m_min: Vec<Option<f32>>,
         precipitation_probability_max: Vec<Option<u8>>,
+        #[serde(default)]
+        precipitation_sum: Vec<Option<f32>>,
+        #[serde(default)]
+        uv_index_max: Vec<Option<f32>>,
+        #[serde(default)]
+        sunrise: Vec<Option<u64>>,
+        #[serde(default)]
+        sunset: Vec<Option<u64>>,
+    }
+
+    fn at<T: Copy>(values: &[Option<T>], index: usize) -> Option<T> {
+        values.get(index).copied().flatten()
     }
 
     let Answer {
@@ -118,6 +138,9 @@ fn read_weather(text: &str) -> Option<Weather> {
         utc_offset_seconds,
         daily,
     } = serde_json::from_str(text).ok()?;
+    // Where the sun stays up or down all day, the service says that it rises at midnight
+    let turns = |i| Some(at(&daily.sunrise, i)? as i64 > *daily.time.get(i)?);
+    let sun = |times, i| at(times, i).filter(|_| turns(i) == Some(true));
     let days = daily.time.iter().enumerate();
     let days = days
         .filter_map(|(i, midnight)| {
@@ -125,28 +148,29 @@ fn read_weather(text: &str) -> Option<Weather> {
                 // The offset is that of today, and an hour of summer time more or less would be on
                 // the wrong side of midnight
                 number: (midnight + utc_offset_seconds + 12 * 60 * 60).div_euclid(24 * 60 * 60),
-                sky: Sky::from_wmo((*daily.weather_code.get(i)?)?)?,
-                low: (*daily.temperature_2m_min.get(i)?)?,
-                high: (*daily.temperature_2m_max.get(i)?)?,
-                chance: daily
-                    .precipitation_probability_max
-                    .get(i)
-                    .copied()
-                    .flatten(),
+                sky: Sky::from_wmo(at(&daily.weather_code, i)?)?,
+                low: at(&daily.temperature_2m_min, i)?,
+                high: at(&daily.temperature_2m_max, i)?,
+                chance: at(&daily.precipitation_probability_max, i),
+                rain: at(&daily.precipitation_sum, i),
+                uv: at(&daily.uv_index_max, i),
+                sunrise: sun(&daily.sunrise, i),
+                sunset: sun(&daily.sunset, i),
             })
         })
         .collect();
     let hours = hourly
         .time
-        .into_iter()
-        .zip(hourly.precipitation_probability)
-        .zip(hourly.weather_code)
+        .iter()
+        .enumerate()
         // An hour the service knows nothing about is left out
-        .filter_map(|((from, chance), code)| {
+        .filter_map(|(i, &from)| {
             Some(Hour {
                 from,
-                sky: Sky::from_wmo(code?)?,
-                chance: chance?,
+                sky: Sky::from_wmo(at(&hourly.weather_code, i)?)?,
+                temp: at(&hourly.temperature_2m, i)?,
+                day: at(&hourly.is_day, i)? != 0,
+                chance: at(&hourly.precipitation_probability, i)?,
             })
         })
         .collect();
@@ -156,6 +180,9 @@ fn read_weather(text: &str) -> Option<Weather> {
         feels: current.apparent_temperature,
         sky: Sky::from_wmo(current.weather_code)?,
         day: current.is_day != 0,
+        humidity: current.relative_humidity_2m,
+        wind: current.wind_speed_10m,
+        offset: utc_offset_seconds,
         hours,
         days,
     })
@@ -207,17 +234,34 @@ mod tests {
     fn reads_the_weather_and_skips_unknown_hours() {
         let text = r#"{"latitude":51.49,"utc_offset_seconds":10800,
             "current":{"time":1800000000,"interval":900,"temperature_2m":-3.2,
-                "apparent_temperature":-8.3,"weather_code":3,"is_day":0},
+                "apparent_temperature":-8.3,"weather_code":3,"is_day":0,
+                "relative_humidity_2m":82,"wind_speed_10m":13.7},
             "hourly":{"time":[1799998200,1800001800,1800005400],
-                "precipitation_probability":[0,null,85],"weather_code":[3,61,73]},
+                "precipitation_probability":[0,null,85],"weather_code":[3,61,73],
+                "temperature_2m":[-3.0,-3.5,-4.0],"is_day":[1,0,0]},
             "daily":{"time":[1798059600,1798146000,1798236000,1798318800],
                 "weather_code":[3,80,71,null],"temperature_2m_max":[10.7,14.7,1.0,2.0],
                 "temperature_2m_min":[1.1,4.0,-2.2,1.0],
-                "precipitation_probability_max":[10,83,null,5]}}"#;
+                "precipitation_probability_max":[10,83,null,5],
+                "precipitation_sum":[0.4,6.0,null,0.0],"uv_index_max":[1.45,null,0.5,1.0],
+                "sunrise":[1798087260,1798146000,1798260000,1798346400],
+                "sunset":[1798120260,1798232400,1798293000,1798379400]}}"#;
         let weather = read_weather(text).unwrap();
         assert_eq!((weather.temp, weather.feels), (-3.2, -8.3));
         assert_eq!((weather.sky, weather.day), (Sky::Cloudy, false));
-        assert_eq!(weather.hours.len(), 2);
+        assert_eq!((weather.humidity, weather.wind), (Some(82), Some(13.7)));
+        assert_eq!(weather.offset, 10_800);
+        let hours = weather.hours.iter().map(|hour| (hour.temp, hour.day));
+        assert_eq!(hours.collect::<Vec<_>>(), [(-3.0, true), (-4.0, false)]);
+        assert_eq!(
+            (weather.days[0].rain, weather.days[0].uv),
+            (Some(0.4), Some(1.45))
+        );
+        assert_eq!(weather.days[0].sunrise, Some(1_798_087_260));
+        assert_eq!(
+            (weather.days[1].sunrise, weather.days[1].sunset),
+            (None, None)
+        );
         assert_eq!(weather.coming(1_800_000_000), Some((Sky::Snow, 90)));
         let days = weather
             .days
@@ -283,9 +327,11 @@ mod tests {
         let found = search("Londra", &["en".into(), "tr".into()]).unwrap();
         assert_eq!(found[0].place.latitude(), 51.51);
         let weather = weather(&found[0].place).unwrap();
-        assert!(!weather.hours.is_empty());
-        // It knows nothing about the last day of some places yet
-        assert!((15..=16).contains(&weather.days.len()));
+        assert_eq!(weather.columns(weather.taken).len(), 8);
+        assert_eq!(weather.week(weather.taken).len(), 7);
+        assert_eq!(weather.facts(weather.taken).len(), 6);
+        // It knows nothing about the last two days of some places in the morning
+        assert!((14..=16).contains(&weather.days.len()));
         assert_eq!(weather.days[0].number as u64, weather.taken / 86_400);
     }
 }

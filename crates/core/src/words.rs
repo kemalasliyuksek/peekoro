@@ -393,6 +393,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_tabs_fit_beside_the_buttons_of_the_panel() {
+        for language in Language::ALL {
+            let words = Words::new(language);
+            let tabs = ["page-computer", "page-agents", "page-rates", "page-weather"];
+            let all: usize = tabs
+                .map(|id| width(&words.say(&Text::new(id))))
+                .iter()
+                .sum();
+            assert!(all <= 30, "{language:?}: {all}");
+        }
+    }
+
     /// A wrong name would only show as a gap in the bubble.
     #[test]
     fn all_words_exist_and_all_are_used() {

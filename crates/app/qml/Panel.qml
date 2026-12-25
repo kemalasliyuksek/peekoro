@@ -28,6 +28,11 @@ Item {
     signal chatPushed
     property bool chatting: false
 
+    /// The height it has or is about to have.
+    readonly property real goal: Math.ceil(content.room / p) * p
+    // It never opens with the weather, which is the tallest page
+    onVisibleChanged: if (!visible && pages.wanted === "weather") pages.wanted = "computer"
+
     property real tall: content.room
     /// Fully there. What changes from now on is seen.
     readonly property bool open: opacity === 1 && content.opacity === 1
@@ -356,44 +361,206 @@ Item {
         Accessible.role: Accessible.Link
     }
 
-    component Outside: Row {
-        spacing: 8
-        height: 17
-        visible: panel.pet.sky !== ""
+    component Sky: PixelPicture {
+        id: heaven
 
-        Link {
-            // Open-Meteo asks for a link next to its data. The settings name it.
-            width: 50
-            height: implicitHeight
-            text: panel.words.outside
-            target: "https://open-meteo.com/"
-            // Looks like the names of the other rows
-            color: panel.soft
-            font.pixelSize: 13
-            font.weight: Font.DemiBold
-            font.underline: false
-            anchors.verticalCenter: parent.verticalCenter
-            Accessible.description: "Open-Meteo"
-        }
+        required property string sky
+
+        picture: ({
+                "clear": ["...y...", ".y...y.", "..yyy..", "y.yyy.y", "..yyy..", ".y...y.", "...y..."],
+                "night": ["..yyy..", ".yy....", "yy.....", "yy.....", "yy....y", ".yyyyy.", "..yyy.."],
+                "cloudy": [".......", "..##...", ".####..", ".#####.", "#######", "#######", "......."],
+                "fog": [".......", "#####..", ".......", ".######", ".......", "#####..", "......."],
+                "rain": ["..###..", ".#####.", "#######", ".......", "b..b..b", ".......", ".b..b.."],
+                "snow": ["..###..", ".#####.", "#######", ".......", ".w...w.", "www.www", ".w...w."],
+                "storm": ["..###..", ".#####.", "#######", "...yy..", "..yy...", "...yy..", "...y..."]
+            })[sky] ?? ["......."]
+        Accessible.role: Accessible.Graphic
+        Accessible.name: sky
+    }
+
+    /// How likely rain or snow is, with a drop in front of it.
+    component Chance: Row {
+        id: chance
+
+        required property int percent
+        readonly property color shade: percent >= 50 ? App.wet : panel.soft
+
+        spacing: 2
+
         PixelPicture {
-            cell: Math.round(panel.p * Screen.devicePixelRatio / 2) / Screen.devicePixelRatio
             anchors.verticalCenter: parent.verticalCenter
-            picture: ({
-                    "clear": ["...y...", ".y...y.", "..yyy..", "y.yyy.y", "..yyy..", ".y...y.", "...y..."],
-                    "night": ["..yyy..", ".yy....", "yy.....", "yy.....", "yy....y", ".yyyyy.", "..yyy.."],
-                    "cloudy": [".......", "..##...", ".####..", ".#####.", "#######", "#######", "......."],
-                    "fog": [".......", "#####..", ".......", ".######", ".......", "#####..", "......."],
-                    "rain": ["..###..", ".#####.", "#######", ".......", "b..b..b", ".......", ".b..b.."],
-                    "snow": ["..###..", ".#####.", "#######", ".......", "w..w..w", ".......", ".w..w.."],
-                    "storm": ["..###..", ".#####.", "#######", "...yy..", "..yy...", "...yy..", "...y..."]
-                })[panel.pet.sky] ?? ["......."]
-            Accessible.role: Accessible.Graphic
-            Accessible.name: panel.pet.sky
+            // As fine as the screen can show it evenly
+            cell: Math.max(1, Math.floor(Screen.devicePixelRatio)) / Screen.devicePixelRatio
+            picture: ["..#..", ".###.", ".###.", "#####", "#####", ".###."]
+            tint: chance.shade
         }
         Label {
-            text: panel.pet.outside
+            text: panel.words.percent.arg(chance.percent)
+            color: chance.shade
+            font.pixelSize: 11
+        }
+    }
+
+    component Rule: Item {
+        width: 299
+        height: panel.fine + 4
+
+        Rectangle {
+            y: 2
+            width: parent.width
+            height: panel.fine
+            color: panel.empty
+        }
+    }
+
+    component Outlook: Item {
+        width: 299
+        height: 48
+
+        Sky {
+            id: now
+
+            y: 3
+            cell: 2 * panel.p
+            sky: panel.pet.sky
+        }
+        Label {
+            id: degrees
+
+            x: 54
+            anchors.verticalCenter: now.verticalCenter
+            text: panel.pet.outsideTemp + "°"
+            font.pixelSize: 38
             font.weight: Font.DemiBold
+        }
+        Column {
+            x: Math.max(114, degrees.x + degrees.width + 12)
+            anchors.verticalCenter: now.verticalCenter
+            spacing: 1
+
+            Label {
+                width: 299 - parent.x
+                text: panel.pet.placeName
+                elide: Text.ElideRight
+                font.weight: Font.DemiBold
+            }
+            Label {
+                width: 299 - parent.x
+                text: panel.pet.outside
+                elide: Text.ElideRight
+                color: panel.soft
+            }
+        }
+    }
+
+    component Hour: Column {
+        id: hour
+
+        required property int index
+        readonly property var parts: (panel.pet.weatherHours[index] ?? "\t\t\t").split("\t")
+
+        width: 299 / 8
+        spacing: 3
+
+        Label {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: hour.parts[0]
+            color: panel.soft
+            font.pixelSize: 11
+        }
+        Sky {
+            anchors.horizontalCenter: parent.horizontalCenter
+            cell: panel.fine
+            sky: hour.parts[1]
+        }
+        Label {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: hour.parts[2] + "°"
+            font.weight: Font.DemiBold
+        }
+        Chance {
+            anchors.horizontalCenter: parent.horizontalCenter
+            percent: Number(hour.parts[3])
+        }
+    }
+
+    component Fact: Item {
+        id: fact
+
+        required property int index
+        readonly property var parts: (panel.pet.weatherFacts[index] ?? "\t").split("\t")
+
+        width: 143
+        height: 17
+
+        Label {
+            text: fact.parts[0]
+            color: panel.soft
+            font.weight: Font.DemiBold
+        }
+        Label {
+            anchors.right: parent.right
+            text: fact.parts[1]
+        }
+    }
+
+    /// The bar shows where its temperatures lie between the coldest and the warmest of the week.
+    component Day: Item {
+        id: day
+
+        required property int index
+        readonly property var parts: (panel.pet.weatherDays[index] ?? "0\t\t-1\t\t\t0\t0").split("\t")
+
+        width: 299
+        height: 17
+
+        Label {
+            width: 50
+            text: day.index === 0 ? panel.words.today : Qt.locale(panel.words.locale).dayName(Number(day.parts[0]), Locale.ShortFormat)
+            elide: Text.ElideRight
+            color: panel.soft
+            font.weight: Font.DemiBold
+        }
+        Sky {
+            x: 54
             anchors.verticalCenter: parent.verticalCenter
+            cell: panel.fine
+            sky: day.parts[1]
+        }
+        Chance {
+            x: 111 - width
+            anchors.verticalCenter: parent.verticalCenter
+            visible: percent >= 0
+            percent: Number(day.parts[2])
+        }
+        Label {
+            x: 113
+            width: 35
+            horizontalAlignment: Text.AlignRight
+            text: day.parts[3] + "°"
+            color: panel.soft
+        }
+        Row {
+            x: 156
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 3
+
+            Repeater {
+                model: panel.pet.weatherBlocks
+                Rectangle {
+                    required property int index
+
+                    width: 6
+                    height: 9
+                    color: index >= Number(day.parts[5]) && index < Number(day.parts[6]) ? panel.bar : panel.empty
+                }
+            }
+        }
+        Label {
+            anchors.right: parent.right
+            text: day.parts[4] + "°"
+            font.weight: Font.DemiBold
         }
     }
 
@@ -539,15 +706,26 @@ Item {
             height: 17
 
             Row {
+                id: tabs
+
+                /// Up to the first button.
+                readonly property real room: heads.x - content.x - 4
+                readonly property var shown: [first, second, third, fourth].filter(tab => tab.visible)
+
                 visible: !panel.settingsShown
-                spacing: 11
+                // The words are longer in some languages and fonts
+                spacing: Math.max(4, Math.min(11, (room - shown.reduce((sum, tab) => sum + tab.width, 0)) / Math.max(1, shown.length - 1)))
 
                 Tab {
+                    id: first
+
                     text: panel.words.computer
                     current: pages.current === "computer"
                     onPushed: pages.wanted = "computer"
                 }
                 Tab {
+                    id: second
+
                     visible: panel.pet.agentsShown
                     text: panel.words.agents
                     current: pages.current === "agents"
@@ -557,10 +735,20 @@ Item {
                     }
                 }
                 Tab {
+                    id: third
+
                     visible: panel.pet.ratesShown
                     text: panel.words.rates
                     current: pages.current === "rates"
                     onPushed: pages.wanted = "rates"
+                }
+                Tab {
+                    id: fourth
+
+                    visible: panel.pet.sky !== ""
+                    text: panel.words.weather
+                    current: pages.current === "weather"
+                    onPushed: pages.wanted = "weather"
                 }
             }
             Label {
@@ -586,12 +774,12 @@ Item {
             id: pages
 
             property string wanted: "computer"
-            readonly property string current: wanted === "agents" && panel.pet.agentsShown || wanted === "rates" && panel.pet.ratesShown ? wanted : "computer"
+            readonly property string current: wanted === "agents" && panel.pet.agentsShown || wanted === "rates" && panel.pet.ratesShown || wanted === "weather" && panel.pet.sky !== "" ? wanted : "computer"
 
             visible: !panel.settingsShown
             width: parent.width
-            // All are equally tall, so the tabs stay under the pointer
-            height: Math.max(computer.height, panel.pet.agentsShown ? others.height : 0, panel.pet.ratesShown ? money.height : 0)
+            // Only the weather makes the panel taller
+            height: current === "weather" ? weather.height : Math.max(computer.height, panel.pet.agentsShown ? others.height : 0, panel.pet.ratesShown ? money.height : 0)
             Page {
                 id: computer
 
@@ -625,7 +813,6 @@ Item {
                     name: panel.words.battery
                     value: panel.pet.battery
                 }
-                Outside {}
             }
             Page {
                 id: others
@@ -698,6 +885,60 @@ Item {
                     text: panel.words.graph_about
                     color: panel.soft
                     font.pixelSize: 11
+                }
+            }
+            Item {
+                width: parent.width
+                // The panel is still growing or shrinking around it
+                height: Math.min(weather.height, Math.max(0, panel.height - content.y - pages.y - 3 * panel.p))
+                clip: true
+
+                Page {
+                    id: weather
+
+                    current: pages.current === "weather"
+
+                    Outlook {}
+                    Rule {}
+                    Row {
+                        Repeater {
+                            model: panel.pet.weatherHours.length
+                            Hour {}
+                        }
+                    }
+                    Rule {}
+                    Grid {
+                        columns: 2
+                        columnSpacing: 13
+                        rowSpacing: 5
+
+                        Repeater {
+                            model: panel.pet.weatherFacts.length
+                            Fact {}
+                        }
+                    }
+                    Rule {}
+                    Repeater {
+                        model: panel.pet.weatherDays.length
+                        Day {}
+                    }
+                    Row {
+                        topPadding: 5
+                        spacing: 4
+
+                        Label {
+                            height: 17
+                            verticalAlignment: Text.AlignVCenter
+                            text: panel.words.data_by_start
+                            color: panel.soft
+                            font.pixelSize: 11
+                        }
+                        Link {
+                            // Its licence asks for a link next to the data
+                            text: "Open-Meteo"
+                            target: "https://open-meteo.com/"
+                        }
+                    }
                 }
             }
         }
@@ -783,7 +1024,7 @@ Item {
             return Math.round((room - cells * cell) / 2 * ratio) / ratio / panel.p;
         }
 
-        width: 11 * panel.p
+        width: 9 * panel.p
         height: 13 * panel.p
         cell: Math.round(panel.p * ratio / 2) / ratio
         pictureX: middle(width, picture[0].length)
@@ -791,6 +1032,8 @@ Item {
     }
 
     Row {
+        id: heads
+
         // The last picture ends where the line below does
         x: Math.round((content.x + content.width - width + last.spare) * last.ratio) / last.ratio
         layoutDirection: Qt.RightToLeft

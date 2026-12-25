@@ -288,6 +288,23 @@ sky-fog = sisli
 sky-rain = yağmurlu
 sky-snow = karlı
 sky-storm = fırtınalı
+sky-feels = { $sky }, hissedilen { $feels }°
+
+## Hava sayfasında. Ad ve değer yarım satırı paylaşır: yaklaşık 20 karakter.
+
+fact-wind = Rüzgâr
+fact-kmh = { $n } km/sa
+fact-humidity = Nem
+fact-sunrise = Gün doğumu
+fact-sunset = Gün batımı
+fact-rain = Yağış
+fact-mm = { $n } mm
+fact-uv = UV
+fact-uv_low = { $n }, düşük
+fact-uv_moderate = { $n }, orta
+fact-uv_high = { $n }, yüksek
+fact-uv_higher = { $n }, çok yüksek
+fact-uv_extreme = { $n }, aşırı
 
 ## Names in front of a row: as short as "Battery"
 
@@ -362,7 +379,7 @@ value-budget = { $n } dolar
 page-locale = tr_TR
 page-percent = %{ $n }
 page-battery = Pil
-page-outside = Dışarısı
+page-today = Bugün
 page-asleep = uykuda
 page-waits = seni bekliyor
 page-works = çalışıyor

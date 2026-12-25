@@ -14,6 +14,9 @@ Item {
     readonly property real fine: Math.round(p * ratio / 2) / ratio
     /// The panel they hang on, and where it ends.
     required property rect board
+    /// Where its lower edge is or is about to be, so that they move at once and not on the way.
+    required property real edge
+    onEdgeChanged: if (open && edge > board.y + board.height) decide()
     /// How far down there is room.
     required property real floor
     /// The panel is there, so they may come.
@@ -120,7 +123,7 @@ Item {
 
     function decide() {
         const need = all.reduce((sum, card) => sum + tallOf(card) + gap, 0);
-        if (need > floor - board.y - board.height)
+        if (need > floor - edge)
             beside = true;
         else if (shown.count === 0)
             beside = false;
@@ -145,7 +148,7 @@ Item {
     }
 
     function fitsBelow(height) {
-        return board.y + board.height + gap + height <= floor;
+        return edge + gap + height <= floor;
     }
 
     ListModel {
@@ -462,7 +465,8 @@ Item {
 
                 readonly property real rail: one.sideways ? -4 * cards.p : one.hook - cards.p - one.y
 
-                clip: one.apps
+                // One that is out already slides to its new place in full
+                clip: one.apps && one.hang !== 1
                 x: -4 * cards.p
                 y: rail
                 width: (one.sideways ? one.hook + cards.p - one.x : cards.wide + 4 * cards.p) + 4 * cards.p

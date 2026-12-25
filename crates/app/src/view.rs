@@ -28,7 +28,7 @@ use peekoro_core::timers::{self, Button, Timers};
 use peekoro_core::tips::{Scene, Tipster};
 use peekoro_core::usage::{self, Part, Usage};
 use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
-use peekoro_core::weather::{Herald, Place, Sky, Weather};
+use peekoro_core::weather::{BLOCKS, Herald, Place, Sky, Weather, blocks};
 use peekoro_core::words::{Language, Text, Words, two_letters};
 use peekoro_weather::Found;
 
@@ -210,6 +210,12 @@ pub mod ffi {
         /// Empty when there is no weather to show.
         #[qproperty(QString, sky, READ, NOTIFY)]
         #[qproperty(QString, outside, READ, NOTIFY)]
+        #[qproperty(i32, outside_temp, READ, NOTIFY)]
+        /// What one row or column of the page needs, with tabs in between.
+        #[qproperty(QStringList, weather_hours, READ, NOTIFY)]
+        #[qproperty(QStringList, weather_facts, READ, NOTIFY)]
+        #[qproperty(QStringList, weather_days, READ, NOTIFY)]
+        #[qproperty(i32, weather_blocks, READ, CONSTANT)]
         /// Empty until the user has chosen a place.
         #[qproperty(QString, place_name, READ, NOTIFY)]
         /// Places to choose from.
@@ -490,6 +496,11 @@ pub struct PetViewRust {
     setting_values: QStringList,
     sky: QString,
     outside: QString,
+    outside_temp: i32,
+    weather_hours: QStringList,
+    weather_facts: QStringList,
+    weather_days: QStringList,
+    weather_blocks: i32,
     place_name: QString,
     places: QStringList,
     search_note: QString,
@@ -847,9 +858,9 @@ fn name_of(place: Option<&Place>) -> QString {
     place.map_or_else(QString::default, |place| QString::from(&place.name))
 }
 
-fn sky_name(weather: &Weather) -> &'static str {
-    match weather.sky {
-        Sky::Clear if weather.day => "clear",
+fn sky_name(sky: Sky, day: bool) -> &'static str {
+    match sky {
+        Sky::Clear if day => "clear",
         Sky::Clear => "night",
         Sky::Cloudy => "cloudy",
         Sky::Fog => "fog",
@@ -951,6 +962,11 @@ impl Default for PetViewRust {
             setting_values: shown(&language, &settings),
             sky: QString::default(),
             outside: QString::default(),
+            outside_temp: 0,
+            weather_hours: QStringList::default(),
+            weather_facts: QStringList::default(),
+            weather_days: QStringList::default(),
+            weather_blocks: i32::from(BLOCKS),
             place_name: name_of(place.as_ref()),
             places: QStringList::default(),
             search_note: QString::default(),
@@ -2099,12 +2115,21 @@ impl ffi::PetView {
 
         update!(place_name, place_name_changed, name_of(self.place.as_ref()));
         let weather = self.weather.as_ref().filter(|w| w.is_fresh(now()));
-        let sky = weather.map_or("", sky_name);
-        let summary = weather.map(Weather::summary);
-        update!(sky, sky_changed, QString::from(sky));
-        if summary.is_some() {
-            update!(outside, outside_changed, self.said(summary.as_ref()));
+        let sky = weather.map_or("", |weather| sky_name(weather.sky, weather.day));
+        let page = weather.map(|weather| {
+            let temp = weather.temp.round() as i32;
+            let outside = self.said(Some(&weather.outlook()));
+            (temp, outside, weather_rows(weather, now(), &self.language))
+        });
+        if let Some((temp, outside, (hours, facts, days))) = page {
+            update!(outside_temp, outside_temp_changed, temp);
+            update!(outside, outside_changed, outside);
+            update!(weather_hours, weather_hours_changed, hours);
+            update!(weather_facts, weather_facts_changed, facts);
+            update!(weather_days, weather_days_changed, days);
         }
+        // Last, so that the tab comes with everything in place
+        update!(sky, sky_changed, QString::from(sky));
         let note = self.said(self.searched.as_ref());
         update!(search_note, search_note_changed, note);
 
@@ -2175,6 +2200,31 @@ impl ffi::PetView {
         update!(talking, talking_changed, self.pet.is_out());
     }
 }
+/// `weather_hours`, `weather_facts` and `weather_days` for QML.
+fn weather_rows(
+    weather: &Weather,
+    now: u64,
+    words: &Words,
+) -> (QStringList, QStringList, QStringList) {
+    let hours = weather.columns(now).into_iter().map(|column| {
+        let sky = sky_name(column.sky, column.day);
+        let (hour, temp, chance) = (column.hour, column.temp.round() as i32, column.chance);
+        format!("{hour}\t{sky}\t{temp}\t{chance}")
+    });
+    let facts = weather.facts(now).into_iter();
+    let facts = facts.map(|(name, value)| format!("{}\t{}", words.say(&name), words.say(&value)));
+    let week = weather.week(now);
+    let days = week.iter().zip(blocks(week)).map(|(day, (from, to))| {
+        // Sunday is 0, as in QML
+        let weekday = (day.number + 4).rem_euclid(7);
+        let sky = sky_name(day.sky, true);
+        let (low, high) = (day.low.round() as i32, day.high.round() as i32);
+        let chance = day.chance.map_or(-1, i32::from);
+        format!("{weekday}\t{sky}\t{chance}\t{low}\t{high}\t{from}\t{to}")
+    });
+    (list(hours), list(facts), list(days))
+}
+
 /// `app_card` for QML.
 fn rows(card: &Card, words: &Words) -> QStringList {
     static NUMBER: AtomicU64 = AtomicU64::new(0);

@@ -320,6 +320,24 @@ sky-fog = foggy
 sky-rain = rainy
 sky-snow = snowy
 sky-storm = stormy
+# Next to the temperature, below the name of the city
+sky-feels = { $sky }, feels { $feels }°
+
+## On the weather page. Name and value share half a row: about 20 characters.
+
+fact-wind = Wind
+fact-kmh = { $n } km/h
+fact-humidity = Humidity
+fact-sunrise = Sunrise
+fact-sunset = Sunset
+fact-rain = Rain or snow
+fact-mm = { $n } mm
+fact-uv = UV
+fact-uv_low = { $n }, low
+fact-uv_moderate = { $n }, moderate
+fact-uv_high = { $n }, high
+fact-uv_higher = { $n }, very high
+fact-uv_extreme = { $n }, extreme
 
 ## Names in front of a row: as short as "Battery"
 
@@ -396,7 +414,7 @@ value-budget = { $n } dollars
 page-locale = en_GB
 page-percent = { $n }%
 page-battery = Battery
-page-outside = Outside
+page-today = Today
 page-asleep = asleep
 page-waits = waits for you
 page-works = working

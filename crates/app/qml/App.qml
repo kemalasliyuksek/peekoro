@@ -31,6 +31,7 @@ QtObject {
     readonly property color cord: mix("#a9808f", "#a8899a")
     readonly property color alarm: mix("#d2500a", "#ff8a3d")
     readonly property color snow: mix("#8fb4d8", "#ffffff")
+    readonly property color wet: mix("#4a78c4", "#8db4f2")
 
     // What the user says
     readonly property color mine: mix("#b04a70", "#a04366")
