@@ -417,6 +417,23 @@ page-use_cpu = CPU'yu kullananlar
 page-use_ram = Belleği kullananlar
 # What runs in a login without a desktop
 use-session = Oturum
+# Parts of the system, by what they are for
+use-firewall = Güvenlik duvarı
+use-profiles = Güç profilleri
+use-permissions = Uygulama izinleri
+use-authorization = Yetki onayı
+use-sound = Ses
+use-messages = Uygulama iletişimi
+use-network = Ağ
+use-power = Pil ve güç
+use-nvidia = NVIDIA güç yönetimi
+use-asus = ASUS donanımı
+use-printers = Yazıcılar
+use-colors = Renk profilleri
+use-disks = Diskler
+use-cards = Akıllı kart
+use-accessibility = Erişilebilirlik
+use-push = Anlık bildirimler
 use-megabytes = { $n } MB
 use-gigabytes = { $n } GB
 page-snooze = +5 dk

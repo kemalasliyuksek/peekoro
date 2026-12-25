@@ -325,17 +325,23 @@ mod tests {
 
     fn files() -> impl Iterator<Item = (String, String)> {
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        ["core/src", "app/src", "app/qml", "app/qml/window"]
-            .into_iter()
-            .flat_map(move |folder| fs::read_dir(crates.join(folder)).unwrap())
-            .map(|file| file.unwrap().path())
-            .filter(|path| path.is_file())
-            .map(|path| {
-                let text = fs::read_to_string(&path).unwrap();
-                // Tests may say what they like
-                let code = text.split("#[cfg(test)]").next().unwrap().to_owned();
-                (path.display().to_string(), code)
-            })
+        [
+            "core/src",
+            "apps/src",
+            "app/src",
+            "app/qml",
+            "app/qml/window",
+        ]
+        .into_iter()
+        .flat_map(move |folder| fs::read_dir(crates.join(folder)).unwrap())
+        .map(|file| file.unwrap().path())
+        .filter(|path| path.is_file())
+        .map(|path| {
+            let text = fs::read_to_string(&path).unwrap();
+            // Tests may say what they like
+            let code = text.split("#[cfg(test)]").next().unwrap().to_owned();
+            (path.display().to_string(), code)
+        })
     }
 
     #[test]

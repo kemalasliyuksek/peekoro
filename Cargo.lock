@@ -1264,7 +1264,7 @@ checksum = "f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba"
 
 [[package]]
 name = "peekoro"
-version = "0.16.2"
+version = "0.17.0"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -1281,7 +1281,7 @@ dependencies = [
 
 [[package]]
 name = "peekoro-agents"
-version = "0.16.2"
+version = "0.17.0"
 dependencies = [
  "peekoro-core",
  "serde",
@@ -1290,7 +1290,7 @@ dependencies = [
 
 [[package]]
 name = "peekoro-apps"
-version = "0.16.2"
+version = "0.17.0"
 dependencies = [
  "peekoro-core",
  "zbus",
@@ -1298,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "peekoro-chat"
-version = "0.16.2"
+version = "0.17.0"
 dependencies = [
  "keyring",
  "peekoro-core",
@@ -1311,14 +1311,14 @@ dependencies = [
 
 [[package]]
 name = "peekoro-core"
-version = "0.16.2"
+version = "0.17.0"
 dependencies = [
  "fluent-bundle",
 ]
 
 [[package]]
 name = "peekoro-rates"
-version = "0.16.2"
+version = "0.17.0"
 dependencies = [
  "peekoro-core",
  "peekoro-web",
@@ -1328,7 +1328,7 @@ dependencies = [
 
 [[package]]
 name = "peekoro-system"
-version = "0.16.2"
+version = "0.17.0"
 dependencies = [
  "nvml-wrapper",
  "peekoro-core",
@@ -1337,7 +1337,7 @@ dependencies = [
 
 [[package]]
 name = "peekoro-weather"
-version = "0.16.2"
+version = "0.17.0"
 dependencies = [
  "peekoro-core",
  "peekoro-web",
@@ -1347,7 +1347,7 @@ dependencies = [
 
 [[package]]
 name = "peekoro-web"
-version = "0.16.2"
+version = "0.17.0"
 dependencies = [
  "ureq",
 ]

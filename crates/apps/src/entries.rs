@@ -14,11 +14,20 @@ pub struct Entry {
     pub path: PathBuf,
     /// What its windows call themselves, if not like the entry.
     pub class: Option<String>,
+    /// Whether the menu shows it. Nothing else may be opened.
+    pub shown: bool,
 }
 
 /// Everything the menu shows. The first folder counts if two have the same entry, even if it only
 /// hides it there.
 pub fn read_all(folders: &[PathBuf], language: &str, desktops: &[String]) -> Vec<Entry> {
+    let mut entries = read_every(folders, language, desktops);
+    entries.retain(|entry| entry.shown);
+    entries
+}
+
+/// Also what the menu leaves out, which is only good for finding out what something is called.
+pub fn read_every(folders: &[PathBuf], language: &str, desktops: &[String]) -> Vec<Entry> {
     let mut files = BTreeMap::new();
     for folder in folders {
         let mut here = Vec::new();
@@ -77,9 +86,7 @@ fn read(
         || ours("NotShowIn") == Some(true)
         || get("TryExec").is_some_and(|program| !is_there(program));
     let starts = get("Exec").is_some() || is("DBusActivatable");
-    if hidden || !starts || get("Type") != Some("Application") {
-        return None;
-    }
+    let shown = !hidden && starts && get("Type") == Some("Application");
     let local = |key: &str| {
         let own = get(&format!("{key}[{language}]")).or_else(|| {
             // Such as pt_BR
@@ -108,6 +115,7 @@ fn read(
         kinds.extend(words.map(str::to_owned));
     }
     Some(Entry {
+        shown,
         class: get("StartupWMClass").map(str::to_owned),
         app: App {
             id,
@@ -163,13 +171,14 @@ mod tests {
         NoDisplay=true\n";
 
     fn entry(text: &str) -> Option<Entry> {
-        read(
+        let entry = read(
             "org.example.Files".into(),
             "/x".into(),
             text,
             "tr",
             &["KDE".into()],
-        )
+        );
+        entry.filter(|entry| entry.shown)
     }
 
     #[test]
@@ -225,8 +234,15 @@ mod tests {
         fs::write(system.join("a.desktop"), FILES).unwrap();
         fs::write(system.join("b.desktop"), FILES).unwrap();
         fs::write(own.join("kde/c.desktop"), FILES).unwrap();
-        let all = read_all(&[own, system, root.join("none")], "en", &[]);
+        let hidden = FILES.replacen("Exec=", "NoDisplay=true\nExec=", 1);
+        fs::write(own.join("d.desktop"), hidden).unwrap();
+        let folders = [own, system, root.join("none")];
+        let all = read_all(&folders, "en", &[]);
+        let every = read_every(&folders, "en", &[]);
         fs::remove_dir_all(root).unwrap();
+        // The first one has no name
+        assert_eq!(every.len(), 3);
+        assert!(every.iter().any(|entry| entry.app.id == "d"));
         let ids: Vec<_> = all.iter().map(|entry| entry.app.id.as_str()).collect();
         assert_eq!(ids, ["b", "kde-c"]);
         assert_eq!(all[0].app.name, "Files");

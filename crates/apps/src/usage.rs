@@ -8,14 +8,54 @@ use std::thread::available_parallelism;
 use std::time::{Duration, Instant};
 
 use peekoro_core::usage::{Usage, User};
-use peekoro_core::words::Language;
+use peekoro_core::words::{Language, Text, Words};
 
 use crate::entries::{Entry, belongs};
-use crate::linux::{app_names, entries, unescape};
+use crate::linux::{app_names, entries, every_entry, unescape};
 
 const ROOT: &str = "/sys/fs/cgroup";
 /// The load is an average over this long, so that the order does not jump about.
 const WINDOW: Duration = Duration::from_secs(5);
+/// What parts of the system are for. Most people have never heard their names. Also counts for names
+/// that go on after a hyphen.
+const PARTS: [(&str, &[&str]); 16] = [
+    ("use-firewall", &["firewalld", "ufw"]),
+    ("use-profiles", &["tuned", "power-profiles-daemon"]),
+    (
+        "use-permissions",
+        &[
+            "xdg-desktop-portal",
+            "xdg-document-portal",
+            "xdg-permission-store",
+        ],
+    ),
+    ("use-authorization", &["polkit", "polkitd"]),
+    (
+        "use-sound",
+        &[
+            "pipewire",
+            "wireplumber",
+            "pulseaudio",
+            "alsa-state",
+            "alsa-restore",
+            "rtkit",
+        ],
+    ),
+    ("use-messages", &["dbus"]),
+    ("use-network", &["NetworkManager", "wpa_supplicant", "iwd"]),
+    ("use-power", &["upower"]),
+    ("use-nvidia", &["nvidia-powerd"]),
+    ("use-asus", &["asusd", "asus-shutdown"]),
+    ("use-printers", &["cups"]),
+    ("use-colors", &["colord"]),
+    ("use-disks", &["udisks2", "smartd", "smartmontools"]),
+    ("use-cards", &["pcscd"]),
+    (
+        "use-accessibility",
+        &["at-spi-dbus-bus", "org.a11y.atspi.Registry"],
+    ),
+    ("use-push", &["kunifiedpush-distributor"]),
+];
 /// Slices in slices.
 const DEEPEST: usize = 8;
 
@@ -35,7 +75,7 @@ type Counts = HashMap<String, Count>;
 
 pub struct Meter {
     language: Language,
-    entries: Vec<Entry>,
+    names: Names,
     /// What each group is called, so that it is looked for only once.
     known: HashMap<String, (String, String)>,
     looks: VecDeque<(Instant, Counts)>,
@@ -45,7 +85,11 @@ impl Meter {
     pub fn new(language: Language) -> Self {
         Self {
             language,
-            entries: entries(language.code()),
+            names: Names {
+                menu: entries(language.code()),
+                every: every_entry(language.code()),
+                words: Words::new(language),
+            },
             known: HashMap::new(),
             looks: VecDeque::new(),
         }
@@ -87,9 +131,9 @@ impl Meter {
                     if unit.starts_with("run-") {
                         // Started by hand and without a name of its own
                         let program = program(Path::new(group));
-                        return named(&program.unwrap_or(unit.to_owned()), &self.entries);
+                        return self.names.of(&program.unwrap_or(unit.to_owned()));
                     }
-                    named(unit, &self.entries)
+                    self.names.of(unit)
                 });
                 if let Some(user) = users.iter_mut().find(|user| user.name == *name) {
                     user.cpu += cpu;
@@ -156,27 +200,82 @@ fn program(group: &Path) -> Option<String> {
     Some(name.trim().to_owned()).filter(|name| !name.is_empty())
 }
 
-/// The name and the icon of a unit, as the menu shows them if it is an app.
-fn named(unit: &str, entries: &[Entry]) -> (String, String) {
-    let app = |name: &str| {
-        let by_name = || {
-            let mut entries = entries.iter();
-            entries.find(|entry| entry.app.name.eq_ignore_ascii_case(name))
+/// Where the names of the units come from.
+struct Names {
+    menu: Vec<Entry>,
+    /// Also what the menu leaves out.
+    every: Vec<Entry>,
+    words: Words,
+}
+
+impl Names {
+    /// The name and the icon of a unit, as the menu shows them if it is an app.
+    fn of(&self, unit: &str) -> (String, String) {
+        let Some((names, _)) = app_names(unit) else {
+            return self.of_service(unit);
         };
-        let app = &belongs(entries, name).or_else(by_name)?.app;
-        Some((app.name.clone(), app.icon.clone()))
-    };
-    let names = app_names(unit).map(|(names, _)| names).unwrap_or_default();
-    // Some start their parts under names that only begin with their own
-    let first = names
-        .first()
-        .and_then(|name| name.split('-').next())
-        .filter(|_| names.len() > 1);
-    let found = names.iter().map(String::as_str).chain(first).find_map(app);
-    found.unwrap_or_else(|| {
-        let name = names.first().map_or(unit, String::as_str);
-        (service_name(name), String::new())
-    })
+        let app = |name: &str| {
+            let by_name = || {
+                let mut entries = self.menu.iter();
+                entries.find(|entry| entry.app.name.eq_ignore_ascii_case(name))
+            };
+            belongs(&self.menu, name).or_else(by_name).map(shown)
+        };
+        // Some start their parts under names that only begin with their own
+        let first = names
+            .first()
+            .and_then(|name| name.split('-').next())
+            .filter(|_| names.len() > 1);
+        let mut all = names.iter().map(String::as_str).chain(first);
+        let found = all.find_map(app);
+        let hidden = || names.iter().find_map(|name| by_id(&self.every, name));
+        found.or_else(hidden).unwrap_or_else(|| {
+            let name = names.first().map_or(unit, String::as_str);
+            (service_name(name), String::new())
+        })
+    }
+
+    fn of_service(&self, unit: &str) -> (String, String) {
+        let name = unit.trim_end_matches(".service").trim_end_matches(".scope");
+        let name = unescape(name.split('@').next().unwrap_or(name));
+        let dbus = over_dbus(&name);
+        let name = dbus.unwrap_or(&name);
+        let is = |part: &&str| {
+            let rest = name.strip_prefix(*part);
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+        };
+        if let Some((id, _)) = PARTS.iter().find(|(_, parts)| parts.iter().any(is)) {
+            return (self.words.say(&Text::new(id)), String::new());
+        }
+        // Such as kwalletd6, which is only kwalletd in its file
+        let plain = name.trim_end_matches(|c: char| c.is_ascii_digit());
+        let app = by_id(&self.menu, name);
+        let hidden = || {
+            dbus?;
+            // KDE Connect leaves out the end of its own
+            let daemon = format!("{name}.daemon");
+            let mut ids = [name, plain, &daemon].into_iter();
+            ids.find_map(|id| by_id(&self.every, id))
+        };
+        let found = app.or_else(hidden);
+        found.unwrap_or_else(|| (service_name(unit), String::new()))
+    }
+}
+
+fn by_id(entries: &[Entry], id: &str) -> Option<(String, String)> {
+    let mut entries = entries.iter();
+    let entry = entries.find(|entry| entry.app.id.eq_ignore_ascii_case(id));
+    entry.map(shown)
+}
+
+fn shown(entry: &Entry) -> (String, String) {
+    (entry.app.name.clone(), entry.app.icon.clone())
+}
+
+/// The name of what was started over D-Bus: dbus-:1.2-org.example.Name
+fn over_dbus(name: &str) -> Option<&str> {
+    let rest = name.strip_prefix("dbus-:")?;
+    Some(rest.split_once('-').map_or(rest, |(_, name)| name))
 }
 
 /// What people call it, without what only systemd needs.
@@ -186,11 +285,7 @@ fn service_name(unit: &str) -> String {
     if name.starts_with("session-") {
         return String::new();
     }
-    // Started over D-Bus: dbus-:1.2-org.example.Name
-    let name = match name.strip_prefix("dbus-:") {
-        Some(rest) => rest.split_once('-').map_or(rest, |(_, name)| name),
-        None => &name,
-    };
+    let name = over_dbus(&name).unwrap_or(&name);
     let families = [
         ("plasma", "Plasma"),
         ("systemd", "systemd"),
@@ -199,7 +294,8 @@ fn service_name(unit: &str) -> String {
         ("containerd", "Docker"),
         ("libpod", "Podman"),
         ("tailscale", "Tailscale"),
-        ("pipewire", "PipeWire"),
+        ("bluetooth", "Bluetooth"),
+        ("obex", "Bluetooth"),
     ];
     if let Some((_, family)) = families.iter().find(|(start, _)| name.starts_with(start)) {
         return (*family).to_owned();
@@ -239,6 +335,7 @@ mod tests {
             },
             path: "/menu/x.desktop".into(),
             class: None,
+            shown: true,
         }
     }
 
@@ -247,6 +344,7 @@ mod tests {
             entry("org.mozilla.firefox", "Firefox"),
             entry("org.mozilla.thunderbird", "Thunderbird"),
             entry("com.mitchellh.ghostty", "Ghostty"),
+            entry("rustdesk", "RustDesk"),
             // Its name is not kept a second time
             Entry {
                 app: App {
@@ -258,8 +356,26 @@ mod tests {
         ]
     }
 
+    fn names(language: Language) -> Names {
+        let hidden = |id, name| Entry {
+            shown: false,
+            ..entry(id, name)
+        };
+        Names {
+            menu: menu(),
+            every: vec![
+                hidden("org.kde.kwalletd", "KDE Wallet Service"),
+                hidden("org.kde.kdeconnect.daemon", "KDE Connect"),
+                hidden("sealertauto", "SELinux Troubleshooter"),
+                hidden("getty", "Not over D-Bus"),
+            ],
+            words: Words::new(language),
+        }
+    }
+
     #[test]
     fn calls_everything_what_people_call_it() {
+        let names = names(Language::English);
         for (unit, name) in [
             ("app-org.mozilla.firefox@fa45.service", "Firefox"),
             ("app-org.mozilla.firefox-3272.scope", "Firefox"),
@@ -271,8 +387,14 @@ mod tests {
             ),
             (
                 "app-org.kde.kdeconnect.daemon@autostart.service",
-                "Kdeconnect",
+                "KDE Connect",
             ),
+            (
+                "app-sealertauto@autostart.service",
+                "SELinux Troubleshooter",
+            ),
+            ("rustdesk.service", "RustDesk"),
+            ("rustdesk-helper.service", "Rustdesk helper"),
             ("app-dev.example.app@1f.service", "Example"),
             ("docker.service", "Docker"),
             ("containerd.service", "Docker"),
@@ -281,18 +403,54 @@ mod tests {
             ("plasma-kwin_wayland.service", "Plasma"),
             ("systemd-journald.service", "systemd"),
             ("init.scope", "systemd"),
-            ("NetworkManager.service", "NetworkManager"),
+            ("NetworkManager.service", "Network"),
+            ("tuned-ppd.service", "Power profiles"),
+            ("tunedo.service", "Tunedo"),
+            ("dbus-broker.service", "Messages between apps"),
+            (
+                "dbus-:1.31-org.a11y.atspi.Registry@0.service",
+                "Accessibility",
+            ),
+            ("obex.service", "Bluetooth"),
+            ("dbus-:1.1-org.kde.kdeconnect@0.service", "KDE Connect"),
             ("accounts-daemon.service", "Accounts"),
             ("ssh-agent.service", "Ssh agent"),
-            ("dbus-:1.1-org.kde.kwalletd6@0.service", "Kwalletd6"),
+            (
+                "dbus-:1.1-org.kde.kwalletd6@0.service",
+                "KDE Wallet Service",
+            ),
             ("getty@tty1.service", "Getty"),
             ("session-2.scope", ""),
         ] {
-            let (found, icon) = named(unit, &menu());
+            let (found, icon) = names.of(unit);
             assert_eq!(found, name, "{unit}");
-            let is_app = menu().iter().any(|entry| entry.app.name == name);
+            let mut apps = names.menu.iter().chain(&names.every);
+            let is_app = apps.any(|entry| entry.app.name == name);
             assert_eq!(!icon.is_empty(), is_app, "{unit}");
         }
+    }
+
+    #[test]
+    fn names_the_parts_of_the_system_in_every_language() {
+        for language in Language::ALL {
+            let names = names(language);
+            let mut all: Vec<_> = PARTS
+                .iter()
+                .map(|(_, parts)| {
+                    let mut parts = parts.iter().map(|p| names.of(&format!("{p}.service")).0);
+                    let first = parts.next().unwrap();
+                    assert!(parts.all(|other| other == first), "{first}");
+                    first
+                })
+                .collect();
+            all.sort();
+            all.dedup();
+            assert_eq!(all.len(), PARTS.len(), "two parts share a name: {all:?}");
+        }
+        assert_eq!(
+            names(Language::Turkish).of("ufw.service").0,
+            "Güvenlik duvarı"
+        );
     }
 
     #[test]
@@ -300,7 +458,7 @@ mod tests {
         let cores = available_parallelism().map_or(1, usize::from) as u64;
         let mut meter = Meter {
             language: Language::English,
-            entries: menu(),
+            names: names(Language::English),
             known: HashMap::new(),
             looks: VecDeque::new(),
         };

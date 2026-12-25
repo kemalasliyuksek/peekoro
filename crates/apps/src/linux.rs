@@ -1,6 +1,7 @@
 //! Asks KWin for windows. Other desktops do not tell, but systemd knows what they have started.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -12,7 +13,7 @@ use peekoro_core::words::Language;
 use zbus::blocking::{Connection, connection::Builder};
 use zbus::zvariant::OwnedValue;
 
-use crate::entries::{Entry, belongs, read_all};
+use crate::entries::{Entry, belongs, read_all, read_every};
 
 const PATIENCE: Duration = Duration::from_secs(2);
 /// After that long, the desktop is showing something of its own about it.
@@ -33,6 +34,13 @@ pub fn open(installed: &[App]) -> Option<Vec<Open>> {
 
 pub fn entries(language: &str) -> Vec<Entry> {
     read_all(&folders(), language, &desktops())
+}
+
+/// Everything with a name, also what the menu hides and what only starts with the desktop.
+pub fn every_entry(language: &str) -> Vec<Entry> {
+    let mut folders = folders();
+    folders.extend(autostart_folders());
+    read_every(&folders, language, &desktops())
 }
 
 fn names(running: &[Running], entries: &[Entry], installed: &[App]) -> Vec<Open> {
@@ -277,9 +285,22 @@ fn desktops() -> Vec<String> {
     desktops.split(':').map(str::to_owned).collect()
 }
 
+fn set(name: &str) -> Option<OsString> {
+    env::var_os(name).filter(|value| !value.is_empty())
+}
+
+/// What starts together with the desktop, the user's own first:
+/// <https://specifications.freedesktop.org/autostart-spec/latest/>
+fn autostart_folders() -> Vec<PathBuf> {
+    let own = set("XDG_CONFIG_HOME").map(PathBuf::from);
+    let own = own.or_else(|| Some(Path::new(&set("HOME")?).join(".config")));
+    let shared = set("XDG_CONFIG_DIRS").unwrap_or("/etc/xdg".into());
+    let all = own.into_iter().chain(env::split_paths(&shared));
+    all.map(|folder| folder.join("autostart")).collect()
+}
+
 /// Where the menu comes from, the user's own first.
 fn folders() -> Vec<PathBuf> {
-    let set = |name| env::var_os(name).filter(|value| !value.is_empty());
     let own = set("XDG_DATA_HOME").map(PathBuf::from);
     let own = own.or_else(|| Some(Path::new(&set("HOME")?).join(".local/share")));
     let shared = set("XDG_DATA_DIRS").unwrap_or("/usr/local/share:/usr/share".into());
@@ -302,6 +323,7 @@ mod tests {
             },
             path: "/menu/x.desktop".into(),
             class: None,
+            shown: true,
         }
     }
 

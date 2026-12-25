@@ -456,6 +456,23 @@ page-use_cpu = Who uses the CPU
 page-use_ram = Who uses the memory
 # What runs in a login without a desktop
 use-session = Login session
+# Parts of the system, by what they are for
+use-firewall = Firewall
+use-profiles = Power profiles
+use-permissions = App permissions
+use-authorization = Authorization
+use-sound = Sound
+use-messages = Messages between apps
+use-network = Network
+use-power = Battery and power
+use-nvidia = NVIDIA power control
+use-asus = ASUS hardware
+use-printers = Printers
+use-colors = Color profiles
+use-disks = Disks
+use-cards = Smart cards
+use-accessibility = Accessibility
+use-push = Push notifications
 use-megabytes = { $n } MB
 use-gigabytes = { $n } GB
 page-snooze = +5 min
