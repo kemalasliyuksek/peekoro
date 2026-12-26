@@ -141,6 +141,64 @@ Item {
         }
     }
     Section {
+        name: "panel"
+
+        Order {
+            title: App.words.computer
+            names: ({
+                    cpu: App.words.piece_cpu,
+                    igpu: App.words.piece_igpu,
+                    gpu: App.words.piece_gpu,
+                    ram: App.words.piece_ram,
+                    battery: App.words.battery,
+                    network: App.words.piece_network,
+                    fans: App.words.fans
+                })
+        }
+        Order {
+            visible: App.pet.agentsShown
+            title: App.words.agents
+            names: ({
+                    sessions: App.words.piece_sessions,
+                    limits: App.words.piece_limits
+                })
+        }
+        Order {
+            visible: App.pet.ratesShown
+            title: App.words.rates
+            names: ({
+                    graph: App.words.piece_graph,
+                    change: App.words.piece_change
+                })
+        }
+        Phrase {
+            visible: App.pet.ratesShown
+            x: 2
+            width: parent.width - 4
+            wrapMode: Text.WordWrap
+            text: App.words.more_sides
+            color: App.note
+            font.pixelSize: 12
+        }
+        Order {
+            visible: App.pet.sky !== ""
+            title: App.words.weather
+            names: ({
+                    hours: App.words.piece_hours,
+                    facts: App.words.piece_facts,
+                    days: App.words.piece_days
+                })
+        }
+        Phrase {
+            x: 2
+            width: parent.width - 4
+            wrapMode: Text.WordWrap
+            text: App.words.more_panel
+            color: App.note
+            font.pixelSize: 12
+        }
+    }
+    Section {
         name: "computer"
 
         Card {

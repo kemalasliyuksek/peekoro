@@ -17,6 +17,7 @@ use peekoro_core::apps::{App, Card, Desk, Kind, Plan, Press, Row, more, opening}
 use peekoro_core::breaks::Breaks;
 use peekoro_core::budget::{Month, Purse};
 use peekoro_core::chat::{Access, Chat, Offer, Reply, Sight, Trouble};
+use peekoro_core::layout::Piece;
 use peekoro_core::memory::{Change, Notes};
 use peekoro_core::music::{Music, Player, Press as MusicPress, State};
 use peekoro_core::news::Reporter;
@@ -216,6 +217,8 @@ pub mod ffi {
         #[qproperty(QString, network_up, READ, NOTIFY)]
         /// The speed of each fan.
         #[qproperty(QStringList, fans, READ, NOTIFY)]
+        /// What the pages of the panel have, in the user's order. See `Layout::names`.
+        #[qproperty(QStringList, pieces, READ, NOTIFY)]
         /// The panel shows the settings instead of the readings.
         #[qproperty(bool, settings_open, READ, NOTIFY)]
         /// What the settings are called in the file. All lists about them are in this order.
@@ -386,6 +389,13 @@ pub mod ffi {
         #[qinvokable]
         fn choose_setting(self: Pin<&mut Self>, index: i32, choice: i32);
 
+        /// Something on a page of the panel, by its name in `pieces`.
+        #[qinvokable]
+        fn show_piece(self: Pin<&mut Self>, name: &QString, shown: bool);
+
+        #[qinvokable]
+        fn shift_piece(self: Pin<&mut Self>, name: &QString, up: bool);
+
         #[qinvokable]
         fn reset_settings(self: Pin<&mut Self>);
 
@@ -541,6 +551,7 @@ pub struct PetViewRust {
     network_down: QString,
     network_up: QString,
     fans: QStringList,
+    pieces: QStringList,
     settings_open: bool,
     setting_keys: QStringList,
     setting_names: QStringList,
@@ -1089,6 +1100,7 @@ impl Default for PetViewRust {
             network_down: QString::default(),
             network_up: QString::default(),
             fans: QStringList::default(),
+            pieces: list(settings.layout.names()),
             settings_open: false,
             setting_keys: list(Setting::ALL.iter().map(|s| s.key().into())),
             setting_names: names(&language),
@@ -1322,6 +1334,22 @@ impl ffi::PetView {
         if let Some((setting, choice)) = setting_at(index).zip(usize::try_from(choice).ok()) {
             let mut settings = self.settings;
             settings.choose(setting, choice);
+            self.apply(settings);
+        }
+    }
+
+    fn show_piece(self: Pin<&mut Self>, name: &QString, shown: bool) {
+        if let Some(piece) = Piece::from_name(&name.to_string()) {
+            let mut settings = self.settings;
+            settings.layout.show(piece, shown);
+            self.apply(settings);
+        }
+    }
+
+    fn shift_piece(self: Pin<&mut Self>, name: &QString, up: bool) {
+        if let Some(piece) = Piece::from_name(&name.to_string()) {
+            let mut settings = self.settings;
+            settings.layout.shift(piece, up);
             self.apply(settings);
         }
     }
@@ -2300,10 +2328,16 @@ impl ffi::PetView {
             settings.closing == Closing::Outside
         );
 
+        update!(pieces, pieces_changed, list(settings.layout.names()));
         let shown = settings.watches_claude;
         update!(agents_shown, agents_shown_changed, shown);
         let sessions = self.sessions.as_deref().unwrap_or_default();
-        let (busy, rest) = overview(sessions, &self.limits);
+        // Without them there is room for more sessions
+        let limits = match settings.layout.shows(Piece::Limits) {
+            true => &*self.limits,
+            false => &[],
+        };
+        let (busy, rest) = overview(sessions, limits);
         let folders = list(busy.iter().map(|session| session.folder.clone()));
         let states = busy.iter().map(|session| match session.waits() {
             true => "waiting",

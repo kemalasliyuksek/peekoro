@@ -632,15 +632,40 @@ Item {
         }
     }
 
-    component Rate: Row {
+    /// One of the two columns on either side of the price.
+    component Side: Item {
+        required property string name
+        readonly property bool shown: panel.pet.pieces.includes(name)
+
+        height: 17
+        opacity: shown ? 1 : 0
+
+        Behavior on x {
+            enabled: panel.open
+            NumberAnimation {
+                duration: 160
+                easing.type: Easing.InOutQuad
+            }
+        }
+        Behavior on opacity {
+            enabled: panel.open
+            NumberAnimation {
+                duration: 120
+            }
+        }
+    }
+    component Rate: Item {
         id: rate
 
         required property int index
         readonly property string change: panel.pet.rateChanges[index] ?? ""
         readonly property string graph: panel.pet.rateGraphs[index] ?? ""
 
+        /// The graph comes before the change.
+        readonly property bool usual: panel.pet.pieces.findIndex(name => name.endsWith("graph")) < panel.pet.pieces.findIndex(name => name.endsWith("change"))
+
+        width: 299
         height: 17
-        spacing: 8
 
         Label {
             width: 62
@@ -649,10 +674,11 @@ Item {
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
-        Item {
+        Side {
+            name: "graph"
+            x: rate.usual ? 70 : 299 - width
+            y: 1
             width: 7 * 12 - 3
-            height: 15
-            anchors.verticalCenter: parent.verticalCenter
 
             Repeater {
                 // A missing day leaves a gap at the beginning
@@ -671,18 +697,32 @@ Item {
             }
         }
         Label {
+            x: rate.usual ? 159 : 142
             width: 68
             horizontalAlignment: Text.AlignRight
             text: panel.pet.ratePrices[rate.index] ?? ""
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
+
+            Behavior on x {
+                enabled: panel.open
+                NumberAnimation {
+                    duration: 160
+                    easing.type: Easing.InOutQuad
+                }
+            }
         }
-        Label {
+        Side {
+            name: "change"
+            x: rate.usual ? 299 - width : 70
             width: 64
-            horizontalAlignment: Text.AlignRight
-            text: rate.change
-            color: panel.soft
-            anchors.verticalCenter: parent.verticalCenter
+
+            Label {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: rate.change
+                color: panel.soft
+            }
         }
     }
 
@@ -834,70 +874,105 @@ Item {
 
                     current: pages.current === "computer"
 
-                    Reading {
-                        name: "CPU"
-                        part: "cpu"
-                        value: panel.pet.cpu
-                        temperature: panel.pet.cpuTemp
-                        alarming: panel.pet.cpuHot
-                    }
-                    Reading {
-                        name: "iGPU"
-                        part: "igpu"
-                        value: panel.pet.integrated
-                        temperature: panel.pet.integratedTemp
-                    }
-                    Reading {
-                        name: panel.pet.gpuLabel
-                        // Looking would wake it
-                        part: panel.pet.gpuAsleep ? "" : "gpu"
-                        value: panel.pet.gpu
-                        temperature: panel.pet.gpuTemp
-                        alarming: panel.pet.gpuHot
-                        instead: panel.pet.gpuAsleep ? panel.words.asleep : ""
-                    }
-                    Reading {
-                        name: "RAM"
-                        part: "ram"
-                        value: panel.pet.ram
-                    }
-                    Reading {
-                        name: panel.words.battery
-                        value: panel.pet.battery
-                    }
-                    Plain {
-                        name: panel.words.network
-                        visible: panel.pet.networkDown !== ""
+                    Pieces {
+                        id: parts
 
-                        Way {
-                            arrow: "↓"
-                            speed: panel.pet.networkDown
-                        }
-                        Way {
-                            arrow: "↑"
-                            speed: panel.pet.networkUp
-                        }
-                    }
-                    Plain {
-                        name: panel.words.fans
-                        visible: panel.pet.fans.length > 0
+                        Piece {
+                            name: "cpu"
 
-                        Repeater {
-                            model: panel.pet.fans.length
-                            Label {
-                                required property int index
-
-                                width: 36
-                                text: panel.pet.fans[index] ?? ""
-                                font.weight: Font.DemiBold
-                                anchors.verticalCenter: parent.verticalCenter
+                            Reading {
+                                name: "CPU"
+                                part: "cpu"
+                                value: panel.pet.cpu
+                                temperature: panel.pet.cpuTemp
+                                alarming: panel.pet.cpuHot
                             }
                         }
-                        Label {
-                            text: panel.words.rpm
-                            color: panel.soft
-                            anchors.verticalCenter: parent.verticalCenter
+                        Piece {
+                            name: "igpu"
+
+                            Reading {
+                                name: "iGPU"
+                                part: "igpu"
+                                value: panel.pet.integrated
+                                temperature: panel.pet.integratedTemp
+                            }
                         }
+                        Piece {
+                            name: "gpu"
+
+                            Reading {
+                                name: panel.pet.gpuLabel
+                                // Looking would wake it
+                                part: panel.pet.gpuAsleep ? "" : "gpu"
+                                value: panel.pet.gpu
+                                temperature: panel.pet.gpuTemp
+                                alarming: panel.pet.gpuHot
+                                instead: panel.pet.gpuAsleep ? panel.words.asleep : ""
+                            }
+                        }
+                        Piece {
+                            name: "ram"
+
+                            Reading {
+                                name: "RAM"
+                                part: "ram"
+                                value: panel.pet.ram
+                            }
+                        }
+                        Piece {
+                            name: "battery"
+
+                            Reading {
+                                name: panel.words.battery
+                                value: panel.pet.battery
+                            }
+                        }
+                        Piece {
+                            name: "network"
+
+                            Plain {
+                                name: panel.words.network
+                                visible: panel.pet.networkDown !== ""
+
+                                Way {
+                                    arrow: "↓"
+                                    speed: panel.pet.networkDown
+                                }
+                                Way {
+                                    arrow: "↑"
+                                    speed: panel.pet.networkUp
+                                }
+                            }
+                        }
+                        Piece {
+                            name: "fans"
+
+                            Plain {
+                                name: panel.words.fans
+                                visible: panel.pet.fans.length > 0
+
+                                Repeater {
+                                    model: panel.pet.fans.length
+                                    Label {
+                                        required property int index
+
+                                        width: 36
+                                        text: panel.pet.fans[index] ?? ""
+                                        font.weight: Font.DemiBold
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+                                }
+                                Label {
+                                    text: panel.words.rpm
+                                    color: panel.soft
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
+                        }
+                    }
+                    Nothing {
+                        visible: parts.height === 0
                     }
                 }
                 Page {
@@ -905,27 +980,42 @@ Item {
 
                     current: pages.current === "agents"
 
-                    Repeater {
-                        model: panel.pet.agentFolders.length
-                        Agent {}
-                    }
-                    Label {
-                        visible: text !== ""
-                        height: 17
-                        verticalAlignment: Text.AlignVCenter
-                        text: panel.pet.agentsNote
-                        color: panel.soft
-                    }
-                    Repeater {
-                        model: panel.pet.limitNames.length
-                        Reading {
-                            required property int index
+                    Pieces {
+                        id: tasks
 
-                            name: panel.pet.limitNames[index] ?? ""
-                            value: Number(panel.pet.limitValues[index] ?? -1)
-                            alarming: value >= 90
-                            note: panel.moment(panel.pet.limitResets[index] ?? "")
+                        Piece {
+                            name: "sessions"
+
+                            Repeater {
+                                model: panel.pet.agentFolders.length
+                                Agent {}
+                            }
+                            Label {
+                                visible: text !== ""
+                                height: 17
+                                verticalAlignment: Text.AlignVCenter
+                                text: panel.pet.agentsNote
+                                color: panel.soft
+                            }
                         }
+                        Piece {
+                            name: "limits"
+
+                            Repeater {
+                                model: panel.pet.limitNames.length
+                                Reading {
+                                    required property int index
+
+                                    name: panel.pet.limitNames[index] ?? ""
+                                    value: Number(panel.pet.limitValues[index] ?? -1)
+                                    alarming: value >= 90
+                                    note: panel.moment(panel.pet.limitResets[index] ?? "")
+                                }
+                            }
+                        }
+                    }
+                    Nothing {
+                        visible: tasks.height === 0
                     }
                 }
                 Page {
@@ -965,10 +1055,13 @@ Item {
                         }
                     }
                     Label {
-                        visible: source.visible
+                        readonly property bool graph: panel.pet.pieces.includes("graph")
+                        readonly property bool change: panel.pet.pieces.includes("change")
+
+                        visible: source.visible && (graph || change)
                         height: 17
                         verticalAlignment: Text.AlignVCenter
-                        text: panel.words.graph_about
+                        text: graph && change ? panel.words.graph_about : graph ? panel.words.graph_only : panel.words.change_only
                         color: panel.soft
                         font.pixelSize: 11
                     }
@@ -979,28 +1072,42 @@ Item {
                     current: pages.current === "weather"
 
                     Outlook {}
-                    Rule {}
-                    Row {
-                        Repeater {
-                            model: panel.pet.weatherHours.length
-                            Hour {}
-                        }
-                    }
-                    Rule {}
-                    Grid {
-                        columns: 2
-                        columnSpacing: 13
-                        rowSpacing: 5
+                    Pieces {
+                        Piece {
+                            name: "hours"
 
-                        Repeater {
-                            model: panel.pet.weatherFacts.length
-                            Fact {}
+                            Rule {}
+                            Row {
+                                Repeater {
+                                    model: panel.pet.weatherHours.length
+                                    Hour {}
+                                }
+                            }
                         }
-                    }
-                    Rule {}
-                    Repeater {
-                        model: panel.pet.weatherDays.length
-                        Day {}
+                        Piece {
+                            name: "facts"
+
+                            Rule {}
+                            Grid {
+                                columns: 2
+                                columnSpacing: 13
+                                rowSpacing: 5
+
+                                Repeater {
+                                    model: panel.pet.weatherFacts.length
+                                    Fact {}
+                                }
+                            }
+                        }
+                        Piece {
+                            name: "days"
+
+                            Rule {}
+                            Repeater {
+                                model: panel.pet.weatherDays.length
+                                Day {}
+                            }
+                        }
                     }
                     Row {
                         topPadding: 5
@@ -1062,11 +1169,8 @@ Item {
         }
     }
 
-    component Page: Column {
-        id: page
-
-        required property bool current
-
+    /// What comes later fades in.
+    component Rows: Column {
         spacing: content.spacing
         add: Transition {
             enabled: panel.open
@@ -1085,6 +1189,20 @@ Item {
                 }
             }
         }
+    }
+    component Page: Rows {
+        id: page
+
+        required property bool current
+
+        move: Transition {
+            enabled: panel.open
+            NumberAnimation {
+                property: "y"
+                duration: 160
+                easing.type: Easing.InOutQuad
+            }
+        }
         enabled: current
         opacity: current ? 1 : 0
 
@@ -1093,6 +1211,55 @@ Item {
                 duration: 120
             }
         }
+    }
+    /// Pieces of a page, in the order the user has given them.
+    component Pieces: Item {
+        id: pieces
+
+        /// What those above `rank` take up, with the gaps below them.
+        function above(rank) {
+            let sum = 0;
+            for (const piece of children)
+                sum += piece.rank < rank ? piece.room : 0;
+            return sum;
+        }
+
+        width: 299
+        height: Math.max(0, above(Infinity) - content.spacing)
+    }
+    component Piece: Rows {
+        id: piece
+
+        required property string name
+        readonly property int rank: panel.pet.pieces.findIndex(other => other === name || other === "-" + name)
+        readonly property bool shown: panel.pet.pieces[rank] === name
+        readonly property real room: shown && height > 0 ? height + content.spacing : 0
+
+        y: (parent as Pieces)?.above(rank) ?? 0
+        enabled: shown
+        opacity: shown ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on y {
+            enabled: panel.open
+            NumberAnimation {
+                duration: 160
+                easing.type: Easing.InOutQuad
+            }
+        }
+        Behavior on opacity {
+            enabled: panel.open
+            NumberAnimation {
+                duration: 120
+            }
+        }
+    }
+    /// Instead of a page that has nothing left.
+    component Nothing: Label {
+        height: 17
+        verticalAlignment: Text.AlignVCenter
+        text: panel.words.nothing_here
+        color: panel.soft
     }
 
     /// The buttons at the top. All have the same size and the same pixels, which are finer than

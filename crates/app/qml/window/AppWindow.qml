@@ -20,6 +20,14 @@ Window {
             icon: ["..#......", "#########", "..#......", ".........", "......#..", "#########", "......#.."]
         },
         {
+            name: "panel",
+            title: App.words.panel,
+            line: App.words.line_panel,
+            about: App.words.about_panel,
+            acts: ["look"],
+            icon: ["#########", "#.......#", "#.##.##.#", "#.......#", "#.##.##.#", "#.......#", "#########"]
+        },
+        {
             name: "computer",
             group: App.words.group_watch,
             title: App.words.computer,

@@ -9,6 +9,7 @@ mod carry;
 pub mod chat;
 pub mod chime;
 pub mod corners;
+pub mod layout;
 pub mod memory;
 pub mod music;
 pub mod news;

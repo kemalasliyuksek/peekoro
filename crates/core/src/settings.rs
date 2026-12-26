@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use crate::chat::{Personality, STEP};
+use crate::layout::{Layout, Page};
 use crate::placement::DEFAULT_ANCHOR;
 use crate::rates::{CURRENCIES, EUR, GOLD, Money, USD};
 use crate::words::{Language, Text};
@@ -503,6 +504,8 @@ pub struct Settings {
     breaks: Option<u8>,
     /// Does something small at the edge now and then while it hides.
     pub plays_hidden: bool,
+    /// What the panel shows. Not a [`Setting`], since it has no list of choices.
+    pub layout: Layout,
 }
 
 impl Default for Settings {
@@ -539,6 +542,7 @@ impl Default for Settings {
             shows_music: false,
             breaks: None,
             plays_hidden: true,
+            layout: Layout::default(),
         }
     }
 }
@@ -688,6 +692,9 @@ impl Settings {
                 *place = value;
             }
         }
+        if let Some(page) = Page::ALL.into_iter().find(|page| page.key() == key) {
+            return self.layout.read(page, value);
+        }
         let Some(setting) = Setting::ALL.into_iter().find(|s| s.key() == key) else {
             return;
         };
@@ -734,10 +741,13 @@ impl Settings {
     }
 
     pub fn to_text(&self) -> String {
-        Setting::ALL
+        let settings = Setting::ALL
             .into_iter()
-            .map(|setting| format!("{} = {}\n", setting.key(), self.written(setting)))
-            .collect()
+            .map(|setting| format!("{} = {}\n", setting.key(), self.written(setting)));
+        let pages = Page::ALL
+            .into_iter()
+            .map(|page| format!("{} = \"{}\"\n", page.key(), self.layout.written(page)));
+        settings.chain(pages).collect()
     }
 
     fn written(&self, setting: Setting) -> String {
@@ -786,6 +796,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::Piece;
     use crate::shapes::SHEETS;
     use crate::words::Words;
 
@@ -810,6 +821,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_panel_survives_being_written_down() {
+        let mut settings = Settings::default();
+        settings.layout.shift(Piece::Fans, true);
+        settings.layout.show(Piece::Cpu, false);
+        settings.layout.show(Piece::Days, false);
+        assert_eq!(Settings::parse(&settings.to_text()), settings);
+        assert_ne!(settings, Settings::default());
     }
 
     #[test]
