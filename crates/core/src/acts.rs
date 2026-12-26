@@ -30,6 +30,8 @@ pub enum Act {
     Butterfly,
     Sneeze,
     Ball,
+    /// Plays on a console.
+    Game,
     Book,
     Somersault,
     /// Looks at space.
@@ -101,6 +103,7 @@ impl Act {
             Act::Butterfly => "butterfly",
             Act::Sneeze => "sneeze",
             Act::Ball => "ball",
+            Act::Game => "game",
             Act::Book => "book",
             Act::Somersault => "somersault",
             Act::Telescope => "telescope",
@@ -169,6 +172,7 @@ impl Act {
             | Act::Butterfly
             | Act::Sneeze
             | Act::Ball
+            | Act::Game
             | Act::Book
             | Act::Somersault
             | Act::Telescope => return None,
@@ -227,6 +231,7 @@ const GAMES: &[(Act, u64, When)] = &[
     (Act::Butterfly, OFTEN, When::Day),
     (Act::Sneeze, RARELY, When::Always),
     (Act::Ball, OFTEN, When::Always),
+    (Act::Game, OFTEN, When::Always),
     (Act::Book, OFTEN, When::Always),
     (Act::Somersault, RARELY, When::Always),
     (Act::Telescope, OFTEN, When::Night),

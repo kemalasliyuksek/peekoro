@@ -12,7 +12,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `music.py`: listening with headphones
 - `stretch.py`: stretching before a break
 - `stage.py`: what acts with things in them share: telling them frame by frame, holding, throwing, turning, waving
-- `pastimes.py`: bubbles, a paper plane, a butterfly, a sneeze, a ball, a book, a somersault and a telescope
+- `pastimes.py`: bubbles, a paper plane, a butterfly, a sneeze, a ball, a console game, a book, a somersault and a telescope
 - `chat.py`: thinking about a question, having an answer or none, and talking
 - `themes.py`: the palettes of the themes, and the colours of the app around them
 - `export_sprites.py`: writes the images of every theme, the click shapes and the colours the app uses

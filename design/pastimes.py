@@ -709,11 +709,11 @@ def stargazing(q, bg, gr):
 
 ACTS = {
     "bubbles": bubbles, "plane": plane, "butterfly": butterfly, "sneeze": sneeze, "ball": ball_game,
-    "book": reading, "somersault": somersault, "telescope": stargazing,
+    "game": gaming, "book": reading, "somersault": somersault, "telescope": stargazing,
 }  # fmt: skip
 
 
-DRAFTS = {"game": gaming}  # not in the app yet
+DRAFTS = {}  # not in the app yet
 
 
 def preview(act, q, bg, gr):

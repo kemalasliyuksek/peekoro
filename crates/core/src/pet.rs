@@ -197,6 +197,7 @@ impl Sheet {
                 | Act::Butterfly
                 | Act::Sneeze
                 | Act::Ball
+                | Act::Game
                 | Act::Book
                 | Act::Somersault
                 | Act::Telescope
