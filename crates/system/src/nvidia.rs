@@ -1,5 +1,8 @@
+use std::collections::HashMap;
+
 use nvml_wrapper::Nvml;
 use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
+use nvml_wrapper::enums::device::UsedGpuMemory;
 use peekoro_core::vitals::{Gpu, GpuKind};
 
 pub struct Nvidia(Nvml);
@@ -21,5 +24,21 @@ impl Nvidia {
                 .map(|t| t as f32),
             kind: Some(GpuKind::Discrete),
         })
+    }
+
+    /// Bytes of the card's memory by process.
+    pub fn users(&self) -> Option<Vec<(u32, u64)>> {
+        let device = self.0.device_by_index(0).ok()?;
+        let drawing = device.running_graphics_processes().ok()?;
+        let computing = device.running_compute_processes().ok()?;
+        let mut users = HashMap::new();
+        for process in drawing.into_iter().chain(computing) {
+            if let UsedGpuMemory::Used(bytes) = process.used_gpu_memory {
+                // One that does both is in both lists, each time with everything it has
+                let known: &mut u64 = users.entry(process.pid).or_default();
+                *known = bytes.max(*known);
+            }
+        }
+        Some(users.into_iter().collect())
     }
 }

@@ -5,6 +5,7 @@ mod linux;
 #[cfg(any(target_os = "linux", windows))]
 mod nvidia;
 
+use peekoro_core::usage::{Graphics, Part};
 use peekoro_core::vitals::{Gpu, GpuKind, Steady, Vitals};
 use sysinfo::{MemoryRefreshKind, System};
 
@@ -101,6 +102,25 @@ impl Sampler {
             ram,
             battery: self.battery(),
         }
+    }
+
+    /// Where to find who uses this card. Nothing if it is asleep or unknown.
+    #[cfg(target_os = "linux")]
+    pub fn graphics(&self, part: Part) -> Option<Graphics> {
+        match part {
+            Part::Cpu | Part::Ram => None,
+            Part::Gpu => match &self.nvidia {
+                Some(nvidia) => nvidia.users().map(Graphics::Memory),
+                None if linux::nvidia_is_asleep() => None,
+                None => linux::amd_address().map(Graphics::Counted),
+            },
+            Part::Integrated => linux::integrated_address().map(Graphics::Counted),
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn graphics(&self, _: Part) -> Option<Graphics> {
+        None
     }
 
     #[cfg(target_os = "linux")]

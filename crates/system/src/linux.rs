@@ -39,6 +39,23 @@ pub fn integrated_gpu() -> Option<Gpu> {
     integrated_gpu_in(Path::new("/sys/class/drm"))
 }
 
+/// Where the card of [`amd_gpu`] sits, such as 0000:69:00.0.
+pub fn amd_address() -> Option<String> {
+    awake_address(&main_amd(Path::new("/sys/class/drm"))?)
+}
+
+pub fn integrated_address() -> Option<String> {
+    awake_address(&integrated_amd(Path::new("/sys/class/drm"))?)
+}
+
+fn awake_address(device: &Path) -> Option<String> {
+    if is_asleep(device) {
+        return None;
+    }
+    let real = fs::canonicalize(device).ok()?;
+    Some(real.file_name()?.to_str()?.to_owned())
+}
+
 fn text(path: impl AsRef<Path>) -> Option<String> {
     Some(fs::read_to_string(path).ok()?.trim().to_owned())
 }
@@ -127,17 +144,24 @@ fn nvidia_may_sleep_in(root: &Path) -> bool {
         })
 }
 
-fn amd_gpu_in(root: &Path) -> Option<Gpu> {
+fn main_amd(root: &Path) -> Option<PathBuf> {
     // With two of them, the one with more memory of its own is the real graphics card
-    let device = cards(root, AMD).into_iter().max_by_key(|device| {
+    cards(root, AMD).into_iter().max_by_key(|device| {
         text(device.join("mem_info_vram_total")).and_then(|v| v.parse::<u64>().ok())
-    })?;
-    Some(read_amd(&device))
+    })
+}
+
+fn integrated_amd(root: &Path) -> Option<PathBuf> {
+    let mut cards = cards(root, AMD).into_iter();
+    cards.find(|device| read_amd(device).kind() == Some(GpuKind::Integrated))
+}
+
+fn amd_gpu_in(root: &Path) -> Option<Gpu> {
+    Some(read_amd(&main_amd(root)?))
 }
 
 fn integrated_gpu_in(root: &Path) -> Option<Gpu> {
-    let mut gpus = cards(root, AMD).into_iter().map(|device| read_amd(&device));
-    gpus.find(|gpu| gpu.kind() == Some(GpuKind::Integrated))
+    Some(read_amd(&integrated_amd(root)?))
 }
 
 fn read_amd(device: &Path) -> Gpu {

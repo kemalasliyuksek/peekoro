@@ -118,6 +118,11 @@ say-hot_cpu =
 say-most-hot = CPU { $temp }°C. En çok { $name } çalışıyor.
 say-most-cpu = En çok { $name } çalışıyor.
 say-most-ram = En çok yeri { $name } kaplıyor.
+say-most-gpu = GPU'yu en çok { $name } kullanıyor.
+say-most-gpu_memory = En çok GPU belleği: { $name }.
+say-most-nobody = GPU'yu kullanan uygulama görmüyorum.
+say-gpu-asleep = GPU uyuyor. Onu uyandırmayayım.
+say-gpu-unseen = Burada bir GPU göremiyorum.
 say-hot_gpu =
     .a = Öff. GPU çok ısındı.
     .b = GPU kaynıyor. Ben serin su severim.
@@ -415,6 +420,9 @@ page-apps_which = Hangisi açılsın?
 page-web_sources = Baktığım yerler
 page-use_cpu = CPU'yu kullananlar
 page-use_ram = Belleği kullananlar
+page-use_gpu = GPU'yu kullananlar
+page-use_igpu = iGPU'yu kullananlar
+use-unseen = Masaüstü eksik olabilir
 # What runs in a login without a desktop
 use-session = Oturum
 # Parts of the system, by what they are for

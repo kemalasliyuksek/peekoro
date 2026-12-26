@@ -73,7 +73,7 @@ Item {
             return null;
         const [first, ...lines] = pet.appCard;
         const [id, kind, more] = first.split("\t");
-        const measured = kind === "cpu" || kind === "ram";
+        const measured = ["cpu", "ram", "gpu", "igpu"].includes(kind);
         if (!chatting && !measured)
             return null;
         const rows = lines.map(line => {
@@ -94,7 +94,9 @@ Item {
                 which: App.words.apps_which,
                 sources: App.words.web_sources,
                 cpu: App.words.use_cpu,
-                ram: App.words.use_ram
+                ram: App.words.use_ram,
+                gpu: App.words.use_gpu,
+                igpu: App.words.use_igpu
             })[kind] ?? App.words.apps_open,
             clock: "",
             tenths: "",
@@ -558,6 +560,8 @@ Item {
                                     "sources": ["#########", "#.......#", "#########", "#.......#", "#.......#", "#.......#", "#.......#", "#.......#", "#########"],
                                     "cpu": ["......###", "......#.#", "...####.#", "...#..#.#", "...#..#.#", "####..#.#", "#..#..#.#", "#..#..#.#", "#########"],
                                     "ram": ["......###", "......#.#", "...####.#", "...#..#.#", "...#..#.#", "####..#.#", "#..#..#.#", "#..#..#.#", "#########"],
+                                    "gpu": ["......###", "......#.#", "...####.#", "...#..#.#", "...#..#.#", "####..#.#", "#..#..#.#", "#..#..#.#", "#########"],
+                                    "igpu": ["......###", "......#.#", "...####.#", "...#..#.#", "...#..#.#", "####..#.#", "#..#..#.#", "#..#..#.#", "#########"],
                                     "stopwatch": ["...###...", "....#..#.", "..#####..", ".#..o..#.", "#...o...#", "#...oo..#", "#.......#", ".#.....#.", "..#####.."]
                                 })[one.now.kind]
                         }
@@ -752,8 +756,18 @@ Item {
                             visible: one.apps && text !== ""
                             x: 5 * cards.p + 26
                             y: (11 + 8 * (one.now.rows?.length ?? 0)) * cards.p
+                            opacity: one.now.measured ? inside.opacity : 1
                             font.weight: Font.Normal
                             text: one.now.more ?? ""
+
+                            // Together with the rows above
+                            Behavior on y {
+                                enabled: (one.now.measured ?? false) && !turning.running
+                                NumberAnimation {
+                                    duration: 250
+                                    easing.type: Easing.InOutQuad
+                                }
+                            }
                         }
                         Row {
                             id: clock

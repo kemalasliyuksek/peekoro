@@ -649,22 +649,30 @@ impl PetViewRust {
 
     /// Puts who uses the most on the card and into Peeko's mouth.
     fn show_usage(&mut self) {
-        let shown = self.watching.zip(self.usage.as_ref());
-        let shown = shown.and_then(|(part, usage)| {
+        let watched = self.watching.zip(self.usage.as_ref());
+        // A card about something else stays until there is an answer
+        if watched.is_some_and(|(part, usage)| !usage.covers(part)) {
+            return;
+        }
+        let shown = watched.and_then(|(part, usage)| {
             let card = usage.card(part, &self.language)?;
             let leader = usage.leader(part, self.leader.as_deref())?;
-            Some((card, usage::most(part, leader, &self.language), leader))
+            let line = usage::most(part, leader, &self.language);
+            let missing = usage.missing(part).map(|text| self.language.say(&text));
+            Some((card, line, leader, missing.unwrap_or_default()))
         });
-        let Some((card, line, leader)) = shown else {
+        let Some((card, line, leader, missing)) = shown else {
             self.using = QStringList::default();
             self.leader = None;
-            self.speech.set_most(None);
+            let nobody = watched.filter(|(part, _)| part.is_graphics());
+            let nobody = nobody.map(|_| Text::new("say-most-nobody"));
+            self.speech.set_most(nobody);
             return;
         };
         self.leader = Some(leader.name.clone());
         self.speech.set_most(Some(line));
         let pictures = &mut self.pictures;
-        self.using = lines("app-usage", &card, "", |icon| {
+        self.using = lines("app-usage", &card, &missing, |icon| {
             let known = pictures.entry(icon.to_owned());
             known.or_insert_with(|| picture(icon)).clone()
         });
@@ -692,7 +700,8 @@ impl PetViewRust {
             self.usage = None;
         }
         if let Some(readings) = &self.readings {
-            readings.set_measured(wanted.then_some(self.spoken));
+            let card = self.watching.filter(|part| part.is_graphics());
+            readings.set_measured(wanted.then_some((self.spoken, card)));
         }
     }
 
@@ -765,7 +774,12 @@ impl PetViewRust {
                 let desk = desk.ok_or(Text::new("say-app-off"))?;
                 errand.plan(&filled, &desk, &self.language)
             });
+            let part = reply.usage.filter(|_| self.measures);
+            let unseen = part.and_then(|part| part.unseen(&self.vitals));
             let done = done.and_then(|done| {
+                if let Some(unseen) = unseen {
+                    return Err(unseen);
+                }
                 let kept = self.timers.fulfil(&reply.wishes, now_millis(), &offset);
                 kept.map(|()| done).map_err(|problem| problem.text())
             });
@@ -779,7 +793,7 @@ impl PetViewRust {
                     };
                     reply.instead = (!errand.is_empty()).then_some(said);
                     hung = plan.card.as_ref().map(|card| rows(card, &self.language));
-                    let part = reply.usage.filter(|_| plan.card.is_none() && self.measures);
+                    let part = part.filter(|_| plan.card.is_none());
                     let hides = plan.card.is_some();
                     reply.card = plan.card;
                     if part.is_some() || hides {
@@ -795,7 +809,8 @@ impl PetViewRust {
                 // It has said that it was done
                 Err(line) => {
                     reply.text = self.language.say(&line);
-                    reply.instead = (!errand.is_empty()).then(|| NOT_DONE.to_owned());
+                    let promised = !errand.is_empty() || part.is_some();
+                    reply.instead = promised.then(|| NOT_DONE.to_owned());
                 }
             }
         }
@@ -1455,6 +1470,7 @@ impl ffi::PetView {
     fn watch(mut self: Pin<&mut Self>, part: &QString) {
         let part = Part::from_name(&part.to_string()).filter(|_| self.measures);
         let part = part.filter(|part| self.watching != Some(*part));
+        let part = part.filter(|part| part.unseen(&self.vitals).is_none());
         self.as_mut().rust_mut().watch_part(part);
         self.publish();
     }
@@ -1840,6 +1856,11 @@ impl ffi::PetView {
         if reading.full {
             rust.speech.update(&reading.vitals, hot);
             rust.vitals = reading.vitals;
+            // It has fallen asleep or was taken out
+            let gone = |part: Part| part.unseen(&reading.vitals).is_some();
+            if rust.watching.is_some_and(gone) {
+                rust.watch_part(None);
+            }
             if rust.speech.has_news() {
                 rust.pet.rouse();
             }
@@ -1966,7 +1987,7 @@ impl ffi::PetView {
             && self.chat.card().is_some_and(|card| match card.kind {
                 Kind::Sources => self.settings.searches_web,
                 Kind::Open | Kind::Which => self.settings.opens_apps,
-                Kind::Cpu | Kind::Ram => false,
+                Kind::Used(_) => false,
             });
         let watched = self.watching.map_or("", Part::name);
         update!(watched, watched_changed, QString::from(watched));

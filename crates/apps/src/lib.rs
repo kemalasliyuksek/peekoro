@@ -5,6 +5,8 @@
 #[cfg(target_os = "linux")]
 mod entries;
 #[cfg(target_os = "linux")]
+mod graphics;
+#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 mod usage;
@@ -22,7 +24,7 @@ mod nowhere {
     use std::io;
 
     use peekoro_core::apps::{App, Open};
-    use peekoro_core::usage::Usage;
+    use peekoro_core::usage::{Graphics, Part, Usage};
     use peekoro_core::words::Language;
 
     pub fn installed(_: Language) -> Vec<App> {
@@ -52,7 +54,7 @@ mod nowhere {
             self.0
         }
 
-        pub fn look(&mut self) -> Option<Usage> {
+        pub fn look(&mut self, _: Option<(Part, Graphics)>) -> Option<Usage> {
             None
         }
     }

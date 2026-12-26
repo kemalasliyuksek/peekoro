@@ -130,6 +130,11 @@ say-hot_cpu =
 say-most-hot = CPU at { $temp }°C. Mostly { $name }.
 say-most-cpu = { $name } works the hardest.
 say-most-ram = { $name } takes the most room.
+say-most-gpu = { $name } keeps the GPU busiest.
+say-most-gpu_memory = { $name } takes the most GPU memory.
+say-most-nobody = I see no app using the GPU.
+say-gpu-asleep = The GPU is asleep. I won't wake it.
+say-gpu-unseen = I can't see a GPU here.
 say-hot_gpu =
     .a = Phew. The GPU is really hot.
     .b = The GPU is boiling. I prefer cool water.
@@ -454,6 +459,10 @@ page-apps_which = Which one?
 page-web_sources = Where I looked
 page-use_cpu = Who uses the CPU
 page-use_ram = Who uses the memory
+page-use_gpu = Who uses the GPU
+page-use_igpu = Who uses the iGPU
+# Below the ones who use a GPU: the system hides some from Peeko
+use-unseen = The desktop may be missing
 # What runs in a login without a desktop
 use-session = Login session
 # Parts of the system, by what they are for

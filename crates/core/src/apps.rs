@@ -1,6 +1,7 @@
 //! Opens apps and lists the open ones when the user asks for it in a chat. An AI only says the name
 //! of an app or that the user wants the list. It never learns what is installed or open.
 
+use crate::usage::Part;
 use crate::words::{Text, Words};
 
 /// At once. More would hardly be what somebody means.
@@ -52,10 +53,8 @@ pub enum Kind {
     Which,
     /// Pages on the web that an answer is based on.
     Sources,
-    /// Who uses the CPU the most,
-    Cpu,
-    /// or the memory.
-    Ram,
+    /// Who uses this part of the computer the most.
+    Used(Part),
 }
 
 impl Kind {
@@ -64,8 +63,7 @@ impl Kind {
             Kind::Open => "open",
             Kind::Which => "which",
             Kind::Sources => "sources",
-            Kind::Cpu => "cpu",
-            Kind::Ram => "ram",
+            Kind::Used(part) => part.name(),
         }
     }
 }

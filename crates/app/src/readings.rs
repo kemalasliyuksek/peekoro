@@ -7,10 +7,13 @@ use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
 use peekoro_apps::Meter;
-use peekoro_core::usage::Usage;
+use peekoro_core::usage::{Part, Usage};
 use peekoro_core::vitals::Vitals;
 use peekoro_core::words::Language;
 use peekoro_system::Sampler;
+
+/// Who is wanted: the language for the names and the graphics card to look at as well.
+pub type Wanted = (Language, Option<Part>);
 
 /// The first full reading needs a moment to compare the CPU load with.
 const FIRST: Duration = Duration::from_millis(400);
@@ -32,8 +35,8 @@ pub struct Reading {
 
 pub struct Readings {
     talking: Arc<AtomicBool>,
-    /// The language for the names, while it is wanted who uses the most.
-    measured: Arc<Mutex<Option<Language>>>,
+    /// While it is wanted who uses the most.
+    measured: Arc<Mutex<Option<Wanted>>>,
     stopped: Arc<AtomicBool>,
     thread: Thread,
 }
@@ -78,15 +81,19 @@ impl Readings {
                 // Time in which the computer slept says nothing about heat
                 let elapsed = last.elapsed().min(pause);
                 last = Instant::now();
-                let language = *measure.lock().unwrap_or_else(PoisonError::into_inner);
-                let language = language.filter(|_| full);
-                meter = language.map(|language| {
+                let wanted = *measure.lock().unwrap_or_else(PoisonError::into_inner);
+                let wanted = wanted.filter(|_| full);
+                let card = wanted.and_then(|(_, card)| card);
+                meter = wanted.map(|(language, _)| {
                     let same = meter.take().filter(|meter| meter.language() == language);
                     same.unwrap_or_else(|| Meter::new(language))
                 });
-                let usage = meter.as_mut().and_then(Meter::look);
+                let graphics = card.and_then(|card| Some((card, sampler.graphics(card)?)));
+                let begins = graphics.is_some();
+                let usage = meter.as_mut().and_then(|meter| meter.look(graphics));
                 // Somebody waits for the second look
-                let first = meter.is_some() && usage.is_none();
+                let covered = |usage: &Usage| !begins || card.is_none_or(|card| usage.covers(card));
+                let first = meter.is_some() && !usage.as_ref().is_some_and(covered);
                 report(Reading {
                     vitals,
                     full,
@@ -111,11 +118,13 @@ impl Readings {
         }
     }
 
-    /// Starts or stops looking at who uses the most, with the names in this language.
-    pub fn set_measured(&self, language: Option<Language>) {
+    /// Starts or stops looking at who uses the most.
+    pub fn set_measured(&self, wanted: Option<Wanted>) {
         let mut measured = self.measured.lock().unwrap_or_else(PoisonError::into_inner);
-        let starts = measured.is_none() && language.is_some();
-        *measured = language;
+        let card = |wanted: Option<Wanted>| wanted.and_then(|(_, card)| card);
+        let other = card(wanted).is_some() && card(wanted) != card(*measured);
+        let starts = measured.is_none() && wanted.is_some() || other;
+        *measured = wanted;
         drop(measured);
         if starts {
             self.thread.unpark();

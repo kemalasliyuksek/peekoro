@@ -796,11 +796,14 @@ Item {
                 }
                 Reading {
                     name: "iGPU"
+                    part: "igpu"
                     value: panel.pet.integrated
                     temperature: panel.pet.integratedTemp
                 }
                 Reading {
                     name: panel.pet.gpuLabel
+                    // Looking would wake it
+                    part: panel.pet.gpuAsleep ? "" : "gpu"
                     value: panel.pet.gpu
                     temperature: panel.pet.gpuTemp
                     alarming: panel.pet.gpuHot

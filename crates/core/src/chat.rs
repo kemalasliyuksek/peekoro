@@ -196,7 +196,9 @@ impl Sight<'_> {
             lines.push("Web: you may look things up".into());
         }
         if self.usage {
-            lines.push("Usage: you may show what uses the CPU or the memory the most".into());
+            lines.push(
+                "Usage: you may show what uses the CPU, the memory or the GPU the most".into(),
+            );
         }
         format!("# What you see right now\n\n- {}", lines.join("\n- "))
     }

@@ -327,7 +327,10 @@ fn schema(remembers: bool) -> Value {
         action("apps", &[]),
         action(
             "usage",
-            &[("of", &json!({"type": "string", "enum": ["cpu", "ram"]}))],
+            &[(
+                "of",
+                &json!({"type": "string", "enum": ["cpu", "ram", "gpu", "igpu"]}),
+            )],
         ),
         action("search", &[("question", &text)]),
     ];
@@ -682,6 +685,8 @@ mod tests {
         assert_eq!(told("[]").unwrap().wishes, []);
         let most = told(r#"[{"action":"usage","of":"ram"}]"#).unwrap();
         assert_eq!(most.usage, Some(Part::Ram));
+        let most = told(r#"[{"action":"usage","of":"igpu"}]"#).unwrap();
+        assert_eq!(most.usage, Some(Part::Integrated));
         let three = r#"[{"action":"convert","amount":15,"from":"USD","to":"TRY"},{"action":"pause","timer":2},
             {"action":"convert","amount":0.5,"from":"XAU","to":"TRY"}]"#;
         let reply = told(three).unwrap();

@@ -7,10 +7,11 @@ use std::path::Path;
 use std::thread::available_parallelism;
 use std::time::{Duration, Instant};
 
-use peekoro_core::usage::{Usage, User};
+use peekoro_core::usage::{Amount, Graphics, Part, Usage, User};
 use peekoro_core::words::{Language, Text, Words};
 
 use crate::entries::{Entry, belongs};
+use crate::graphics::{self, Clients, Engines};
 use crate::linux::{app_names, entries, every_entry, unescape};
 
 const ROOT: &str = "/sys/fs/cgroup";
@@ -79,6 +80,47 @@ pub struct Meter {
     /// What each group is called, so that it is looked for only once.
     known: HashMap<String, (String, String)>,
     looks: VecDeque<(Instant, Counts)>,
+    drawing: Drawing,
+}
+
+/// The looks at one graphics card.
+#[derive(Default)]
+struct Drawing {
+    address: String,
+    looks: VecDeque<(Instant, Clients)>,
+}
+
+impl Drawing {
+    /// Nanoseconds of work by process since the oldest look, and how long ago that was. Nothing the
+    /// first time.
+    fn add(
+        &mut self,
+        now: Instant,
+        address: String,
+        clients: Clients,
+    ) -> Option<(Vec<(u32, Engines)>, Duration)> {
+        if self.address != address {
+            self.address = address;
+            self.looks.clear();
+        }
+        forget(&mut self.looks, now);
+        let worked = self.looks.front().map(|(since, before)| {
+            let over = now.duration_since(*since);
+            (graphics::worked(before, &clients), over)
+        });
+        self.looks.push_back((now, clients));
+        worked
+    }
+}
+
+/// The oldest look that is left has to reach back over the whole window.
+fn forget<T>(looks: &mut VecDeque<(Instant, T)>, now: Instant) {
+    while looks
+        .get(1)
+        .is_some_and(|(at, _)| now.duration_since(*at) >= WINDOW)
+    {
+        looks.pop_front();
+    }
 }
 
 impl Meter {
@@ -92,6 +134,7 @@ impl Meter {
             },
             known: HashMap::new(),
             looks: VecDeque::new(),
+            drawing: Drawing::default(),
         }
     }
 
@@ -101,21 +144,44 @@ impl Meter {
     }
 
     /// Nothing the first time, because the load is a difference between two looks.
-    pub fn look(&mut self) -> Option<Usage> {
+    pub fn look(&mut self, wanted: Option<(Part, Graphics)>) -> Option<Usage> {
         let mut counts = Counts::new();
         collect(Path::new(ROOT), DEEPEST, &mut counts);
-        self.add(Instant::now(), counts)
+        if wanted.is_none() {
+            self.drawing = Drawing::default();
+        }
+        let drawn = wanted.and_then(|(part, graphics)| Some((part, self.drawn(graphics)?)));
+        self.add(Instant::now(), counts, drawn)
     }
 
-    fn add(&mut self, now: Instant, counts: Counts) -> Option<Usage> {
-        // The oldest one that is left has to reach back over the whole window
-        while self
-            .looks
-            .get(1)
-            .is_some_and(|(at, _)| now.duration_since(*at) >= WINDOW)
-        {
-            self.looks.pop_front();
+    /// What each group has of a graphics card. Nothing the first time for one that only counts.
+    fn drawn(&mut self, graphics: Graphics) -> Option<HashMap<String, Amount>> {
+        let group = |pid: u32| {
+            let groups = fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+            unit_of(&groups)
+        };
+        match graphics {
+            Graphics::Counted(address) => {
+                let clients = graphics::clients(Path::new("/proc"), &address);
+                let (worked, over) = self.drawing.add(Instant::now(), address, clients)?;
+                Some(loads(&worked, over, group))
+            }
+            Graphics::Memory(processes) => {
+                self.drawing = Drawing::default();
+                Some(memory(&processes, group))
+            }
         }
+    }
+
+    fn add(
+        &mut self,
+        now: Instant,
+        counts: Counts,
+        drawn: Option<(Part, HashMap<String, Amount>)>,
+    ) -> Option<Usage> {
+        forget(&mut self.looks, now);
+        let (graphics, drawn) = drawn.unzip();
+        let drawn = drawn.unwrap_or_default();
         let usage = self.looks.front().map(|(since, before)| {
             let over = now.duration_since(*since);
             let cores = available_parallelism().map_or(1, usize::from);
@@ -125,6 +191,7 @@ impl Meter {
                 // One that is new has started to count at zero
                 let earlier = before.get(group).map_or(0, |count| count.cpu);
                 let cpu = count.cpu.saturating_sub(earlier) as f32 / whole * 100.0;
+                let graphics = drawn.get(group).copied();
                 let unit = group.rsplit('/').next().unwrap_or(group);
                 let known = self.known.entry(group.clone());
                 let (name, icon) = known.or_insert_with(|| {
@@ -138,6 +205,7 @@ impl Meter {
                 if let Some(user) = users.iter_mut().find(|user| user.name == *name) {
                     user.cpu += cpu;
                     user.ram += count.ram;
+                    user.graphics = sum(user.graphics, graphics);
                     if user.icon.is_empty() {
                         user.icon.clone_from(icon);
                     }
@@ -147,15 +215,83 @@ impl Meter {
                         icon: icon.clone(),
                         cpu,
                         ram: count.ram,
+                        graphics,
                     });
                 }
             }
-            Usage { users, over }
+            Usage {
+                users,
+                over,
+                graphics,
+            }
         });
         self.known.retain(|group, _| counts.contains_key(group));
         self.looks.push_back((now, counts));
         usage
     }
+}
+
+fn sum(one: Option<Amount>, other: Option<Amount>) -> Option<Amount> {
+    match (one, other) {
+        (Some(Amount::Load(a)), Some(Amount::Load(b))) => Some(Amount::Load(a + b)),
+        (Some(Amount::Bytes(a)), Some(Amount::Bytes(b))) => Some(Amount::Bytes(a + b)),
+        (one, other) => one.or(other),
+    }
+}
+
+/// How busy each group keeps a card. Its engines work side by side, so only the busiest counts.
+fn loads(
+    worked: &[(u32, Engines)],
+    over: Duration,
+    group: impl Fn(u32) -> Option<String>,
+) -> HashMap<String, Amount> {
+    let mut groups: HashMap<String, Engines> = HashMap::new();
+    for (pid, engines) in worked {
+        let Some(group) = group(*pid) else { continue };
+        let all = groups.entry(group).or_default();
+        for (engine, worked) in engines {
+            *all.entry(engine.clone()).or_default() += worked;
+        }
+    }
+    let whole = (over.as_nanos() as f64).max(1.0);
+    let loads = groups.into_iter().map(|(group, engines)| {
+        let most = engines.into_values().max().unwrap_or(0);
+        (group, Amount::Load((most as f64 / whole * 100.0) as f32))
+    });
+    loads.collect()
+}
+
+fn memory(
+    processes: &[(u32, u64)],
+    group: impl Fn(u32) -> Option<String>,
+) -> HashMap<String, Amount> {
+    let mut groups = HashMap::new();
+    for &(pid, bytes) in processes {
+        let Some(group) = group(pid) else { continue };
+        let all = groups.entry(group).or_insert(Amount::Bytes(0));
+        *all = sum(Some(*all), Some(Amount::Bytes(bytes))).unwrap_or(*all);
+    }
+    groups
+}
+
+/// Whether what is inside of a group belongs to it. The one of a user holds everything that user
+/// runs.
+fn is_single(name: &str) -> bool {
+    (name.ends_with(".service") || name.ends_with(".scope")) && !name.starts_with("user@")
+}
+
+/// The group of a process that [`collect`] counts, from its file in /proc.
+fn unit_of(groups: &str) -> Option<String> {
+    let path = groups.lines().find_map(|line| line.strip_prefix("0::/"))?;
+    let mut unit = ROOT.to_owned();
+    for name in path.split('/') {
+        unit.push('/');
+        unit.push_str(name);
+        if is_single(name) {
+            return Some(unit);
+        }
+    }
+    None
 }
 
 /// The numbers of every app and service. What is inside of one belongs to it.
@@ -166,9 +302,7 @@ fn collect(folder: &Path, deep: usize, all: &mut Counts) {
         }
         let (path, name) = (inner.path(), inner.file_name());
         let Some(name) = name.to_str() else { continue };
-        let single = name.ends_with(".service") || name.ends_with(".scope");
-        // The one of a user holds everything that user runs
-        if single && !name.starts_with("user@") {
+        if is_single(name) {
             if let Some(count) = count(&path) {
                 all.insert(path.display().to_string(), count);
             }
@@ -461,6 +595,7 @@ mod tests {
             names: names(Language::English),
             known: HashMap::new(),
             looks: VecDeque::new(),
+            drawing: Drawing::default(),
         };
         // Percent of the whole CPU since the start, for a tenth of a second each
         let counts = |all: &[(&str, u64, u64)]| -> Counts {
@@ -476,20 +611,84 @@ mod tests {
             "app-org.mozilla.firefox@a.service",
             "app-org.mozilla.firefox-7.scope",
         );
-        assert_eq!(meter.add(at(0), counts(&[(one, 500, 10)])), None);
-        let usage = meter.add(at(1), counts(&[(one, 520, 10), (two, 5, 3)]));
-        let users = usage.unwrap().users;
+        assert_eq!(meter.add(at(0), counts(&[(one, 500, 10)]), None), None);
+        let drawn = [(one, 1.5), (two, 2.0), ("gone.service", 9.0)];
+        let drawn = drawn.map(|(group, load)| (format!("/x/{group}"), Amount::Load(load)));
+        let usage = meter.add(
+            at(1),
+            counts(&[(one, 520, 10), (two, 5, 3)]),
+            Some((Part::Gpu, HashMap::from(drawn))),
+        );
+        let usage = usage.unwrap();
+        assert_eq!(usage.graphics, Some(Part::Gpu));
+        let users = usage.users;
+        assert_eq!(users[0].graphics, Some(Amount::Load(3.5)));
         assert_eq!(users.len(), 1);
         assert_eq!((users[0].name.as_str(), users[0].ram), ("Firefox", 13));
         assert!((users[0].cpu - 25.0).abs() < 0.1, "{users:?}");
 
         // Later on only the last seconds count, and what has ended is gone
-        meter.add(at(30), counts(&[(two, 5, 3)]));
-        meter.add(at(60), counts(&[(two, 5, 3)]));
-        let usage = meter.add(at(90), counts(&[(two, 5, 3)])).unwrap();
+        meter.add(at(30), counts(&[(two, 5, 3)]), None);
+        meter.add(at(60), counts(&[(two, 5, 3)]), None);
+        let usage = meter.add(at(90), counts(&[(two, 5, 3)]), None).unwrap();
         assert_eq!(usage.over, Duration::from_secs(6));
         assert!(usage.users[0].cpu < 0.1);
         assert_eq!((meter.looks.len(), meter.known.len()), (3, 1));
+    }
+
+    #[test]
+    fn finds_the_group_of_a_process() {
+        let user = "/user.slice/user-1000.slice/user@1000.service";
+        for (path, unit) in [
+            (
+                format!("{user}/app.slice/app-steam.scope/inner/deeper"),
+                Some(format!("{user}/app.slice/app-steam.scope")),
+            ),
+            (
+                "/system.slice/docker-5f.scope".into(),
+                Some("/system.slice/docker-5f.scope".into()),
+            ),
+            (format!("{user}/init"), None),
+            ("/".into(), None),
+        ] {
+            let unit = unit.map(|unit: String| format!("{ROOT}{unit}"));
+            assert_eq!(
+                unit_of(&format!("1:name=x:/y\n0::{path}\n")),
+                unit,
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_card_is_as_busy_as_its_busiest_engine() {
+        let engines = |gfx, dec| Engines::from([("gfx".into(), gfx), ("dec".into(), dec)]);
+        let worked = [
+            (1, engines(100, 50)),
+            (2, engines(200, 500)),
+            (9, engines(9, 9)),
+        ];
+        let group = |pid| (pid < 9).then(|| "app".to_owned());
+        let loads = loads(&worked, Duration::from_nanos(1000), group);
+        assert_eq!(loads, HashMap::from([("app".into(), Amount::Load(55.0))]));
+        let memory = memory(&[(1, 5), (2, 7), (9, 9)], group);
+        assert_eq!(memory, HashMap::from([("app".into(), Amount::Bytes(12))]));
+    }
+
+    #[test]
+    fn another_card_starts_anew() {
+        let client = |gfx| {
+            let engines = Engines::from([("gfx".into(), gfx)]);
+            Clients::from([(1, graphics::Client { pid: 5, engines })])
+        };
+        let mut drawing = Drawing::default();
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        assert_eq!(drawing.add(at(0), "a".into(), client(10)), None);
+        let (worked, over) = drawing.add(at(1), "a".into(), client(40)).unwrap();
+        assert_eq!((worked[0].1["gfx"], over.as_secs()), (30, 1));
+        assert_eq!(drawing.add(at(2), "b".into(), client(90)), None);
+        assert!(drawing.add(at(3), "b".into(), client(90)).is_some());
     }
 
     #[test]
@@ -497,10 +696,10 @@ mod tests {
     fn the_system_still_counts_like_this() {
         assert!(measures());
         let mut meter = Meter::new(Language::Turkish);
-        assert_eq!(meter.look(), None);
+        assert_eq!(meter.look(None), None);
         std::thread::sleep(Duration::from_millis(400));
         let begun = Instant::now();
-        let mut usage = meter.look().unwrap();
+        let mut usage = meter.look(None).unwrap();
         println!("{} in {:?}", usage.users.len(), begun.elapsed());
         usage.users.sort_by_key(|user| std::cmp::Reverse(user.ram));
         for user in &usage.users {
