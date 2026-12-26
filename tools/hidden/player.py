@@ -2,7 +2,8 @@
 """Stands in for a music player in the hidden session: player.py <title>|<artist>|<seconds>|<picture>...
 
 Plays the first, without a sound, and goes on to the next when asked to. Prints what it is asked for.
-Without seconds it cannot be wound. For its volume the session needs a `pactl` of its own.
+Without seconds it cannot be wound. With a + after them it is a live stream: it begins after an hour,
+and its end moves on by another one after eight seconds. For its volume the session needs a `pactl` of its own.
 """
 import sys
 import time
@@ -18,6 +19,11 @@ PROPERTIES = dbus.PROPERTIES_IFACE
 
 class Player(dbus.service.Object):
     playing, track, position, at = True, 0, 0, time.time()
+    grown = 0
+
+    def grow(self):
+        self.grown = 3600
+        self.tell()
 
     def place(self):
         return self.position + (time.time() - self.at if self.playing else 0)
@@ -36,7 +42,7 @@ class Player(dbus.service.Object):
         track = {"xesam:title": title, "xesam:artist": dbus.Array([artist] if artist else [], signature="s")}
         track["mpris:trackid"] = dbus.ObjectPath(f"/track/{self.track}")
         if seconds:
-            track["mpris:length"] = dbus.Int64(int(seconds) * 1000000)
+            track["mpris:length"] = dbus.Int64((int(seconds.strip("+")) + self.grown) * 1000000)
         if picture:
             track["mpris:artUrl"] = picture
         return {
@@ -89,4 +95,7 @@ DBusGMainLoop(set_as_default=True)
 bus = dbus.SessionBus()
 name = dbus.service.BusName(f"{ABOUT}.hidden", bus)
 player = Player(bus, "/org/mpris/MediaPlayer2")
+if "+" in tracks[0]:
+    player.go(3600)
+    GLib.timeout_add_seconds(8, player.grow)
 GLib.MainLoop().run()

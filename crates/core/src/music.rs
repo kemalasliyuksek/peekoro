@@ -68,6 +68,15 @@ pub struct Place {
 /// one too many.
 const DRIFT: u64 = 1500;
 
+/// Nothing lasts for a week. Some browsers write a number like this for a stream without an end.
+const ENDLESS: u64 = 7 * 24 * 60 * 60 * 1000;
+/// An end that moves away by this much while it plays on is none. Less can be a guess that got better.
+const GROWN: u64 = 60_000;
+/// Before this, the length can still be that of the advertisement or of the track before.
+const SETTLED: u64 = 60_000;
+/// Between two looks a stream may stop to load for so long.
+const HICCUP: u64 = 10_000;
+
 impl Place {
     fn then(&self, state: State, now: u64) -> u64 {
         let passed = match state {
@@ -105,6 +114,8 @@ pub struct Player {
     pub sound: Option<Sound>,
     /// The address of a picture on this computer, or empty.
     pub picture: String,
+    /// Has no end, whatever the length says. `Music` finds out.
+    pub live: bool,
 }
 
 impl Player {
@@ -119,6 +130,33 @@ impl Player {
             (title, artist)
         }
     }
+}
+
+/// Whether it is a stream that goes on, and the length to compare with next time. YouTube gives such
+/// a stream an end some hours ahead and moves it on, so the first look cannot tell.
+fn lives(player: &Player, old: Option<&Known>) -> (bool, u64) {
+    let Some(place) = player.place else {
+        return (false, 0);
+    };
+    if place.length >= ENDLESS {
+        return (true, place.length);
+    }
+    let old = old.filter(|old| old.player.title == player.title);
+    let Some((old, before)) = old.and_then(|old| Some((old, old.player.place?))) else {
+        return (false, place.length);
+    };
+    let expected = before.position.saturating_add(match old.player.state {
+        State::Playing => (place.at.saturating_sub(before.at) as f64 * before.rate) as u64,
+        _ => 0,
+    });
+    let goes_on = place.position >= SETTLED && expected.abs_diff(place.position) < HICCUP;
+    let first = if goes_on || place.length == before.length {
+        old.first
+    } else {
+        place.length
+    };
+    let live = old.player.live || goes_on && place.length >= first.saturating_add(GROWN);
+    (live, first)
 }
 
 /// What is only a little off or only gone for now stays as it was.
@@ -151,6 +189,8 @@ struct Known {
     turn: u64,
     /// When it was paused. Nothing if it was so all along, since that can be days ago.
     paused: Option<u64>,
+    /// The length it had at first.
+    first: u64,
 }
 
 #[derive(Debug, Default)]
@@ -166,11 +206,17 @@ impl Music {
         for mut player in players {
             let old = before.iter().position(|old| old.player.id == player.id);
             let old = old.map(|old| before.swap_remove(old));
+            let (live, first) = lives(&player, old.as_ref());
+            player.live = live;
             if let Some(old) = &old {
                 keep(&mut player, &old.player);
             }
             let known = match old {
-                Some(old) if old.player.state == player.state => Known { player, ..old },
+                Some(old) if old.player.state == player.state => Known {
+                    player,
+                    first,
+                    ..old
+                },
                 old => {
                     self.turns += 1;
                     let played = old.is_some_and(|old| old.player.state == State::Playing);
@@ -179,6 +225,7 @@ impl Music {
                         player,
                         turn: self.turns,
                         paused: paused.then_some(now),
+                        first,
                     }
                 }
             };
@@ -224,6 +271,7 @@ mod tests {
             place: None,
             sound: None,
             picture: String::new(),
+            live: false,
         }
     }
 
@@ -300,6 +348,61 @@ mod tests {
         assert_eq!(hear(Paused, 40_100, 5250, "x"), (40_100, 5250));
         assert_eq!(hear(Paused, 40_100, 99_000, "x"), (40_100, 5250));
         assert_eq!(hear(Paused, 40_100, 99_001, "y"), (40_100, 99_001));
+    }
+
+    /// Whether it is live after each look, given the seconds since the start, position and length.
+    fn live(looks: &[(u64, u64, u64)]) -> Vec<bool> {
+        let mut music = Music::default();
+        let look = |&(at, position, length): &(u64, u64, u64)| {
+            let mut player = player("a", Playing);
+            player.place = Some(Place {
+                length: length * 1000,
+                position: position * 1000,
+                at: at * 1000,
+                rate: 1.0,
+            });
+            music.hear(vec![player], at);
+            music.current(at).unwrap().live
+        };
+        looks.iter().map(look).collect()
+    }
+
+    #[test]
+    fn an_end_that_moves_away_is_a_stream() {
+        let hour = 3600;
+        let looks = [
+            (0, 13 * hour, 14 * hour),
+            (3000, 13 * hour + 3000, 14 * hour),
+            (3500, 13 * hour + 3496, 15 * hour),
+            (3600, 5 * hour, 15 * hour),
+        ];
+        assert_eq!(live(&looks), [false, false, true, true]);
+        // A little every time
+        let looks: Vec<_> = (0..20).map(|n| (n * 4, 500 + n * 4, 600 + n * 4)).collect();
+        assert_eq!(live(&looks).iter().position(|&live| live), Some(15));
+        assert_eq!(live(&[(0, 5, 9_007_199_254)]), [true]);
+    }
+
+    #[test]
+    fn a_video_with_advertisements_is_no_stream() {
+        // First one before it, then one in the middle, and a length that is guessed better
+        let looks = [
+            (0, 0, 20),
+            (18, 18, 20),
+            (21, 0, 1800),
+            (621, 600, 1800),
+            (623, 0, 15),
+            (636, 13, 15),
+            (640, 602, 1800),
+            (700, 662, 1809),
+            (720, 1500, 1809),
+        ];
+        assert_eq!(live(&looks), [false; 9]);
+        // The new title came before the new length
+        assert_eq!(
+            live(&[(0, 0, 200), (2, 2, 3000), (90, 90, 3000)]),
+            [false; 3]
+        );
     }
 
     #[test]

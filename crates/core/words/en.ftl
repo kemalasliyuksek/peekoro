@@ -506,6 +506,7 @@ page-mute = Mute
 page-unmute = Unmute
 page-volume = Volume
 page-track_place = Place in the track
+page-live = Live
 page-resume = Go on
 page-delete = Delete
 

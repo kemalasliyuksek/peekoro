@@ -91,7 +91,7 @@ After such a change Peeko also comes out, once for the rates of one day, with th
 
 ## Music
 
-While something plays, Peeko now and then puts on headphones, nods, sways, hops and takes them off again (`music`). Its beat is always the same, since the real one would mean listening to the sound. The notes take no clicks. The left paw lies in front of the tail, which has the same colour, so only the right one keeps the beat.
+While something plays, Peeko puts on headphones, nods, sways, hops and takes them off again (`music`): first when it comes out or the music starts, then about every other time it does something by itself. Not in the heat, and not asleep. Its beat is always the same, since the real one would mean listening to the sound. The notes take no clicks. The left paw lies in front of the tail, which has the same colour, so only the right one keeps the beat.
 
 ## Chat
 
@@ -113,7 +113,7 @@ Countdowns, alarms and stopwatches are cards that hang on two cords below the pa
 
 A click on the CPU or the RAM in the panel hangs up a card with who uses the most of it, six at most. Behind each name lies a bar, as long as its share of the first one. An app has its own icon, a service a small cog, and the card a small chart. While it hangs, rows slide to their new places and the card grows or shrinks with them. The same click again pulls it up, a click on the other row fades its contents over in place.
 
-What plays has a card too, below the timers: the cover, the title, who it is by, how far it is, the buttons and the volume. What a player cannot do is not there: a radio station has no bar and a lower card. Without a cover there is a note in its place. The volume turns pale while it cannot be changed, which is so for most players after a pause. The card is there while something plays and for ten minutes after a pause. The words of a new track fade in where the old ones were. Peeko never comes out for it.
+What plays has a card too, below the timers: the cover, the title, who it is by, how far it is, the buttons and the volume. What a player cannot do is not there: a radio station has no bar and a lower card. A live stream says that it is live in place of the bar and only winds back. YouTube gives one an end that moves on, so Peeko needs to see it move first. Without a cover there is a note in its place. The volume turns pale while it cannot be changed, which is so for most players after a pause. The card is there while something plays and for ten minutes after a pause. The words of a new track fade in where the old ones were. Peeko never comes out for it.
 
 While Peeko hides, all countdowns and stopwatches stand below its paws at the edge, one below the other and without cords. An alarm is there only while it rings. They go in before Peeko comes out all the way, never together with it.
 

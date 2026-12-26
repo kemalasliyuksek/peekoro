@@ -2080,6 +2080,7 @@ impl ffi::PetView {
                 muted.to_string(),
                 audible.to_string(),
                 player.picture.clone(),
+                player.live.to_string(),
             ];
             list(card.into_iter())
         });

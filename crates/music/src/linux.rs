@@ -206,6 +206,7 @@ fn player(id: String, about: &Properties, state: &Properties, now: u64) -> Playe
         place: place.flatten(),
         sound: None,
         picture: picture(text(&track, "mpris:artUrl")),
+        live: false,
         id,
     }
 }
@@ -312,6 +313,7 @@ mod tests {
             artist: "One, Two".to_owned(),
             holds: true,
             skips: false,
+            live: false,
             goes_back: true,
             place: Some(Place {
                 length: 90_000,

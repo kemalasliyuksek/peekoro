@@ -324,6 +324,8 @@ pub struct Pet {
     weather: Option<Act>,
     /// What there is to show about AI agents.
     topics: Vec<Act>,
+    /// Music has started, or it has come out while something plays: puts on the headphones first.
+    tuned: bool,
     /// What it does about the latest news, with the number of the story, and the last one it did.
     news: Option<(u64, Act)>,
     shown_news: u64,
@@ -374,6 +376,7 @@ impl Default for Pet {
             settings: Settings::default(),
             weather: None,
             topics: Vec::new(),
+            tuned: false,
             news: None,
             shown_news: 0,
             promised: None,
@@ -420,6 +423,8 @@ impl Pet {
 
     /// Keeps it up to date about AI agents and exchange rates: everything there is to show.
     pub fn follow(&mut self, topics: Vec<Act>) {
+        let plays = topics.contains(&Act::Music);
+        self.tuned = plays && (self.tuned || !self.topics.contains(&Act::Music));
         self.topics = topics;
     }
 
@@ -852,6 +857,7 @@ impl Pet {
         self.turned = false;
         if self.presence.goal() == Goal::Out && self.presence.reveal() >= 2.0 {
             self.playing = Some(Playing::new(self.shown, Sheet::Arrive));
+            self.tuned = self.topics.contains(&Act::Music);
             self.rest();
         }
     }
@@ -1105,6 +1111,9 @@ impl Pet {
         if self.mood == Mood::Calm && news.is_some() {
             return news;
         }
+        if self.mood == Mood::Calm && std::mem::take(&mut self.tuned) {
+            return Some(Act::Music);
+        }
         let bedtime = self.settings.sleep.after();
         let bedtime = bedtime.filter(|_| self.mood == Mood::Calm);
         if bedtime.is_some_and(|b| self.undisturbed >= b) {
@@ -1128,7 +1137,8 @@ impl Pet {
         let mut options = fidgets(self.mood).to_vec();
         if self.mood == Mood::Calm {
             for &act in self.weather.iter().chain(&self.topics) {
-                options.extend([act; 2]);
+                let often = if act == Act::Music { 6 } else { 2 };
+                options.extend(std::iter::repeat_n(act, often));
             }
         }
         self.dice.pick(&options, self.last_act)
@@ -2266,6 +2276,37 @@ mod tests {
         pet.feel(Mood::Hot, SECOND);
         run(&mut pet, 20_000);
         assert!(shown(&mut pet).is_empty());
+    }
+
+    #[test]
+    fn puts_on_headphones_first_and_often_but_not_in_the_heat() {
+        let listens = |pet: &mut Pet, seconds: u32| {
+            let (mut times, mut before) = (0, false);
+            for _ in 0..seconds * 20 {
+                pet.tick(Duration::from_millis(50));
+                let now = acting(pet) == Some(Act::Music);
+                times += u32::from(now && !before);
+                before = now;
+            }
+            times
+        };
+        let mut pet = peeking();
+        pet.configure(Settings::parse("sleep = never"));
+        pet.follow(vec![Act::Music]);
+        pet.click();
+        assert_eq!(listens(&mut pet, 5), 1, "as soon as it is out");
+        assert!(listens(&mut pet, 1000) >= 10);
+        pet.feel(Mood::Hot, SECOND);
+        run(&mut pet, 20_000);
+        pet.follow(vec![]);
+        pet.follow(vec![Act::Music]);
+        assert_eq!(listens(&mut pet, 300), 0);
+        pet.feel(Mood::Calm, SECOND);
+        pet.follow(vec![]);
+        run(&mut pet, 20_000);
+        assert_eq!(listens(&mut pet, 300), 0, "nothing plays");
+        pet.follow(vec![Act::Music]);
+        assert_eq!(listens(&mut pet, 10), 1, "as soon as it plays");
     }
 
     fn asleep() -> Pet {

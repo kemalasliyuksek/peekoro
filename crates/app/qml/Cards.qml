@@ -110,7 +110,7 @@ Item {
     readonly property var music: {
         if (pet.musicCard.length === 0)
             return null;
-        const [state, title, artist, holds, skips, goesBack, length, position, at, rate, volume, muted, audible, cover] = pet.musicCard;
+        const [state, title, artist, holds, skips, goesBack, length, position, at, rate, volume, muted, audible, cover, live] = pet.musicCard;
         return {
             id: "music",
             kind: "music",
@@ -128,6 +128,7 @@ Item {
             muted: muted === "true",
             audible: audible === "true",
             cover,
+            live: live === "true",
             clock: "",
             tenths: "",
             rest: 0,
@@ -284,6 +285,7 @@ Item {
 
         readonly property bool paused: now.state === "paused"
         readonly property real length: now.length ?? 0
+        readonly property bool live: now.live ?? false
         /// Keeps the last one while it fades.
         property real lasts: 1
         property real clock: Date.now()
@@ -368,7 +370,7 @@ Item {
             y: 24 * cards.p
             width: parent.width
             height: 9 * cards.p
-            enabled: playing.length > 0
+            enabled: playing.length > 0 && !playing.live
             opacity: enabled ? 1 : 0
 
             Behavior on opacity {
@@ -397,9 +399,39 @@ Item {
                 text: playing.written(playing.lasts)
             }
         }
+        // A stream that goes on has no end to show
+        Item {
+            y: 24 * cards.p
+            height: 9 * cards.p
+            opacity: playing.live ? 1 : 0
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 140
+                }
+            }
+            Rectangle {
+                x: 5 * cards.p
+                y: 3 * cards.p
+                width: 3 * cards.p
+                height: width
+                color: App.bar
+            }
+            Moment {
+                x: 10 * cards.p
+                text: App.words.live
+            }
+        }
         Row {
             x: 3 * cards.p
             y: parent.height - 13 * cards.p
+
+            move: Transition {
+                NumberAnimation {
+                    property: "x"
+                    duration: 140
+                }
+            }
 
             Sign {
                 visible: playing.now.goesBack ?? false
@@ -420,7 +452,15 @@ Item {
                 onClicked: playing.pressed("hold", 0)
             }
             Sign {
-                visible: playing.length > 0
+                visible: opacity > 0
+                enabled: playing.length > 0 && !playing.live
+                opacity: enabled ? 1 : 0
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: 140
+                    }
+                }
                 name: App.words.ten_ahead
                 picture: ["...........", ".....#..##.", "....##.#..#", ".#...#.#..#", "###..#.#..#", ".#...#.#..#", ".....#.#..#", ".....#..##.", "..........."]
                 onClicked: playing.pressed("ahead", 0)

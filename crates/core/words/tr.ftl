@@ -464,6 +464,7 @@ page-mute = Sesi kapat
 page-unmute = Sesi aç
 page-volume = Ses düzeyi
 page-track_place = Parçadaki yer
+page-live = Canlı
 page-resume = Devam et
 page-delete = Sil
 
