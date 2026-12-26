@@ -13,6 +13,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `stretch.py`: stretching before a break
 - `stage.py`: what acts with things in them share: telling them frame by frame, holding, throwing, turning, waving
 - `pastimes.py`: bubbles, a paper plane, a butterfly, a sneeze, a ball, a console game, a book, a somersault and a telescope
+- `hobbies.py`: painting, a magic hat, a kite, a skipping rope, a ukulele, cocoa, a Peeko of snow, tag with the robot fish and the plant
 - `chat.py`: thinking about a question, having an answer or none, and talking
 - `themes.py`: the palettes of the themes, and the colours of the app around them
 - `export_sprites.py`: writes the images of every theme, the click shapes and the colours the app uses
@@ -140,10 +141,12 @@ To add one:
 
 1. Draw it and add it to its mood in `moods` in `export_sprites.py`, under a name that is not one of the sheets above, then run it.
 2. Add it to `Act` in `crates/core/src/acts.rs`, and give it a few words of at most 24 characters in `crates/core/words/`, or none.
-3. Add it to `reactions`, `fidgets` or `GAMES`. In the first two, listed more than once means more often. Games are the longer ones, about one a minute. Each says how often it comes and whether it is for the day or the night, and none comes again before two thirds of the others were shown.
+3. Add it to `reactions`, `fidgets` or `GAMES`. In the first two, listed more than once means more often. Games are the longer ones, about one a minute. Each says how often it comes and when: by day, at night or only in winter (which is June to August for a city in the south). And none comes again before two thirds of the others were shown.
 4. A longer act can say something new on the way: give `later` the frame and the words.
 
-What an act can be told with comes from `stage.py`: a `Story` takes poses and what is drawn with them, part by part, and a list or a function of the frame moves anything in them. New ones go into `pastimes.py`. Most need no words.
+What an act can be told with comes from `stage.py`: a `Story` takes poses and what is drawn with them, part by part, and a list or a function of the frame moves anything in them. New ones go into `hobbies.py`. Most need no words.
+
+The plant is one game with five acts (`sprout`, `leaves`, `tall`, `bud`, `bloom`). Peeko waters it once a day at most, and each time the next act comes, also after a restart. One that was broken off comes again. After the flower it sows anew.
 
 ## Design rules
 

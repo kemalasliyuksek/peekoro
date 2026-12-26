@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use crate::acts::{Act, Dice, Games, SLEEPY, fidgets, reactions};
+use crate::acts::{Act, Dice, Games, Outside, SLEEPY, fidgets, reactions};
+use crate::plant::{Plant, STAGES};
 use crate::presence::{Goal, Presence, Timing};
 use crate::settings::{Energy, Settings};
 pub use crate::shapes::SHEETS;
@@ -201,6 +202,19 @@ impl Sheet {
                 | Act::Book
                 | Act::Somersault
                 | Act::Telescope
+                | Act::Painting
+                | Act::Magic
+                | Act::Kite
+                | Act::Rope
+                | Act::Ukulele
+                | Act::Cocoa
+                | Act::SnowPeeko
+                | Act::Tag
+                | Act::Sprout
+                | Act::Leaves
+                | Act::Tall
+                | Act::Bud
+                | Act::Bloom
                 | Act::Ponder
                 | Act::Think
                 | Act::Found
@@ -320,8 +334,8 @@ pub struct Pet {
     owes_relief: bool,
     last_act: Option<Act>,
     games: Games,
-    /// It is dark outside.
-    night: bool,
+    plant: Plant,
+    outside: Outside,
     next_game: Duration,
     /// What it says about the act, and for how much longer.
     aside: Option<(Text, Duration)>,
@@ -381,7 +395,8 @@ impl Default for Pet {
             owes_relief: false,
             last_act: None,
             games: Games::default(),
-            night: false,
+            plant: Plant::default(),
+            outside: Outside::default(),
             next_game: GAME_EVERY.0,
             aside: None,
             next_fidget: FIDGET_EVERY.0,
@@ -436,9 +451,18 @@ impl Pet {
         self.promised = self.promised.filter(|_| self.promised == weather);
     }
 
-    /// Some games are only for the day or for the night.
-    pub fn set_night(&mut self, night: bool) {
-        self.night = night;
+    /// Some games are only for the night, the winter, or once a day.
+    pub fn look_outside(&mut self, outside: Outside) {
+        self.outside = outside;
+    }
+
+    pub fn plant(&self) -> Plant {
+        self.plant
+    }
+
+    /// Brings back the plant of last time.
+    pub fn set_plant(&mut self, plant: Plant) {
+        self.plant = plant;
     }
 
     /// Keeps it up to date about AI agents and exchange rates: everything there is to show.
@@ -1119,6 +1143,7 @@ impl Pet {
                 self.rest();
             }
             Sheet::Act(Act::Ponder) => self.in_thought = true,
+            Sheet::Act(act) if STAGES.contains(&act) => self.plant.grow(self.outside.today),
             Sheet::Act(Act::Talk | Act::TalkPaw) if self.chatting == Chatting::Answered(0) => {
                 self.hush();
             }
@@ -1166,7 +1191,9 @@ impl Pet {
         let sleepy = bedtime.is_some_and(|b| self.undisturbed + SLEEPY_FOR >= b);
         if self.next_game.is_zero()
             && !sleepy
-            && let Some(game) = self.games.pick(self.mood, self.night, &mut self.dice)
+            && let Some(game) =
+                self.games
+                    .pick(self.mood, self.outside, &self.plant, &mut self.dice)
         {
             self.next_game = self.between(GAME_EVERY);
             return Some(game);
@@ -2056,6 +2083,22 @@ mod tests {
             .filter(|&&a| games().any(|game| game == a))
             .count();
         assert!((6..=12).contains(&sat), "{sat}");
+    }
+
+    #[test]
+    fn the_plant_has_grown_only_once_it_was_seen() {
+        let mut pet = out();
+        pet.act(Act::Sprout);
+        run(&mut pet, 1000);
+        pet.feel(Mood::Hot, SECOND);
+        soon(&mut pet, Sheet::Enter);
+        assert_eq!(pet.plant(), Plant::default());
+        pet.feel(Mood::Calm, SECOND);
+        soon(&mut pet, Sheet::Idle);
+        pet.act(Act::Sprout);
+        run(&mut pet, 11_000);
+        assert_eq!(pet.plant().next(), Act::Leaves);
+        assert!(!pet.plant().is_thirsty(Outside::default().today));
     }
 
     #[test]

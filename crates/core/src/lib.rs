@@ -12,6 +12,7 @@ pub mod music;
 pub mod news;
 pub mod pet;
 pub mod placement;
+pub mod plant;
 pub mod presence;
 pub mod rates;
 pub mod research;

@@ -123,6 +123,12 @@ fn local(at: u64, offset: Offset) -> (i64, i64) {
     (minutes.div_euclid(1440), minutes.rem_euclid(1440))
 }
 
+/// The day it is, by the user's clock. Like every moment here, `now` is in milliseconds.
+pub fn today(now: u64, offset: Offset) -> Date {
+    let (year, month, day) = civil(local(now, offset).0);
+    (year as u16, month as u8, day as u8)
+}
+
 /// The moment of a time on the user's clock.
 fn moment(date: Date, minutes: i64, offset: Offset) -> Option<u64> {
     let wall = days(date) * 86_400 + minutes * 60;
@@ -1092,6 +1098,10 @@ mod tests {
         let evening = |at: u64| written_moment(at, &|_| -11 * 3600);
         assert_eq!(evening(NOW), "Wednesday, 2026-12-23, 20:41");
         assert_eq!(month(NOW, &istanbul), (2026, 12));
+        assert_eq!(days(today(NOW, &istanbul)), local(NOW, &istanbul).0);
+        let new_year = moment((2027, 1, 1), 0, &istanbul).unwrap();
+        assert_eq!(today(new_year, &istanbul), (2027, 1, 1));
+        assert_eq!(today(new_year - 1, &istanbul), (2026, 12, 31));
         let timers = set(&[countdown(300, "a \"b\""), alarm("2026-12-25", "07:30")]);
         assert_eq!(
             timers.describe(NOW, &istanbul),

@@ -7,6 +7,7 @@ from PIL import Image
 import agents
 import blocks
 import chat
+import hobbies
 import money
 import music
 import pastimes
@@ -67,7 +68,7 @@ def in_the_air(name, air=True):
     return [on_ground(frame, ((15 + dx, 38 + dx),)) for frame, dx in frames]
 
 
-SCENES = {**agents.ACTS, **money.ACTS, **pastimes.ACTS}
+SCENES = {**agents.ACTS, **money.ACTS, **pastimes.ACTS, **hobbies.ACTS}
 
 
 def on_the_wide_stage(name, alone=False):

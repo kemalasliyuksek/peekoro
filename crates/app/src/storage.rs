@@ -6,6 +6,7 @@ use std::{env, fs, io};
 
 use peekoro_core::budget::Purse;
 use peekoro_core::memory::Notes;
+use peekoro_core::plant::Plant;
 use peekoro_core::rates::{Date, date, written_day};
 use peekoro_core::settings::Settings;
 use peekoro_core::timers::Timers;
@@ -64,6 +65,18 @@ pub fn save_tips(tips: &Tipster) -> io::Result<()> {
     let folder = memory().ok_or(io::ErrorKind::NotFound)?;
     fs::create_dir_all(&folder)?;
     fs::write(folder.join(TIPS), tips.to_text())
+}
+
+const PLANT: &str = "plant";
+
+/// Peeko's plant grows from one day to the next.
+pub fn load_plant() -> Plant {
+    let text = memory().and_then(|folder| fs::read_to_string(folder.join(PLANT)).ok());
+    Plant::parse(&text.unwrap_or_default())
+}
+
+pub fn save_plant(plant: &Plant) -> io::Result<()> {
+    save_private(PLANT, &plant.to_text())
 }
 
 const NOTES: &str = "notes";

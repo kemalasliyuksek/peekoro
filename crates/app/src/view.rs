@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QRectF, QString, QStringList, QVariant};
 use peekoro_chat::Key;
-use peekoro_core::acts::{Act, is_night};
+use peekoro_core::acts::{Act, Outside};
 use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
 use peekoro_core::apps::{App, Card, Desk, Kind, Plan, Press, Row, more, opening};
 use peekoro_core::breaks::Breaks;
@@ -22,6 +22,7 @@ use peekoro_core::music::{Music, Player, Press as MusicPress, State};
 use peekoro_core::news::Reporter;
 use peekoro_core::pet::{GROUND, Mood, Pet, STAGE_HEIGHT, STAGE_WIDTH, Sheet, peek_reach};
 use peekoro_core::placement::top_margin;
+use peekoro_core::plant::Plant;
 use peekoro_core::rates::{self, Rates, written_change};
 use peekoro_core::research::Inquiry;
 use peekoro_core::settings::{Closing, Setting, Settings, Theme};
@@ -634,6 +635,8 @@ pub struct PetViewRust {
     pet: Pet,
     speech: Speech,
     tips: Tipster,
+    /// As it is in the file.
+    plant: Plant,
     has_battery: bool,
     heat: HeatWatch,
     hot: Heat,
@@ -703,6 +706,18 @@ impl PetViewRust {
     fn remember_tips(&self) {
         if let Err(error) = storage::save_tips(&self.tips) {
             eprintln!("peekoro: tips not remembered: {error}");
+        }
+    }
+
+    fn remember_plant(&mut self) {
+        let plant = self.pet.plant();
+        if self.plant == plant {
+            return;
+        }
+        // Tried once: it is no trouble if the plant grows the same bit again
+        self.plant = plant;
+        if let Err(error) = storage::save_plant(&plant) {
+            eprintln!("peekoro: plant not remembered: {error}");
         }
     }
 
@@ -1006,6 +1021,8 @@ impl Default for PetViewRust {
         reporter.remember(storage::load_rate_day());
         let mut pet = Pet::new(random() as u64);
         pet.configure(settings);
+        let plant = storage::load_plant();
+        pet.set_plant(plant);
         Self {
             trigger_shown: true,
             pet_shown: false,
@@ -1142,6 +1159,7 @@ impl Default for PetViewRust {
             pet,
             speech: Speech::default(),
             tips: storage::load_tips(),
+            plant,
             whispering: false,
             whisper: QString::default(),
             tip_section: QString::default(),
@@ -1998,11 +2016,15 @@ impl ffi::PetView {
             rust.show_usage();
         }
         rust.measure();
+        rust.remember_plant();
         let now = now();
         let weather = rust.weather.as_ref();
         let act = weather.and_then(|weather| weather.act(now));
         rust.pet.notice(act);
-        rust.pet.set_night(is_night(ffi::hour_now()));
+        let south = rust.place.as_ref().is_some_and(|p| p.latitude() < 0.0);
+        let today = timers::today(now_millis(), &offset);
+        rust.pet
+            .look_outside(Outside::new(ffi::hour_now(), today, south));
         let sessions = rust.sessions.as_deref().unwrap_or_default();
         let mut topics = acts(sessions, &rust.limits);
         if let Some(home) = settings.rates_in {

@@ -4,6 +4,8 @@
 use std::time::Duration;
 
 use crate::pet::Mood;
+use crate::plant::Plant;
+use crate::rates::Date;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
@@ -36,6 +38,24 @@ pub enum Act {
     Somersault,
     /// Looks at space.
     Telescope,
+    Painting,
+    /// Conjures with a hat.
+    Magic,
+    Kite,
+    /// Skips.
+    Rope,
+    Ukulele,
+    Cocoa,
+    /// Builds a Peeko of snow.
+    SnowPeeko,
+    /// Plays tag with the robot fish.
+    Tag,
+    /// These are its plant, from one day to the next. See `Plant`.
+    Sprout,
+    Leaves,
+    Tall,
+    Bud,
+    Bloom,
     Yawn,
     /// Falling asleep. Sleep follows.
     Doze,
@@ -107,6 +127,19 @@ impl Act {
             Act::Book => "book",
             Act::Somersault => "somersault",
             Act::Telescope => "telescope",
+            Act::Painting => "painting",
+            Act::Magic => "magic",
+            Act::Kite => "kite",
+            Act::Rope => "rope",
+            Act::Ukulele => "ukulele",
+            Act::Cocoa => "cocoa",
+            Act::SnowPeeko => "snow_peeko",
+            Act::Tag => "tag",
+            Act::Sprout => "sprout",
+            Act::Leaves => "leaves",
+            Act::Tall => "tall",
+            Act::Bud => "bud",
+            Act::Bloom => "bloom",
             Act::Yawn => "yawn",
             Act::Doze => "doze",
             Act::Dream => "dream",
@@ -175,7 +208,20 @@ impl Act {
             | Act::Game
             | Act::Book
             | Act::Somersault
-            | Act::Telescope => return None,
+            | Act::Telescope
+            | Act::Painting
+            | Act::Magic
+            | Act::Kite
+            | Act::Rope
+            | Act::Ukulele
+            | Act::Cocoa
+            | Act::SnowPeeko
+            | Act::Tag
+            | Act::Sprout
+            | Act::Leaves
+            | Act::Tall
+            | Act::Bud
+            | Act::Bloom => return None,
             // The chat has the word
             Act::Ponder | Act::Think | Act::Found | Act::GiveUp | Act::Talk | Act::TalkPaw => {
                 return None;
@@ -220,6 +266,29 @@ enum When {
     Always,
     Day,
     Night,
+    /// While snow would be no surprise.
+    Winter,
+    /// While the plant was not watered yet today.
+    Thirsty,
+}
+
+/// What it is like outside, by the user's clock.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Outside {
+    pub night: bool,
+    pub winter: bool,
+    pub today: Date,
+}
+
+impl Outside {
+    /// `south`: the user lives south of the equator.
+    pub fn new(hour: i32, today: Date, south: bool) -> Self {
+        Self {
+            night: is_night(hour),
+            winter: is_winter(today.1, south),
+            today,
+        }
+    }
 }
 
 /// What it does for a while now and then, and how often compared to the others.
@@ -235,7 +304,19 @@ const GAMES: &[(Act, u64, When)] = &[
     (Act::Book, OFTEN, When::Always),
     (Act::Somersault, RARELY, When::Always),
     (Act::Telescope, OFTEN, When::Night),
+    (Act::Painting, OFTEN, When::Always),
+    (Act::Magic, OFTEN, When::Always),
+    (Act::Kite, OFTEN, When::Day),
+    (Act::Rope, OFTEN, When::Always),
+    (Act::Ukulele, OFTEN, When::Always),
+    (Act::Cocoa, OFTEN, When::Always),
+    (Act::SnowPeeko, OFTEN, When::Winter),
+    (Act::Tag, OFTEN, When::Always),
+    // Stands for the stage that is next
+    (Act::Sprout, DAILY, When::Thirsty),
 ];
+/// It has only one chance a day.
+const DAILY: u64 = 12;
 const OFTEN: u64 = 4;
 const RARELY: u64 = 1;
 /// The tower stands one time in so many.
@@ -249,14 +330,22 @@ pub struct Games {
 }
 
 impl Games {
-    pub fn pick(&mut self, mood: Mood, night: bool, dice: &mut Dice) -> Option<Act> {
+    pub fn pick(
+        &mut self,
+        mood: Mood,
+        outside: Outside,
+        plant: &Plant,
+        dice: &mut Dice,
+    ) -> Option<Act> {
         if mood != Mood::Calm {
             return None;
         }
         let fits = |when| match when {
             When::Always => true,
-            When::Day => !night,
-            When::Night => night,
+            When::Day => !outside.night,
+            When::Night => outside.night,
+            When::Winter => outside.winter,
+            When::Thirsty => plant.is_thirsty(outside.today),
         };
         let options: Vec<_> = GAMES.iter().filter(|&&(_, _, when)| fits(when)).collect();
         let lately = &self.shown[self.shown.len().saturating_sub(options.len() * 2 / 3)..];
@@ -271,8 +360,11 @@ impl Games {
         if self.shown.len() > GAMES.len() {
             self.shown.remove(0);
         }
-        let stands = act == Act::BlocksFall && dice.roll().is_multiple_of(STANDS);
-        Some(if stands { Act::BlocksStand } else { act })
+        Some(match act {
+            Act::BlocksFall if dice.roll().is_multiple_of(STANDS) => Act::BlocksStand,
+            Act::Sprout => plant.next(),
+            act => act,
+        })
     }
 }
 
@@ -283,11 +375,18 @@ pub fn games() -> impl Iterator<Item = Act> {
         .iter()
         .map(|&(act, _, _)| act)
         .chain([Act::BlocksStand])
+        .chain(crate::plant::STAGES)
 }
 
 /// From when to when it is dark enough for the stars, by the user's clock.
-pub fn is_night(hour: i32) -> bool {
+fn is_night(hour: i32) -> bool {
     !(6..20).contains(&hour)
+}
+
+/// The three coldest months, which are others in the south.
+fn is_winter(month: u8, south: bool) -> bool {
+    let coldest = if south { [6, 7, 8] } else { [12, 1, 2] };
+    coldest.contains(&month)
 }
 
 /// What it does instead when nothing has happened for a long time.
@@ -335,6 +434,7 @@ impl Dice {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plant::STAGES;
 
     #[test]
     fn dice_reach_everything_and_never_repeat() {
@@ -355,30 +455,55 @@ mod tests {
         assert_eq!(dice.pick::<Act>(&[], None), None);
     }
 
-    fn play(night: bool, times: usize) -> Vec<Act> {
-        let (mut games, mut dice) = (Games::default(), Dice::new(5));
-        let pick = |_| games.pick(Mood::Calm, night, &mut dice).unwrap();
+    const TODAY: Date = (2026, 12, 26);
+
+    fn outside(night: bool, winter: bool) -> Outside {
+        Outside {
+            night,
+            winter,
+            today: TODAY,
+        }
+    }
+
+    fn watered() -> Plant {
+        let mut plant = Plant::default();
+        plant.grow(TODAY);
+        plant
+    }
+
+    fn play(outside: Outside, times: usize) -> Vec<Act> {
+        let (mut games, mut dice, plant) = (Games::default(), Dice::new(5), watered());
+        let pick = |_| games.pick(Mood::Calm, outside, &plant, &mut dice).unwrap();
         (0..times).map(pick).collect()
     }
 
     #[test]
     fn plays_most_other_games_before_one_comes_again() {
-        for night in [false, true] {
+        for (night, winter) in [(false, true), (true, true), (false, false), (true, false)] {
             let same = |act| match act {
                 Act::BlocksStand => Act::BlocksFall,
                 other => other,
             };
-            let played: Vec<_> = play(night, 2000).into_iter().map(same).collect();
-            for some in played.windows(7) {
+            let played: Vec<_> = play(outside(night, winter), 3000)
+                .into_iter()
+                .map(same)
+                .collect();
+            for some in played.windows(11) {
                 assert!(!some[1..].contains(&some[0]), "{some:?}");
             }
             for &(act, often, when) in GAMES {
                 let count = played.iter().filter(|&&a| a == act).count();
-                let fits = when == When::Always || (when == When::Night) == night;
+                let fits = match when {
+                    When::Always => true,
+                    When::Day => !night,
+                    When::Night => night,
+                    When::Winter => winter,
+                    When::Thirsty => false,
+                };
                 let expected = match often {
                     _ if !fits => 0..1,
-                    RARELY => 40..170,
-                    _ => 200..300,
+                    RARELY => 40..140,
+                    _ => 150..230,
                 };
                 assert!(expected.contains(&count), "{act:?} {count}");
             }
@@ -387,20 +512,51 @@ mod tests {
 
     #[test]
     fn plays_on_when_night_falls_and_rests_in_the_heat() {
-        let (mut games, mut dice) = (Games::default(), Dice::new(2));
+        let (mut games, mut dice, plant) = (Games::default(), Dice::new(2), Plant::default());
         for i in 0..200 {
-            let act = games.pick(Mood::Calm, i % 7 < 3, &mut dice);
-            assert!(act.is_some());
+            let now = outside(i % 7 < 3, i % 5 < 2);
+            assert!(games.pick(Mood::Calm, now, &plant, &mut dice).is_some());
         }
-        assert_eq!(games.pick(Mood::Hot, false, &mut dice), None);
+        let hot = games.pick(Mood::Hot, outside(false, false), &plant, &mut dice);
+        assert_eq!(hot, None);
     }
 
     #[test]
     fn the_tower_falls_more_often_than_it_stands() {
-        let played = play(false, 4000);
+        let played = play(outside(false, false), 6000);
         let count = |act| played.iter().filter(|&&a| a == act).count();
         let (fell, stood) = (count(Act::BlocksFall), count(Act::BlocksStand));
-        assert!(fell > 3 * stood && stood > 50, "{fell} {stood}");
+        assert!(fell > 3 * stood && stood > 30, "{fell} {stood}");
+    }
+
+    #[test]
+    fn the_plant_is_watered_once_a_day_and_soon() {
+        let (mut games, mut dice, mut plant) = (Games::default(), Dice::new(3), Plant::default());
+        let mut seen = Vec::new();
+        let mut waited = 0;
+        for day in 1..=30 {
+            let now = Outside {
+                today: (2027, 1, day),
+                ..Outside::default()
+            };
+            for turn in 0..40 {
+                let act = games.pick(Mood::Calm, now, &plant, &mut dice).unwrap();
+                if STAGES.contains(&act) {
+                    seen.push(act);
+                    waited += turn;
+                    plant.grow(now.today);
+                }
+            }
+        }
+        assert_eq!(seen, STAGES.repeat(6));
+        assert!(waited / 30 < 8, "{waited}");
+    }
+
+    #[test]
+    fn snow_is_for_the_winter_of_the_user() {
+        let months = |south| -> Vec<_> { (1..=12).filter(|&m| is_winter(m, south)).collect() };
+        assert_eq!(months(false), [1, 2, 12]);
+        assert_eq!(months(true), [6, 7, 8]);
     }
 
     #[test]
