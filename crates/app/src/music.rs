@@ -1,25 +1,33 @@
 //! Listens in the background to what the players say. Asks nothing while they are quiet.
 
+use std::cell::Cell;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use peekoro_core::music::{Button, Player};
+use peekoro_core::music::{Player, Press};
 use peekoro_music::Players;
 
 /// A new track is announced in several parts. They are read once it is quiet, or after a while.
 const QUIET: Duration = Duration::from_millis(100);
 const LONGEST: Duration = Duration::from_secs(1);
+/// Nobody says when the volume changes, and not everybody when the user jumps to another place.
+const WATCHED: Duration = Duration::from_secs(4);
 
 enum Wish {
     Look,
-    Press(String, Button),
+    /// Whether the card can be seen.
+    Watch(bool),
+    Press(Box<Player>, Press),
     End,
     Lost,
 }
 
 /// Stops when dropped.
-pub struct Listening(Sender<Wish>);
+pub struct Listening {
+    wishes: Sender<Wish>,
+    watched: Cell<bool>,
+}
 
 impl Listening {
     /// Reports all players there are, after every change.
@@ -42,15 +50,28 @@ impl Listening {
                 }
                 let _ = changes.send(Wish::Lost);
             });
-            let mut told = players.read();
-            report(told.clone());
-            while let Ok(first) = inbox.recv() {
+            let mut watched = false;
+            report(players.read(watched));
+            loop {
+                let first = if watched {
+                    match inbox.recv_timeout(WATCHED) {
+                        Ok(wish) => wish,
+                        Err(RecvTimeoutError::Timeout) => Wish::Look,
+                        Err(RecvTimeoutError::Disconnected) => return,
+                    }
+                } else {
+                    match inbox.recv() {
+                        Ok(wish) => wish,
+                        Err(_) => return,
+                    }
+                };
                 let until = Instant::now() + LONGEST;
                 let mut wish = first;
                 loop {
                     match wish {
                         Wish::Look => {}
-                        Wish::Press(player, button) => players.press(&player, button),
+                        Wish::Watch(on) => watched = on,
+                        Wish::Press(player, press) => players.press(&player, press),
                         Wish::End => return players.close(),
                         Wish::Lost => return report(Vec::new()),
                     }
@@ -64,25 +85,30 @@ impl Listening {
                         Err(RecvTimeoutError::Disconnected) => return,
                     }
                 }
-                // Browsers announce the same several times
-                let now = players.read();
-                if now != told {
-                    told = now;
-                    report(told.clone());
-                }
+                report(players.read(watched));
             }
         });
-        Self(wishes)
+        Self {
+            wishes,
+            watched: Cell::new(false),
+        }
     }
 
-    pub fn press(&self, player: String, button: Button) {
+    /// Whether the card can be seen. Only then the players are asked again and again.
+    pub fn watch(&self, on: bool) {
+        if self.watched.replace(on) != on {
+            let _ = self.wishes.send(Wish::Watch(on));
+        }
+    }
+
+    pub fn press(&self, player: Player, press: Press) {
         // Fails only when the thread is gone
-        let _ = self.0.send(Wish::Press(player, button));
+        let _ = self.wishes.send(Wish::Press(Box::new(player), press));
     }
 }
 
 impl Drop for Listening {
     fn drop(&mut self) {
-        let _ = self.0.send(Wish::End);
+        let _ = self.wishes.send(Wish::End);
     }
 }

@@ -37,10 +37,10 @@ Item {
                 continue;
             const at = spot(i);
             if (place.width === 0)
-                place = Qt.rect(at.x, at.y, wide, tall);
+                place = Qt.rect(at.x, at.y, wide, shown.get(i).tall);
             const x = Math.min(place.x, at.x);
             const right = Math.max(place.x + place.width, at.x + wide);
-            place = Qt.rect(x, place.y, right - x, Math.max(place.y + place.height, at.y + tall) - place.y);
+            place = Qt.rect(x, place.y, right - x, Math.max(place.y + place.height, at.y + shown.get(i).tall) - place.y);
         }
         return place;
     }
@@ -110,7 +110,7 @@ Item {
     readonly property var music: {
         if (pet.musicCard.length === 0)
             return null;
-        const [state, title, artist, holds, skips] = pet.musicCard;
+        const [state, title, artist, holds, skips, goesBack, length, position, at, rate, volume, muted, audible, cover] = pet.musicCard;
         return {
             id: "music",
             kind: "music",
@@ -119,6 +119,15 @@ Item {
             artist,
             holds: holds === "true",
             skips: skips === "true",
+            goesBack: goesBack === "true",
+            length: Number(length),
+            position: Number(position),
+            at: Number(at),
+            rate: Number(rate),
+            volume: Number(volume),
+            muted: muted === "true",
+            audible: audible === "true",
+            cover,
             clock: "",
             tenths: "",
             rest: 0,
@@ -138,6 +147,8 @@ Item {
     }
 
     function tallOf(card) {
+        if (card.kind === "music")
+            return (card.length > 0 ? 45 : 36) * p;
         return card.rows ? (15 + 8 * card.rows.length + (card.more ? 7 : 0)) * p : tall;
     }
 
@@ -164,7 +175,7 @@ Item {
         }
         const card = shown.get(index);
         if (!card?.apps)
-            return Qt.point(board.x - (Math.floor(index / 2) + 1) * (wide + gap), board.y + (index % 2) * (tall + gap));
+            return Qt.point(board.x - (Math.floor(index / 2) + 1) * (wide + gap), board.y + (index % 2 ? shown.get(index - 1).tall + gap : 0));
         if (fitsBelow(card.room))
             return Qt.point(board.x + 14 * p, board.y + board.height + gap);
         // A column of their own, and higher up if they are too many. On a narrow screen they cover timers.
@@ -261,6 +272,301 @@ Item {
         }
     }
 
+    /// What hangs on the card of a track: its cover, how far it is, and what can be done with it.
+    component Playing: Item {
+        id: playing
+
+        required property var now
+        /// The words and the cover fade with this when another track starts.
+        required property real told
+        required property bool shown
+        signal pressed(string name, real value)
+
+        readonly property bool paused: now.state === "paused"
+        readonly property real length: now.length ?? 0
+        /// Keeps the last one while it fades.
+        property real lasts: 1
+        property real clock: Date.now()
+        readonly property real position: Math.min(lasts, (now.position ?? 0) + (paused ? 0 : Math.max(0, clock - (now.at ?? clock)) * (now.rate ?? 1)))
+
+        onNowChanged: {
+            clock = Date.now();
+            // The binding of length may not have followed yet
+            if (now.length > 0)
+                lasts = now.length;
+        }
+        Component.onCompleted: if (length > 0) lasts = length
+
+        function written(time) {
+            const all = Math.floor(time / 1000);
+            const two = number => String(number).padStart(2, "0");
+            const [hours, minutes, seconds] = [Math.floor(all / 3600), Math.floor(all / 60) % 60, all % 60];
+            return hours > 0 ? hours + ":" + two(minutes) + ":" + two(seconds) : minutes + ":" + two(seconds);
+        }
+
+        Timer {
+            interval: 500
+            repeat: true
+            running: playing.shown && !playing.paused && playing.length > 0
+            onTriggered: playing.clock = Date.now()
+        }
+        Rectangle {
+            x: 5 * cards.p
+            y: 5 * cards.p
+            width: 18 * cards.p
+            height: width
+            color: App.empty
+            clip: true
+
+            PixelPicture {
+                x: Math.round((parent.width - width) / 2 * cards.ratio) / cards.ratio
+                y: x
+                cell: cards.p
+                opacity: 1 - cover.opacity
+                picture: ["..#######", "..#######", "..#.....#", "..#.....#", "..#.....#", ".##....##", "###...###", "###...###", ".#.....#."]
+            }
+            Image {
+                id: cover
+
+                property real there: status === Image.Ready ? 1 : 0
+
+                anchors.fill: parent
+                asynchronous: true
+                cache: false
+                fillMode: Image.PreserveAspectCrop
+                // Large ones are made small while they are read
+                sourceSize.height: Math.ceil(height * cards.ratio)
+                source: playing.now.cover ?? ""
+                opacity: there * playing.told
+
+                Behavior on there {
+                    NumberAnimation {
+                        duration: 140
+                    }
+                }
+            }
+        }
+        Caption {
+            x: 26 * cards.p
+            y: 7 * cards.p
+            width: 78 * cards.p - x
+            elide: Text.ElideRight
+            color: App.ink
+            opacity: playing.told
+            text: playing.now.title
+        }
+        Caption {
+            x: 26 * cards.p
+            y: 14 * cards.p
+            width: 78 * cards.p - x
+            elide: Text.ElideRight
+            font.weight: Font.Normal
+            opacity: playing.told
+            text: playing.now.artist ?? ""
+        }
+        Item {
+            y: 24 * cards.p
+            width: parent.width
+            height: 9 * cards.p
+            enabled: playing.length > 0
+            opacity: enabled ? 1 : 0
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 140
+                }
+            }
+            Moment {
+                x: 5 * cards.p
+                width: total.implicitWidth
+                text: playing.written(place.held >= 0 ? place.held * playing.lasts : playing.position)
+            }
+            Track {
+                id: place
+
+                x: 6 * cards.p + total.implicitWidth
+                width: total.x - cards.p - x
+                name: App.words.track_place
+                value: playing.position / playing.lasts
+                onChosen: value => playing.pressed("seek", value * playing.lasts)
+            }
+            Moment {
+                id: total
+
+                x: 78 * cards.p - implicitWidth
+                text: playing.written(playing.lasts)
+            }
+        }
+        Row {
+            x: 3 * cards.p
+            y: parent.height - 13 * cards.p
+
+            Sign {
+                visible: playing.now.goesBack ?? false
+                name: App.words.previous
+                picture: ["##......#", "##....###", "##...####", "##.######", "#########", "##.######", "##...####", "##....###", "##......#"]
+                onClicked: playing.pressed("previous", 0)
+            }
+            Sign {
+                visible: playing.length > 0
+                name: App.words.ten_back
+                picture: ["....#...#", "...##..##", "..###.###", ".########", "#########", ".########", "..###.###", "...##..##", "....#...#"]
+                onClicked: playing.pressed("back", 0)
+            }
+            Sign {
+                visible: playing.now.holds ?? false
+                name: playing.paused ? App.words.resume : App.words.pause
+                picture: playing.paused ? ["#......", "###....", "####...", "######.", "#######", "######.", "####...", "###....", "#......"] : ["###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###"]
+                onClicked: playing.pressed("hold", 0)
+            }
+            Sign {
+                visible: playing.length > 0
+                name: App.words.ten_ahead
+                picture: ["#...#....", "##..##...", "###.###..", "########.", "#########", "########.", "###.###..", "##..##...", "#...#...."]
+                onClicked: playing.pressed("ahead", 0)
+            }
+            Sign {
+                visible: playing.now.skips ?? false
+                name: App.words.next
+                picture: ["#......##", "###....##", "####...##", "######.##", "#########", "######.##", "####...##", "###....##", "#......##"]
+                onClicked: playing.pressed("next", 0)
+            }
+        }
+        Item {
+            y: parent.height - 13 * cards.p
+            width: parent.width
+            height: 10 * cards.p
+            // Most can only be changed while something plays
+            enabled: playing.now.audible ?? false
+            opacity: enabled ? 1 : (playing.now.volume ?? -1) >= 0 ? 0.35 : 0
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 140
+                }
+            }
+            Sign {
+                x: 50 * cards.p
+                name: playing.now.muted ? App.words.unmute : App.words.mute
+                picture: playing.now.muted ? ["....#....", "...##....", "####.....", "#####.#.#", "#####..#.", "#####.#.#", "####.....", "...##....", "....#...."] : ["....#....", "...##..#.", "####....#", "#####.#.#", "#####.#.#", "#####.#.#", "####....#", "...##..#.", "....#...."]
+                onClicked: playing.pressed("mute", playing.now.muted ? 0 : 1)
+            }
+            Track {
+                x: 59 * cards.p
+                y: cards.p
+                width: 19 * cards.p
+                live: true
+                name: App.words.volume
+                opacity: playing.now.muted ? 0.35 : 1
+                value: Math.max(0, playing.now.volume ?? 0) / 100
+                onChosen: value => playing.pressed("volume", value * 100)
+                onWheel: wheel => step(wheel.angleDelta.y > 0 ? 0.05 : -0.05)
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: 140
+                    }
+                }
+            }
+        }
+    }
+
+    component Moment: Caption {
+        height: 9 * cards.p
+        font.pixelSize: 12
+        font.weight: Font.Normal
+        font.features: ({
+                "tnum": 1
+            })
+    }
+
+    /// A bar to pull or click on, from 0 to 1.
+    component Track: MouseArea {
+        id: track
+
+        required property string name
+        required property real value
+        /// Tells every step on the way, not only the last one.
+        property bool live: false
+        /// What the user wants, until the player has done it.
+        property real held: -1
+        readonly property real shown: held >= 0 ? held : value
+        signal chosen(real value)
+
+        function pull() {
+            held = Math.min(1, Math.max(0, (mouseX - cards.p) / (width - 2 * cards.p)));
+        }
+        function step(by) {
+            held = Math.min(1, Math.max(0, shown + by));
+            chosen(held);
+            settled.restart();
+        }
+
+        height: 9 * cards.p
+        hoverEnabled: true
+        preventStealing: true
+        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onPressed: {
+            settled.stop();
+            pull();
+        }
+        onPositionChanged: {
+            if (!pressed)
+                return;
+            pull();
+            if (live && !pace.running)
+                pace.start();
+        }
+        onReleased: {
+            pace.stop();
+            chosen(held);
+            settled.restart();
+        }
+        onCanceled: held = -1
+
+        Accessible.role: Accessible.Slider
+        Accessible.name: name
+        Accessible.onIncreaseAction: step(0.05)
+        Accessible.onDecreaseAction: step(-0.05)
+
+        Timer {
+            id: pace
+
+            interval: 80
+            onTriggered: track.chosen(track.held)
+        }
+        Timer {
+            id: settled
+
+            interval: 700
+            onTriggered: track.held = -1
+        }
+        Rectangle {
+            id: groove
+
+            x: cards.p
+            y: 4 * cards.p
+            width: track.width - 2 * cards.p
+            height: cards.p
+            color: App.empty
+
+            Rectangle {
+                width: knob.x
+                height: parent.height
+                color: App.bar
+            }
+            Rectangle {
+                id: knob
+
+                x: cards.whole(track.shown * (groove.width - width))
+                y: -cards.p
+                width: 2 * cards.p
+                height: 3 * cards.p
+                color: track.containsMouse || track.pressed ? App.ink : App.bar
+            }
+        }
+    }
+
     Repeater {
         id: hanging
 
@@ -341,7 +647,7 @@ Item {
                     return;
                 if (fresh.measured && now.measured && fresh.kind !== now.kind)
                     turning.start();
-                else if (music && now.kind === "music" && (fresh.title !== now.title || fresh.artist !== now.artist))
+                else if (music && now.kind === "music" && (fresh.title !== now.title || fresh.artist !== now.artist || fresh.cover !== now.cover))
                     changing.start();
                 else
                     now = fresh;
@@ -619,25 +925,24 @@ Item {
                                     "ram": ["......###", "......#.#", "...####.#", "...#..#.#", "...#..#.#", "####..#.#", "#..#..#.#", "#..#..#.#", "#########"],
                                     "gpu": ["......###", "......#.#", "...####.#", "...#..#.#", "...#..#.#", "####..#.#", "#..#..#.#", "#..#..#.#", "#########"],
                                     "igpu": ["......###", "......#.#", "...####.#", "...#..#.#", "...#..#.#", "####..#.#", "#..#..#.#", "#..#..#.#", "#########"],
-                                    "music": ["..#######", "..#######", "..#.....#", "..#.....#", "..#.....#", ".##....##", "###...###", "###...###", ".#.....#."],
                                     "stopwatch": ["...###...", "....#..#.", "..#####..", ".#..o..#.", "#...o...#", "#...oo..#", "#.......#", ".#.....#.", "..#####.."]
-                                })[one.now.kind]
+                                })[one.now.kind] ?? ["."]
                         }
                         Caption {
                             x: icon.x + icon.width + 2 * cards.p
                             y: 3 * cards.p + Math.round((9 * cards.fine - height) / 2)
-                            width: (one.ringing || one.music && !one.now.skips && !one.now.holds ? 79 : one.music && !(one.now.skips && one.now.holds) ? 72 : 63) * cards.p - x
-                            color: one.music ? App.ink : App.soft
+                            width: (one.ringing ? 79 : 63) * cards.p - x
+                            visible: !one.music
                             elide: Text.ElideRight
-                            opacity: one.now.measured ? inside.opacity : one.told
+                            opacity: one.now.measured ? inside.opacity : 1
                             text: one.now.title
                         }
                         Sign {
-                            visible: one.music ? one.now.holds : !one.apps && !one.ringing && !one.removed && one.now.kind !== "alarm"
-                            x: (one.music && !one.now.skips ? 72 : 63) * cards.p
+                            visible: !one.music && !one.apps && !one.ringing && !one.removed && one.now.kind !== "alarm"
+                            x: 63 * cards.p
                             name: one.paused ? App.words.resume : App.words.pause
                             picture: one.paused ? ["#......", "###....", "####...", "######.", "#######", "######.", "####...", "###....", "#......"] : ["###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###"]
-                            onClicked: one.music ? cards.pet.pressMusic("hold") : one.press("hold")
+                            onClicked: one.press("hold")
                         }
                         Sign {
                             visible: !one.ringing && !one.removed && !one.music
@@ -646,22 +951,15 @@ Item {
                             picture: ["##.....##", "###...###", ".###.###.", "..#####..", "...###...", "..#####..", ".###.###.", "###...###", "##.....##"]
                             onClicked: one.apps ? cards.pet.pressApp(-1) : one.press("remove")
                         }
-                        Sign {
-                            visible: one.music && one.now.skips
-                            x: 72 * cards.p
-                            name: App.words.next
-                            picture: ["#......##", "###....##", "####...##", "######.##", "#########", "######.##", "####...##", "###....##", "#......##"]
-                            onClicked: cards.pet.pressMusic("next")
-                        }
-                        Caption {
-                            visible: one.music
-                            x: icon.x + icon.width + 2 * cards.p
-                            y: 11 * cards.p
-                            width: 79 * cards.p - x
-                            elide: Text.ElideRight
-                            font.weight: Font.Normal
-                            opacity: one.told
-                            text: one.now.artist ?? ""
+                        Loader {
+                            anchors.fill: parent
+                            active: one.music
+                            sourceComponent: Playing {
+                                now: one.now
+                                told: one.told
+                                shown: cards.open && !one.over
+                                onPressed: (name, value) => cards.pet.pressMusic(name, value)
+                            }
                         }
                         ListView {
                             id: inside

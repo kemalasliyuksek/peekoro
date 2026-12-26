@@ -457,6 +457,13 @@ page-undo = Geri al
 page-deleted = silindi
 page-pause = Duraklat
 page-next = Sonraki
+page-previous = Önceki
+page-ten_back = 10 saniye geri
+page-ten_ahead = 10 saniye ileri
+page-mute = Sesi kapat
+page-unmute = Sesi aç
+page-volume = Ses düzeyi
+page-track_place = Parçadaki yer
 page-resume = Devam et
 page-delete = Sil
 

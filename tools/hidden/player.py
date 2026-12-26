@@ -1,9 +1,11 @@
 #!/usr/bin/python3
-"""Stands in for a music player in the hidden session: player.py <title>|<artist>...
+"""Stands in for a music player in the hidden session: player.py <title>|<artist>|<seconds>|<picture>...
 
 Plays the first, without a sound, and goes on to the next when asked to. Prints what it is asked for.
+Without seconds it cannot be wound. For its volume the session needs a `pactl` of its own.
 """
 import sys
+import time
 import dbus
 import dbus.service
 from dbus.mainloop.glib import DBusGMainLoop
@@ -15,15 +17,32 @@ PROPERTIES = dbus.PROPERTIES_IFACE
 
 
 class Player(dbus.service.Object):
-    playing, track = True, 0
+    playing, track, position, at = True, 0, 0, time.time()
+
+    def place(self):
+        return self.position + (time.time() - self.at if self.playing else 0)
+
+    def go(self, position):
+        self.position, self.at = max(0, position), time.time()
+
+    def tell(self):
+        self.PropertiesChanged(PLAYER, self.GetAll(PLAYER), [])
 
     @dbus.service.method(PROPERTIES, in_signature="s", out_signature="a{sv}")
     def GetAll(self, interface):
         if interface == ABOUT:
             return {"Identity": "Hidden player"}
-        title, artist = tracks[self.track].split("|")
+        title, artist, seconds, picture = (tracks[self.track].split("|") + ["", "", ""])[:4]
         track = {"xesam:title": title, "xesam:artist": dbus.Array([artist] if artist else [], signature="s")}
+        track["mpris:trackid"] = dbus.ObjectPath(f"/track/{self.track}")
+        if seconds:
+            track["mpris:length"] = dbus.Int64(int(seconds) * 1000000)
+        if picture:
+            track["mpris:artUrl"] = picture
         return {
+            "Position": dbus.Int64(self.place() * 1000000),
+            "CanSeek": bool(seconds),
+            "CanGoPrevious": self.track > 0,
             "PlaybackStatus": "Playing" if self.playing else "Paused",
             "Metadata": dbus.Dictionary(track, signature="sv"),
             "CanControl": True,
@@ -38,13 +57,31 @@ class Player(dbus.service.Object):
 
     @dbus.service.method(PLAYER)
     def PlayPause(self):
+        self.go(self.place())
         self.playing = not self.playing
-        self.PropertiesChanged(PLAYER, self.GetAll(PLAYER), [])
+        self.tell()
 
     @dbus.service.method(PLAYER)
     def Next(self):
         self.track += 1
-        self.PropertiesChanged(PLAYER, self.GetAll(PLAYER), [])
+        self.go(0)
+        self.tell()
+
+    @dbus.service.method(PLAYER)
+    def Previous(self):
+        self.track -= 1
+        self.go(0)
+        self.tell()
+
+    @dbus.service.method(PLAYER, in_signature="x")
+    def Seek(self, far):
+        self.go(self.place() + far / 1000000)
+        print("player: at", round(self.position), flush=True)
+
+    @dbus.service.method(PLAYER, in_signature="ox")
+    def SetPosition(self, track, position):
+        self.go(position / 1000000)
+        print("player: at", round(self.position), track, flush=True)
 
 
 tracks = sys.argv[1:]

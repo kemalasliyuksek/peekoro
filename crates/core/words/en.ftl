@@ -499,6 +499,13 @@ page-undo = Undo
 page-deleted = deleted
 page-pause = Pause
 page-next = Next
+page-previous = Previous
+page-ten_back = 10 seconds back
+page-ten_ahead = 10 seconds ahead
+page-mute = Mute
+page-unmute = Unmute
+page-volume = Volume
+page-track_place = Place in the track
 page-resume = Go on
 page-delete = Delete
 

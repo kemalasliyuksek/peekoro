@@ -17,7 +17,7 @@ use peekoro_core::apps::{App, Card, Desk, Kind, Plan, Press, Row, more, opening}
 use peekoro_core::budget::{Month, Purse};
 use peekoro_core::chat::{Access, Chat, Offer, Reply, Sight, Trouble};
 use peekoro_core::memory::{Change, Notes};
-use peekoro_core::music::{self, Music, Player, State};
+use peekoro_core::music::{Music, Player, Press as MusicPress, State};
 use peekoro_core::news::Reporter;
 use peekoro_core::pet::{GROUND, Mood, Pet, STAGE_HEIGHT, STAGE_WIDTH, Sheet, peek_reach};
 use peekoro_core::placement::top_margin;
@@ -420,9 +420,9 @@ pub mod ffi {
         #[qinvokable]
         fn watch(self: Pin<&mut Self>, part: &QString);
 
-        /// A button on the card of what plays, by the name it has in `music::Button`.
+        /// What the user does on the card of what plays, by its name in `music::Press`.
         #[qinvokable]
-        fn press_music(self: Pin<&mut Self>, button: &QString);
+        fn press_music(self: Pin<&mut Self>, name: &QString, value: f64);
 
         /// Clicks on a row of the card with apps. -1 takes it away.
         #[qinvokable]
@@ -1325,9 +1325,9 @@ impl ffi::PetView {
         }
     }
 
-    fn press_music(self: Pin<&mut Self>, button: &QString) {
-        let button = music::Button::from_name(&button.to_string());
-        let player = self.music.current(now()).map(|player| player.id.clone());
+    fn press_music(self: Pin<&mut Self>, name: &QString, value: f64) {
+        let button = MusicPress::read(&name.to_string(), value);
+        let player = self.music.current(now()).cloned();
         if let Some(((listening, button), player)) = self.listening.as_ref().zip(button).zip(player)
         {
             listening.press(player, button);
@@ -1874,6 +1874,9 @@ impl ffi::PetView {
             self.as_mut().rust_mut().listening = Some(listening);
         }
         let out = self.pet.is_called_out();
+        if let Some(listening) = &self.listening {
+            listening.watch(out);
+        }
         if out && !self.preparing {
             let mut rust = self.as_mut().rust_mut();
             rust.speech.begin();
@@ -2056,12 +2059,29 @@ impl ffi::PetView {
                 State::Playing => "playing",
                 State::Paused | State::Stopped => "paused",
             };
-            let (holds, skips) = (player.holds.to_string(), player.skips.to_string());
-            list(
-                [state, &first, &second, &holds, &skips]
-                    .map(str::to_owned)
-                    .into_iter(),
-            )
+            let (length, position, at, rate) = player.place.map_or((0, 0, 0, 1.0), |place| {
+                (place.length, place.position, place.at, place.rate)
+            });
+            let volume = player.sound.map_or(-1, |sound| i32::from(sound.volume));
+            let muted = player.sound.is_some_and(|sound| sound.muted);
+            let audible = player.sound.is_some_and(|sound| sound.there);
+            let card = [
+                state.to_owned(),
+                first,
+                second,
+                player.holds.to_string(),
+                player.skips.to_string(),
+                player.goes_back.to_string(),
+                length.to_string(),
+                position.to_string(),
+                at.to_string(),
+                rate.to_string(),
+                volume.to_string(),
+                muted.to_string(),
+                audible.to_string(),
+                player.picture.clone(),
+            ];
+            list(card.into_iter())
         });
         update!(music_card, music_card_changed, playing.unwrap_or_default());
         let sprite = self.pet.sprite();

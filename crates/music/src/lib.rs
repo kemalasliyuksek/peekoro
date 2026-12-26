@@ -4,6 +4,8 @@
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
+mod sound;
+#[cfg(target_os = "linux")]
 pub use linux::{Players, Signals};
 
 /// Whether it can be done on this system yet.
@@ -14,7 +16,7 @@ mod nowhere {
     use std::io;
     use std::iter::Empty;
 
-    use peekoro_core::music::{Button, Player};
+    use peekoro_core::music::{Player, Press};
 
     pub type Signals = Empty<()>;
     pub struct Players;
@@ -24,11 +26,11 @@ mod nowhere {
             Err(io::ErrorKind::Unsupported.into())
         }
 
-        pub fn read(&self) -> Vec<Player> {
+        pub fn read(&self, _closely: bool) -> Vec<Player> {
             Vec::new()
         }
 
-        pub fn press(&self, _player: &str, _button: Button) {}
+        pub fn press(&self, _player: &str, _press: Press) {}
 
         pub fn close(self) {}
     }
