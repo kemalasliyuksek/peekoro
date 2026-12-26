@@ -9,9 +9,10 @@ amount = { $n } { $unit }
 percent = %{ $n }
 degrees = { $n }°C
 change = { $sign }%{ $n }
-speed-kb = { $n } KB/sn
-speed-mb = { $n } MB/sn
-speed-gb = { $n } GB/sn
+number = { $n }
+unit-kb = KB/sn
+unit-mb = MB/sn
+unit-gb = GB/sn
 date = { $month ->
     [1] { $day } Oca
     [2] { $day } Şub

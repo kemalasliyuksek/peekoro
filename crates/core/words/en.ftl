@@ -14,9 +14,10 @@ percent = { $n }%
 degrees = { $n }°C
 # $sign is + or - or nothing
 change = { $sign }{ $n }%
-speed-kb = { $n } KB/s
-speed-mb = { $n } MB/s
-speed-gb = { $n } GB/s
+number = { $n }
+unit-kb = KB/s
+unit-mb = MB/s
+unit-gb = GB/s
 date = { $month ->
     [1] { $day } Jan
     [2] { $day } Feb

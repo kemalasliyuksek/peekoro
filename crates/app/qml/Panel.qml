@@ -193,13 +193,17 @@ Item {
         }
     }
 
-    /// What has no most, so a bar would have to make one up.
-    component Plain: Row {
+    /// What has no most, so a bar would have to make one up. Stands in the same columns as a
+    /// `Reading`: its name, something as wide as the bar, a number and a unit.
+    component Plain: Item {
         id: plain
 
         required property string name
+        property string number: ""
+        property string unit: ""
+        default property alias picture: place.data
 
-        spacing: 8
+        width: 299
         height: 17
 
         Label {
@@ -210,25 +214,114 @@ Item {
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
-    }
-    component Way: Row {
-        property alias arrow: arrow.text
-        property alias speed: speed.text
+        Item {
+            id: place
 
-        // Stays in its place while the number next to it gets longer
-        width: 112
-        spacing: 5
-        anchors.verticalCenter: parent.verticalCenter
-
-        Label {
-            id: arrow
-
-            color: panel.soft
+            x: 58
+            width: 150
+            height: parent.height
         }
         Label {
-            id: speed
-
+            // Ends where the percent do
+            x: 254 - width
+            text: plain.number
             font.weight: Font.DemiBold
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Label {
+            anchors.right: parent.right
+            text: plain.unit
+            color: panel.soft
+            anchors.verticalCenter: parent.verticalCenter
+        }
+    }
+    /// Turns as long as the real one does, and faster when that does. Three blades without a bend:
+    /// four bent ones look like a swastika in some of the pictures.
+    component Fan: PixelPicture {
+        id: rotor
+
+        /// Turns per minute.
+        required property real speed
+        /// A third of a turn, clockwise.
+        readonly property var turn: [["...###...", "...###...", "...###...", "....#....", ".#######.", "####.####", "####.####", ".##...##.", "........."],
+            [".....##..", "....####.", "....####.", "###.###..", "#####....", "###.###..", "....####.", "....####.", ".....##.."],
+            [".........", ".##...##.", "####.####", "####.####", ".#######.", "....#....", "...###...", "...###...", "...###..."],
+            ["..##.....", ".####....", ".####....", "..###.###", "....#####", "..###.###", ".####....", ".####....", "..##....."]]
+        property real turned: 0
+
+        cell: panel.fine
+        picture: turn[Math.floor(turned)]
+        tint: speed > 0 ? panel.bar : panel.soft
+
+        Behavior on tint {
+            enabled: App.settled
+            ColorAnimation {
+                duration: 120
+            }
+        }
+        Connections {
+            target: spin
+            function onTriggered() {
+                rotor.turned = (rotor.turned + Math.min(1, rotor.speed / 5000)) % rotor.turn.length;
+            }
+        }
+    }
+    // One for all fans, or each would have the panel drawn anew at another time. Far slower than the
+    // real ones, which nobody could see turning.
+    Timer {
+        id: spin
+
+        interval: 120
+        repeat: true
+        running: panel.open && pages.current === "computer" && panel.pet.fans.some(speed => speed !== "0")
+    }
+    /// One way of the network, with its last seconds on the grid of the bars.
+    component Way: Plain {
+        id: way
+
+        required property int index
+        /// Out of a tray or into it, next to the name.
+        required property var sign
+        readonly property var parts: (panel.pet.network[index] ?? "\t\t").split("\t")
+
+        number: parts[1]
+        unit: parts[2]
+
+        PixelPicture {
+            // Ends where the names do
+            x: -8 - width
+            anchors.verticalCenter: parent.verticalCenter
+            cell: panel.fine
+            picture: way.sign
+            tint: panel.soft
+        }
+        Repeater {
+            id: seconds
+
+            model: 17
+            Item {
+                id: second
+
+                required property int index
+                /// The newest is on the right.
+                readonly property int level: Number(way.parts[0][index - seconds.count + way.parts[0].length] ?? 0)
+
+                x: index * 9
+                y: 4
+                width: 6
+                height: 9
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: panel.empty
+                }
+                Rectangle {
+                    y: 9 - height
+                    width: 6
+                    height: second.level * 3
+                    color: second.index === seconds.count - 1 ? panel.bar : Qt.tint(panel.fill, Qt.alpha(panel.bar, 0.45))
+                }
+            }
         }
     }
 
@@ -964,18 +1057,17 @@ Item {
                         Piece {
                             name: "network"
 
-                            Plain {
+                            Way {
+                                index: 0
                                 name: panel.words.network
-                                visible: panel.pet.networkDown !== ""
-
-                                Way {
-                                    arrow: "↓"
-                                    speed: panel.pet.networkDown
-                                }
-                                Way {
-                                    arrow: "↑"
-                                    speed: panel.pet.networkUp
-                                }
+                                sign: ["...#...", "...#...", ".#####.", "..###..", "...#...", "#.....#", "#######"]
+                                visible: panel.pet.network.length > 0
+                            }
+                            Way {
+                                index: 1
+                                name: panel.words.network
+                                sign: ["...#...", "..###..", ".#####.", "...#...", "...#...", "#.....#", "#######"]
+                                visible: panel.pet.network.length > 0
                             }
                         }
                         Piece {
@@ -983,23 +1075,39 @@ Item {
 
                             Plain {
                                 name: panel.words.fans
+                                unit: panel.words.rpm
                                 visible: panel.pet.fans.length > 0
 
                                 Repeater {
+                                    id: fans
+
+                                    /// The last one ends where the percent do.
+                                    readonly property real room: 196
+
                                     model: panel.pet.fans.length
-                                    Label {
+                                    Row {
+                                        id: fan
+
                                         required property int index
 
-                                        width: 36
-                                        text: panel.pet.fans[index] ?? ""
-                                        font.weight: Font.DemiBold
+                                        x: fans.count > 1 ? index * (fans.room - width) / (fans.count - 1) : 0
+                                        spacing: 4
                                         anchors.verticalCenter: parent.verticalCenter
+
+                                        Fan {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            visible: fans.count <= 3
+                                            speed: Number(panel.pet.fans[fan.index] ?? 0)
+                                        }
+                                        Label {
+                                            // Four digits, so that nothing moves when it slows down
+                                            width: Math.max(30, implicitWidth)
+                                            horizontalAlignment: Text.AlignRight
+                                            text: panel.pet.fans[fan.index] ?? ""
+                                            font.weight: Font.DemiBold
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
                                     }
-                                }
-                                Label {
-                                    text: panel.words.rpm
-                                    color: panel.soft
-                                    anchors.verticalCenter: parent.verticalCenter
                                 }
                             }
                         }

@@ -136,23 +136,55 @@ impl Traffic {
     }
 }
 
-/// Short enough for the panel, in steps of 1000 like the speed of a connection.
-pub fn speed(bytes: f64) -> Text {
+/// The speeds of the last seconds, for two small graphs.
+#[derive(Debug, Default)]
+pub struct Trace(VecDeque<Flow>);
+
+impl Trace {
+    /// As many as a bar of the panel has blocks.
+    const LENGTH: usize = 17;
+    const HIGHEST: f64 = 3.0;
+    /// Bytes per second that fill the graph at least, or a whisper would look like a storm.
+    const LEAST: f64 = 100_000.0;
+
+    pub fn add(&mut self, flow: Flow) {
+        if self.0.len() == Self::LENGTH {
+            self.0.pop_front();
+        }
+        self.0.push_back(flow);
+    }
+
+    /// A digit from 0 to 3 for each, down and up. Each has its own scale, or what goes up would
+    /// nearly always look empty. The numbers next to them tell which is more.
+    pub fn graphs(&self) -> [String; 2] {
+        let ways: [fn(&Flow) -> f64; 2] = [|flow| flow.down, |flow| flow.up];
+        ways.map(|way| {
+            let top = self.0.iter().map(way).fold(Self::LEAST, f64::max);
+            // Something is never shown as nothing
+            let level = |bytes: f64| ((bytes / top * Self::HIGHEST).ceil() as u8).to_string();
+            self.0.iter().map(way).map(level).collect()
+        })
+    }
+}
+
+/// The number and its unit, short enough for the panel, in steps of 1000 like the speed of a
+/// connection.
+pub fn speed(bytes: f64) -> (Text, Text) {
     let (unit, value) = if bytes < 999_500.0 {
         // Something is never shown as nothing
         let least = if bytes > 0.0 { 1.0 } else { 0.0 };
-        ("speed-kb", (bytes / 1e3).max(least))
+        ("unit-kb", (bytes / 1e3).max(least))
     } else if bytes < 999_500_000.0 {
-        ("speed-mb", bytes / 1e6)
+        ("unit-mb", bytes / 1e6)
     } else {
-        ("speed-gb", bytes / 1e9)
+        ("unit-gb", bytes / 1e9)
     };
-    let digits = if unit == "speed-kb" || value >= 99.95 {
+    let digits = if unit == "unit-kb" || value >= 99.95 {
         format!("{value:.0}")
     } else {
         format!("{value:.1}")
     };
-    Text::new(unit).number("n", digits)
+    (Text::new("number").number("n", digits), Text::new(unit))
 }
 
 /// Evens out a load that jumps to a high value for a single reading now and then.
@@ -339,7 +371,11 @@ mod tests {
 
     #[test]
     fn a_speed_is_short() {
-        let words = Words::new(Language::English);
+        let say = |language, bytes| {
+            let (number, unit) = speed(bytes);
+            let words = Words::new(language);
+            format!("{} {}", words.say(&number), words.say(&unit))
+        };
         for (bytes, shown) in [
             (0.0, "0 KB/s"),
             (12.0, "1 KB/s"),
@@ -351,12 +387,29 @@ mod tests {
             (999_600_000.0, "1.0 GB/s"),
             (1_250_000_000.0, "1.2 GB/s"),
         ] {
-            assert_eq!(words.say(&speed(bytes)), shown, "{bytes}");
+            assert_eq!(say(Language::English, bytes), shown, "{bytes}");
         }
-        assert_eq!(
-            Words::new(Language::Turkish).say(&speed(1_240_000.0)),
-            "1,2 MB/sn"
-        );
+        assert_eq!(say(Language::Turkish, 1_240_000.0), "1,2 MB/sn");
+    }
+
+    #[test]
+    fn each_graph_has_its_own_scale_and_a_whisper_stays_low() {
+        let mut trace = Trace::default();
+        assert_eq!(trace.graphs(), ["", ""]);
+        for (down, up) in [(0.0, 300.0), (20_000.0, 40_000.0)] {
+            trace.add(Flow { down, up });
+        }
+        assert_eq!(trace.graphs(), ["01", "12"]);
+        trace.add(Flow {
+            down: 5e6,
+            up: 2.5e6,
+        });
+        assert_eq!(trace.graphs(), ["013", "113"]);
+        for _ in 0..Trace::LENGTH {
+            trace.add(Flow { down: 0.0, up: 1e5 });
+        }
+        let (none, all) = ("0".repeat(17), "3".repeat(17));
+        assert_eq!(trace.graphs(), [none, all], "the oldest have left");
     }
 
     #[test]

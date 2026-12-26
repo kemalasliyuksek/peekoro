@@ -31,7 +31,7 @@ use peekoro_core::speech::Speech;
 use peekoro_core::timers::{self, Button, Timers};
 use peekoro_core::tips::{Scene, Tipster};
 use peekoro_core::usage::{self, Part, Usage};
-use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals, speed};
+use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Trace, Vitals, speed};
 use peekoro_core::weather::{BLOCKS, Herald, Place, Sky, Weather, blocks};
 use peekoro_core::words::{Language, Text, Words, two_letters};
 use peekoro_weather::Found;
@@ -212,9 +212,9 @@ pub mod ffi {
         #[qproperty(i32, integrated_temp, READ, NOTIFY)]
         #[qproperty(i32, ram, READ, NOTIFY)]
         #[qproperty(i32, battery, READ, NOTIFY)]
-        /// How fast the network is. Empty when unknown.
-        #[qproperty(QString, network_down, READ, NOTIFY)]
-        #[qproperty(QString, network_up, READ, NOTIFY)]
+        /// Down and up: the graph of the last seconds, the speed and its unit, with tabs in
+        /// between. Empty when unknown.
+        #[qproperty(QStringList, network, READ, NOTIFY)]
         /// The speed of each fan.
         #[qproperty(QStringList, fans, READ, NOTIFY)]
         /// What the pages of the panel have, in the user's order. See `Layout::names`.
@@ -556,8 +556,7 @@ pub struct PetViewRust {
     integrated_temp: i32,
     ram: i32,
     battery: i32,
-    network_down: QString,
-    network_up: QString,
+    network: QStringList,
     fans: QStringList,
     pieces: QStringList,
     tabs: QStringList,
@@ -689,6 +688,8 @@ pub struct PetViewRust {
     heat: HeatWatch,
     hot: Heat,
     vitals: Vitals,
+    /// Since the panel was opened.
+    trace: Trace,
     readings: Option<Readings>,
     last_tick: Option<Instant>,
     /// While above zero, the trigger still holds the pointer for the window.
@@ -1115,8 +1116,8 @@ impl Default for PetViewRust {
             integrated_temp: -1,
             ram: -1,
             battery: -1,
-            network_down: QString::default(),
-            network_up: QString::default(),
+            network: QStringList::default(),
+            trace: Trace::default(),
             fans: QStringList::default(),
             pieces: list(settings.layout.names()),
             tabs: tabs(&settings),
@@ -2093,6 +2094,7 @@ impl ffi::PetView {
             let mut rust = self.as_mut().rust_mut();
             rust.speech.begin();
             rust.vitals = Vitals::default();
+            rust.trace = Trace::default();
             self.as_mut().show_settings(false);
         } else if !out && (self.settings_open || self.chatting) {
             // The page itself stays until the bubble has faded out
@@ -2119,6 +2121,9 @@ impl ffi::PetView {
         if reading.full {
             rust.speech.update(&reading.vitals, hot);
             rust.vitals = reading.vitals;
+            if let Some(flow) = reading.vitals.network {
+                rust.trace.add(flow);
+            }
             // It has fallen asleep or was taken out
             let gone = |part: Part| part.unseen(&reading.vitals).is_some();
             if rust.watching.is_some_and(gone) {
@@ -2532,10 +2537,15 @@ impl ffi::PetView {
                 battery_changed,
                 whole(vitals.battery.map(|b| b.level))
             );
-            let down = self.said(vitals.network.map(|flow| speed(flow.down)).as_ref());
-            update!(network_down, network_down_changed, down);
-            let up = self.said(vitals.network.map(|flow| speed(flow.up)).as_ref());
-            update!(network_up, network_up_changed, up);
+            let network = vitals.network.map(|flow| {
+                let ways = self.trace.graphs().into_iter().zip([flow.down, flow.up]);
+                list(ways.map(|(graph, bytes)| {
+                    let (number, unit) = speed(bytes);
+                    let (number, unit) = (self.language.say(&number), self.language.say(&unit));
+                    format!("{graph}\t{number}\t{unit}")
+                }))
+            });
+            update!(network, network_changed, network.unwrap_or_default());
             let fans = vitals.fans.iter().flatten().map(u32::to_string);
             update!(fans, fans_changed, list(fans));
         }
