@@ -407,6 +407,7 @@ set-colour = Color
 set-shows_music = Show what is playing
 set-breaks = Remind me of breaks
 set-plays_hidden = Play at the edge
+set-opens_with = Open the panel with
 
 value-button = the button
 value-outside = a click elsewhere
@@ -442,6 +443,7 @@ value-coal = coal
 value-no_limit = no limit
 value-budget = { $n } dollars
 value-minutes = { $n } min
+value-last = the last tab
 
 ## Fixed texts of the bubble
 
@@ -560,6 +562,9 @@ page-line_general = Change whatever you like.
 page-about_general = I spend most of my time behind the edge. Touch it with the pointer and I come out.
 page-panel = Panel
 page-line_panel = My panel, your order.
+page-tabs = Tabs
+page-tab_off = off
+page-more_opens_with = It opens with the computer when the tab you chose is off, or when the last one was the weather.
 page-about_panel = Choose what stands on each page of my panel and in which order. I still watch what you hide, and tell you when it gets hot.
 page-piece_cpu = Processor (CPU)
 page-piece_igpu = Integrated graphics (iGPU)

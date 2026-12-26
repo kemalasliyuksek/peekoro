@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use crate::chat::{Personality, STEP};
-use crate::layout::{Layout, Page};
+use crate::layout::{Layout, Page, TABS};
 use crate::placement::DEFAULT_ANCHOR;
 use crate::rates::{CURRENCIES, EUR, GOLD, Money, USD};
 use crate::words::{Language, Text};
@@ -98,6 +98,14 @@ impl Done {
     }
 }
 
+/// Which page the panel opens with. One that is off gives way to the computer.
+const OPENS: &Choices<Option<Page>> = &[
+    (None, "last", "value-last"),
+    (Some(Page::Computer), "computer", "page-computer"),
+    (Some(Page::Agents), "agents", "page-agents"),
+    (Some(Page::Rates), "rates", "page-rates"),
+    (Some(Page::Weather), "weather", "page-weather"),
+];
 /// Percent from the top of the screen.
 const POSITION: Range = Range(5, 95, 5);
 /// Degrees Celsius.
@@ -287,10 +295,11 @@ pub enum Setting {
     ShowsMusic,
     Breaks,
     PlaysHidden,
+    OpensWith,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 35] = [
+    pub const ALL: [Setting; 36] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -326,6 +335,7 @@ impl Setting {
         Setting::ShowsMusic,
         Setting::Breaks,
         Setting::PlaysHidden,
+        Setting::OpensWith,
     ];
 
     /// Its name in the file.
@@ -366,6 +376,7 @@ impl Setting {
             Setting::ShowsMusic => "shows_music",
             Setting::Breaks => "breaks",
             Setting::PlaysHidden => "plays_hidden",
+            Setting::OpensWith => "opens_with",
         }
     }
 
@@ -406,6 +417,7 @@ impl Setting {
             Setting::ShowsMusic => "set-shows_music",
             Setting::Breaks => "set-breaks",
             Setting::PlaysHidden => "set-plays_hidden",
+            Setting::OpensWith => "set-opens_with",
         })
     }
 
@@ -450,6 +462,7 @@ impl Setting {
             | Setting::SearchesWeb
             | Setting::ShowsMusic
             | Setting::PlaysHidden => names(SWITCH),
+            Setting::OpensWith => names(OPENS),
         }
     }
 }
@@ -504,6 +517,8 @@ pub struct Settings {
     breaks: Option<u8>,
     /// Does something small at the edge now and then while it hides.
     pub plays_hidden: bool,
+    /// The page the panel opens with. Without one it is the last.
+    pub opens_with: Option<Page>,
     /// What the panel shows. Not a [`Setting`], since it has no list of choices.
     pub layout: Layout,
 }
@@ -542,6 +557,7 @@ impl Default for Settings {
             shows_music: false,
             breaks: None,
             plays_hidden: true,
+            opens_with: None,
             layout: Layout::default(),
         }
     }
@@ -622,6 +638,7 @@ impl Settings {
             Setting::Colour => Text::new(COLOUR[find(COLOUR, self.colour)].2),
             Setting::ShowsMusic => Text::new(SWITCH[find(SWITCH, self.shows_music)].2),
             Setting::PlaysHidden => Text::new(SWITCH[find(SWITCH, self.plays_hidden)].2),
+            Setting::OpensWith => Text::new(OPENS[find(OPENS, self.opens_with)].2),
             Setting::Breaks => {
                 let words = Text::new(BREAKS[find(BREAKS, self.breaks)].2);
                 self.breaks.into_iter().fold(words, |w, n| w.number("n", n))
@@ -695,6 +712,9 @@ impl Settings {
         if let Some(page) = Page::ALL.into_iter().find(|page| page.key() == key) {
             return self.layout.read(page, value);
         }
+        if key == TABS {
+            return self.layout.read_tabs(value);
+        }
         let Some(setting) = Setting::ALL.into_iter().find(|s| s.key() == key) else {
             return;
         };
@@ -737,6 +757,7 @@ impl Settings {
             Setting::ShowsMusic => put(&mut self.shows_music, read(SWITCH, value)),
             Setting::Breaks => put(&mut self.breaks, read(BREAKS, value)),
             Setting::PlaysHidden => put(&mut self.plays_hidden, read(SWITCH, value)),
+            Setting::OpensWith => put(&mut self.opens_with, read(OPENS, value)),
         }
     }
 
@@ -747,7 +768,9 @@ impl Settings {
         let pages = Page::ALL
             .into_iter()
             .map(|page| format!("{} = \"{}\"\n", page.key(), self.layout.written(page)));
-        settings.chain(pages).collect()
+        let tabs = self.layout.tabs().collect::<Vec<_>>().join(", ");
+        let tabs = format!("{TABS} = \"{tabs}\"\n");
+        settings.chain(pages).chain([tabs]).collect()
     }
 
     fn written(&self, setting: Setting) -> String {
@@ -788,6 +811,7 @@ impl Settings {
             Setting::Colour => format!("\"{}\"", self.colour.name()),
             Setting::ShowsMusic => self.shows_music.to_string(),
             Setting::PlaysHidden => self.plays_hidden.to_string(),
+            Setting::OpensWith => format!("\"{}\"", OPENS[find(OPENS, self.opens_with)].1),
             Setting::Breaks => format!("\"{}\"", BREAKS[find(BREAKS, self.breaks)].1),
         }
     }
@@ -829,6 +853,7 @@ mod tests {
         settings.layout.shift(Piece::Fans, true);
         settings.layout.show(Piece::Cpu, false);
         settings.layout.show(Piece::Days, false);
+        settings.layout.shift_tab(Page::Weather, true);
         assert_eq!(Settings::parse(&settings.to_text()), settings);
         assert_ne!(settings, Settings::default());
     }

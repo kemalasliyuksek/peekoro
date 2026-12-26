@@ -17,7 +17,7 @@ use peekoro_core::apps::{App, Card, Desk, Kind, Plan, Press, Row, more, opening}
 use peekoro_core::breaks::Breaks;
 use peekoro_core::budget::{Month, Purse};
 use peekoro_core::chat::{Access, Chat, Offer, Reply, Sight, Trouble};
-use peekoro_core::layout::Piece;
+use peekoro_core::layout::{Page, Piece};
 use peekoro_core::memory::{Change, Notes};
 use peekoro_core::music::{Music, Player, Press as MusicPress, State};
 use peekoro_core::news::Reporter;
@@ -219,6 +219,10 @@ pub mod ffi {
         #[qproperty(QStringList, fans, READ, NOTIFY)]
         /// What the pages of the panel have, in the user's order. See `Layout::names`.
         #[qproperty(QStringList, pieces, READ, NOTIFY)]
+        /// The names of all pages in the user's order, also of those that are off.
+        #[qproperty(QStringList, tabs, READ, NOTIFY)]
+        /// The page the panel opens with, or nothing for the last one.
+        #[qproperty(QString, opens_with, READ, NOTIFY)]
         /// The panel shows the settings instead of the readings.
         #[qproperty(bool, settings_open, READ, NOTIFY)]
         /// What the settings are called in the file. All lists about them are in this order.
@@ -396,6 +400,10 @@ pub mod ffi {
         #[qinvokable]
         fn shift_piece(self: Pin<&mut Self>, name: &QString, up: bool);
 
+        /// A page of the panel, by its name in `tabs`.
+        #[qinvokable]
+        fn shift_tab(self: Pin<&mut Self>, name: &QString, up: bool);
+
         #[qinvokable]
         fn reset_settings(self: Pin<&mut Self>);
 
@@ -552,6 +560,8 @@ pub struct PetViewRust {
     network_up: QString,
     fans: QStringList,
     pieces: QStringList,
+    tabs: QStringList,
+    opens_with: QString,
     settings_open: bool,
     setting_keys: QStringList,
     setting_names: QStringList,
@@ -981,6 +991,14 @@ fn chosen(settings: &Settings) -> QStringList {
     list(Setting::ALL.iter().map(|&s| settings.chosen(s).to_string()))
 }
 
+fn tabs(settings: &Settings) -> QStringList {
+    list(settings.layout.tabs().map(str::to_owned))
+}
+
+fn opens_with(settings: &Settings) -> QString {
+    QString::from(settings.opens_with.map_or("", Page::name))
+}
+
 fn theme(settings: &Settings) -> QString {
     QString::from(match settings.theme {
         Theme::System => "system",
@@ -1101,6 +1119,8 @@ impl Default for PetViewRust {
             network_up: QString::default(),
             fans: QStringList::default(),
             pieces: list(settings.layout.names()),
+            tabs: tabs(&settings),
+            opens_with: opens_with(&settings),
             settings_open: false,
             setting_keys: list(Setting::ALL.iter().map(|s| s.key().into())),
             setting_names: names(&language),
@@ -1350,6 +1370,14 @@ impl ffi::PetView {
         if let Some(piece) = Piece::from_name(&name.to_string()) {
             let mut settings = self.settings;
             settings.layout.shift(piece, up);
+            self.apply(settings);
+        }
+    }
+
+    fn shift_tab(self: Pin<&mut Self>, name: &QString, up: bool) {
+        if let Some(page) = Page::from_name(&name.to_string()) {
+            let mut settings = self.settings;
+            settings.layout.shift_tab(page, up);
             self.apply(settings);
         }
     }
@@ -2329,6 +2357,8 @@ impl ffi::PetView {
         );
 
         update!(pieces, pieces_changed, list(settings.layout.names()));
+        update!(tabs, tabs_changed, tabs(&settings));
+        update!(opens_with, opens_with_changed, opens_with(&settings));
         let shown = settings.watches_claude;
         update!(agents_shown, agents_shown_changed, shown);
         let sessions = self.sessions.as_deref().unwrap_or_default();

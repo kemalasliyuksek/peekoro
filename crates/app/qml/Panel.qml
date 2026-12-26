@@ -30,8 +30,23 @@ Item {
 
     /// The height it has or is about to have.
     readonly property real goal: Math.ceil(content.room / p) * p
-    // It never opens with the weather, which is the tallest page
-    onVisibleChanged: if (!visible && !pet.held && pages.wanted === "weather") pages.wanted = "computer"
+    /// Turns to the page it opens with next time. The last one is never the weather, which is the
+    /// tallest, unless the user wants that.
+    function turnBack() {
+        if (visible || pet.held)
+            return;
+        if (pet.opensWith !== "")
+            pages.wanted = pet.opensWith;
+        else if (pages.wanted === "weather")
+            pages.wanted = "computer";
+    }
+
+    Component.onCompleted: turnBack()
+    onVisibleChanged: {
+        turnBack();
+        if (visible && pages.current === "agents")
+            pet.lookAtAgents();
+    }
 
     property real tall: content.room
     /// Fully there. What changes from now on is seen.
@@ -48,6 +63,9 @@ Item {
     }
     Connections {
         target: panel.pet
+        function onOpensWithChanged() {
+            panel.turnBack();
+        }
         function onSettingsOpenChanged() {
             turning.restart();
         }
@@ -394,6 +412,27 @@ Item {
         }
     }
 
+    component PageTab: Tab {
+        id: leaf
+
+        required property string name
+        /// Its page has something to show.
+        property bool on: true
+        readonly property int rank: panel.pet.tabs.indexOf(name)
+
+        x: tabs.shown.reduce((sum, tab) => tab.rank < rank ? sum + tab.width + tabs.spacing : sum, 0)
+        visible: on
+        current: pages.current === name
+        onPushed: pages.wanted = name
+
+        Behavior on x {
+            enabled: panel.open
+            NumberAnimation {
+                duration: 160
+                easing.type: Easing.InOutQuad
+            }
+        }
+    }
     component Link: Tab {
         required property string target
 
@@ -788,50 +827,44 @@ Item {
             // The buttons are next to it
             height: 17
 
-            Row {
+            Item {
                 id: tabs
 
                 /// Up to the first button.
                 readonly property real room: heads.x - content.x - 4
-                readonly property var shown: [first, second, third, fourth].filter(tab => tab.visible)
+                readonly property var shown: [first, second, third, fourth].filter(tab => tab.on)
+                // The words are longer in some languages and fonts
+                readonly property real spacing: Math.max(4, Math.min(11, (room - shown.reduce((sum, tab) => sum + tab.width, 0)) / Math.max(1, shown.length - 1)))
 
                 visible: !panel.settingsShown
-                // The words are longer in some languages and fonts
-                spacing: Math.max(4, Math.min(11, (room - shown.reduce((sum, tab) => sum + tab.width, 0)) / Math.max(1, shown.length - 1)))
 
-                Tab {
+                PageTab {
                     id: first
 
+                    name: "computer"
                     text: panel.words.computer
-                    current: pages.current === "computer"
-                    onPushed: pages.wanted = "computer"
                 }
-                Tab {
+                PageTab {
                     id: second
 
-                    visible: panel.pet.agentsShown
+                    name: "agents"
+                    on: panel.pet.agentsShown
                     text: panel.words.agents
-                    current: pages.current === "agents"
-                    onPushed: {
-                        pages.wanted = "agents";
-                        panel.pet.lookAtAgents();
-                    }
+                    onPushed: panel.pet.lookAtAgents()
                 }
-                Tab {
+                PageTab {
                     id: third
 
-                    visible: panel.pet.ratesShown
+                    name: "rates"
+                    on: panel.pet.ratesShown
                     text: panel.words.rates
-                    current: pages.current === "rates"
-                    onPushed: pages.wanted = "rates"
                 }
-                Tab {
+                PageTab {
                     id: fourth
 
-                    visible: panel.pet.sky !== ""
+                    name: "weather"
+                    on: panel.pet.sky !== ""
                     text: panel.words.weather
-                    current: pages.current === "weather"
-                    onPushed: pages.wanted = "weather"
                 }
             }
             Label {

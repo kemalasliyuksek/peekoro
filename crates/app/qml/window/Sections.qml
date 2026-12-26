@@ -144,6 +144,32 @@ Item {
         name: "panel"
 
         Order {
+            title: App.words.tabs
+            tabs: true
+            names: ({
+                    computer: App.words.computer,
+                    agents: App.words.agents,
+                    rates: App.words.rates,
+                    weather: App.words.weather
+                })
+            off: [App.pet.agentsShown ? "" : "agents", App.pet.ratesShown ? "" : "rates", App.pet.sky !== "" ? "" : "weather"]
+        }
+        Card {
+            OptionLine {
+                key: "opens_with"
+                kind: "dropdown"
+                last: true
+            }
+        }
+        Phrase {
+            x: 2
+            width: parent.width - 4
+            wrapMode: Text.WordWrap
+            text: App.words.more_opens_with
+            color: App.note
+            font.pixelSize: 12
+        }
+        Order {
             title: App.words.computer
             names: ({
                     cpu: App.words.piece_cpu,

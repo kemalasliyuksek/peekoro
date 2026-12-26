@@ -1,4 +1,4 @@
-//! What the pages of the panel show, and in which order.
+//! What the pages of the panel show, and in which order they and their tabs stand.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -19,6 +19,20 @@ impl Page {
             Page::Rates => "panel_rates",
             Page::Weather => "panel_weather",
         }
+    }
+
+    /// Among the tabs in the file, and in QML.
+    pub fn name(self) -> &'static str {
+        match self {
+            Page::Computer => "computer",
+            Page::Agents => "agents",
+            Page::Rates => "rates",
+            Page::Weather => "weather",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|page| page.name() == name)
     }
 }
 
@@ -103,24 +117,34 @@ impl Piece {
     }
 }
 
-/// Every piece once and whether it is shown. Those of a page are always next to each other.
+/// What the order of the tabs is called in the file.
+pub const TABS: &str = "panel_tabs";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Layout([(Piece, bool); Piece::ALL.len()]);
+pub struct Layout {
+    /// Every piece once and whether it is shown. Those of a page are always next to each other.
+    pieces: [(Piece, bool); Piece::ALL.len()],
+    /// Every page once, also those that are off.
+    tabs: [Page; Page::ALL.len()],
+}
 
 impl Default for Layout {
     fn default() -> Self {
-        Self(Piece::ALL.map(|piece| (piece, true)))
+        Self {
+            pieces: Piece::ALL.map(|piece| (piece, true)),
+            tabs: Page::ALL,
+        }
     }
 }
 
 impl Layout {
     pub fn shows(&self, piece: Piece) -> bool {
-        self.0.contains(&(piece, true))
+        self.pieces.contains(&(piece, true))
     }
 
     pub fn show(&mut self, piece: Piece, shown: bool) {
         let place = self.place(piece);
-        self.0[place].1 = shown;
+        self.pieces[place].1 = shown;
     }
 
     /// Changes places with the one above or below, if there is one on the same page.
@@ -131,57 +155,87 @@ impl Layout {
         } else {
             Some(from + 1)
         };
-        let other = to.and_then(|to| Some((to, self.0.get(to)?.0)));
+        let other = to.and_then(|to| Some((to, self.pieces.get(to)?.0)));
         if let Some((to, _)) = other.filter(|(_, other)| other.page() == piece.page()) {
-            self.0.swap(from, to);
+            self.pieces.swap(from, to);
+        }
+    }
+
+    /// Changes places with the tab before or after it, if there is one.
+    pub fn shift_tab(&mut self, page: Page, up: bool) {
+        let from = self.tabs.iter().position(|other| *other == page);
+        let to = from.and_then(|from| from.checked_add_signed(if up { -1 } else { 1 }));
+        if let Some((from, to)) = from.zip(to).filter(|(_, to)| *to < self.tabs.len()) {
+            self.tabs.swap(from, to);
+        }
+    }
+
+    pub fn tabs(&self) -> impl Iterator<Item = &'static str> {
+        self.tabs.iter().map(|page| page.name())
+    }
+
+    pub fn read_tabs(&mut self, text: &str) {
+        let tabs = arranged(text, Page::ALL, Page::from_name);
+        for (place, (page, _)) in self.tabs.iter_mut().zip(tabs) {
+            *place = page;
         }
     }
 
     fn place(&self, piece: Piece) -> usize {
-        let place = self.0.iter().position(|(other, _)| *other == piece);
+        let place = self.pieces.iter().position(|(other, _)| *other == piece);
         place.expect("every piece has a place")
     }
 
     /// All names, the hidden ones with a mark.
     pub fn names(&self) -> impl Iterator<Item = String> {
-        self.0.iter().map(written)
+        self.pieces.iter().map(written)
     }
 
     /// The names of one page as they are in the file.
     pub fn written(&self, page: Page) -> String {
-        let pieces = self.0.iter().filter(|(piece, _)| piece.page() == page);
+        let pieces = self.pieces.iter().filter(|(piece, _)| piece.page() == page);
         pieces.map(written).collect::<Vec<_>>().join(", ")
     }
 
-    /// What is unknown is left out. What is missing, such as something newer than the file, stands
-    /// behind the one it usually follows.
     pub fn read(&mut self, page: Page, text: &str) {
-        let mut pieces: Vec<(Piece, bool)> = Vec::new();
-        for name in text.split(',').map(str::trim) {
-            let shown = !name.starts_with(HIDDEN);
-            let piece = Piece::from_name(name.trim_start_matches(HIDDEN));
-            let piece = piece.filter(|piece| piece.page() == page);
-            if let Some(piece) = piece
-                && !pieces.iter().any(|(other, _)| *other == piece)
-            {
-                pieces.push((piece, shown));
-            }
-        }
         let usual = Piece::ALL.into_iter().filter(|piece| piece.page() == page);
-        let mut before = None;
-        for piece in usual {
-            let place = |wanted| pieces.iter().position(|(other, _)| *other == wanted);
-            if place(piece).is_none() {
-                let at = before.and_then(place).map_or(0, |place| place + 1);
-                pieces.insert(at, (piece, true));
-            }
-            before = Some(piece);
-        }
-        let places = self.0.iter_mut().filter(|(piece, _)| piece.page() == page);
+        let own = |name: &str| Piece::from_name(name).filter(|piece| piece.page() == page);
+        let pieces = arranged(text, usual, own);
+        let places = self.pieces.iter_mut();
+        let places = places.filter(|(piece, _)| piece.page() == page);
         for (place, piece) in places.zip(pieces) {
             *place = piece;
         }
     }
+}
+
+/// All of `usual` once, in the order of the names in `text`, and whether each is shown. What is
+/// unknown is left out. What is missing, such as something newer than the file, stands behind the
+/// one it usually follows.
+fn arranged<T: Copy + PartialEq>(
+    text: &str,
+    usual: impl IntoIterator<Item = T>,
+    named: impl Fn(&str) -> Option<T>,
+) -> Vec<(T, bool)> {
+    let mut all: Vec<(T, bool)> = Vec::new();
+    for name in text.split(',').map(str::trim) {
+        let shown = !name.starts_with(HIDDEN);
+        if let Some(one) = named(name.trim_start_matches(HIDDEN))
+            && !all.iter().any(|(other, _)| *other == one)
+        {
+            all.push((one, shown));
+        }
+    }
+    let mut before = None;
+    for one in usual {
+        let place = |wanted| all.iter().position(|(other, _)| *other == wanted);
+        if place(one).is_none() {
+            let at = before.and_then(place).map_or(0, |place| place + 1);
+            all.insert(at, (one, true));
+        }
+        before = Some(one);
+    }
+    all
 }
 
 fn written((piece, shown): &(Piece, bool)) -> String {
@@ -196,7 +250,11 @@ mod tests {
     fn read(page: Page, text: &str) -> String {
         let mut layout = Layout::default();
         layout.read(page, text);
-        let mut all: Vec<_> = layout.0.iter().map(|(piece, _)| piece.name()).collect();
+        let mut all: Vec<_> = layout
+            .pieces
+            .iter()
+            .map(|(piece, _)| piece.name())
+            .collect();
         all.sort();
         all.dedup();
         assert_eq!(all.len(), Piece::ALL.len(), "every piece is there once");
@@ -231,6 +289,35 @@ mod tests {
             "battery, network, fans, -ram, gpu, igpu, cpu"
         );
         assert_eq!(read(Page::Weather, "days, facts"), "hours, days, facts");
+    }
+
+    #[test]
+    fn every_tab_stays_there_once() {
+        let read = |text: &str| {
+            let mut layout = Layout::default();
+            layout.read_tabs(text);
+            layout.tabs().collect::<Vec<_>>().join(", ")
+        };
+        let own = "weather, rates, computer, agents";
+        assert_eq!(read(own), own);
+        assert_eq!(read(""), "computer, agents, rates, weather");
+        assert_eq!(
+            read("rates, cpu, rates"),
+            "computer, agents, rates, weather"
+        );
+        assert_eq!(
+            read("weather, computer"),
+            "weather, computer, agents, rates"
+        );
+
+        let mut layout = Layout::default();
+        layout.shift_tab(Page::Computer, true);
+        layout.shift_tab(Page::Weather, false);
+        assert_eq!(layout, Layout::default());
+        layout.shift_tab(Page::Weather, true);
+        layout.shift_tab(Page::Computer, false);
+        let tabs: Vec<_> = layout.tabs().collect();
+        assert_eq!(tabs, ["agents", "computer", "weather", "rates"]);
     }
 
     #[test]

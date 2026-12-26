@@ -372,6 +372,7 @@ set-colour = Renk
 set-shows_music = Çalanı göster
 set-breaks = Mola hatırlat
 set-plays_hidden = Kenarda oyna
+set-opens_with = Açılış sekmesi
 
 value-button = düğmeyle
 value-outside = dışarı tıklayarak
@@ -407,6 +408,7 @@ value-coal = kömür
 value-no_limit = sınırsız
 value-budget = { $n } dolar
 value-minutes = { $n } dk
+value-last = son baktığın
 
 ## Fixed texts of the bubble
 
@@ -515,6 +517,9 @@ page-line_general = Burada ne istersen değiştir.
 page-about_general = Çoğu zaman kenarda dururum. Fareyi kenara getirince çıkarım.
 page-panel = Panel
 page-line_panel = Panelimi istediğin gibi diz.
+page-tabs = Sekmeler
+page-tab_off = kapalı
+page-more_opens_with = Seçtiğin sekme kapalıysa ya da son baktığın Hava'ysa Bilgisayar açılır.
 page-about_panel = Panelimin her sayfasında nelerin hangi sırayla duracağını seç. Gizlediklerine de bakmayı sürdürürüm, mesela ısınınca haber veririm.
 page-piece_cpu = İşlemci (CPU)
 page-piece_igpu = Tümleşik grafik (iGPU)
