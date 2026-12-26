@@ -72,7 +72,7 @@ Item {
         if (pet.appCard.length === 0)
             return null;
         const [first, ...lines] = pet.appCard;
-        const [id, kind, more] = first.split("\t");
+        const [id, kind, more, state] = first.split("\t");
         const measured = ["cpu", "ram", "gpu", "igpu"].includes(kind);
         if (!chatting && !measured)
             return null;
@@ -89,7 +89,7 @@ Item {
         return {
             id,
             kind,
-            state: "",
+            state: state ?? "",
             title: ({
                 which: App.words.apps_which,
                 sources: App.words.web_sources,
@@ -123,8 +123,13 @@ Item {
         return card.rows ? (15 + 8 * card.rows.length + (card.more ? 7 : 0)) * p : tall;
     }
 
+    /// The room it needs. Who uses the most can become more, and must not have to move for it.
+    function roomOf(card) {
+        return card.measured ? (["cpu", "ram"].includes(card.kind) ? 63 : 70) * p : tallOf(card);
+    }
+
     function decide() {
-        const need = all.reduce((sum, card) => sum + tallOf(card) + gap, 0);
+        const need = all.reduce((sum, card) => sum + roomOf(card) + gap, 0);
         if (need > floor - edge)
             beside = true;
         else if (shown.count === 0)
@@ -142,11 +147,11 @@ Item {
         const card = shown.get(index);
         if (!card?.apps)
             return Qt.point(board.x - (Math.floor(index / 2) + 1) * (wide + gap), board.y + (index % 2) * (tall + gap));
-        if (fitsBelow(card.tall))
+        if (fitsBelow(card.room))
             return Qt.point(board.x + 14 * p, board.y + board.height + gap);
         // A column of their own, and higher up if they are too many. On a narrow screen they cover timers.
         const x = board.x - (Math.ceil(index / 2) + 1) * (wide + gap);
-        return Qt.point(Math.max(p, x), Math.min(board.y, whole(floor - card.tall - 2 * p)));
+        return Qt.point(Math.max(p, x), Math.min(board.y, whole(floor - card.room - 2 * p)));
     }
 
     function fitsBelow(height) {
@@ -173,7 +178,10 @@ Item {
                     continue;
                 known = true;
                 // Who uses the most can become more or fewer
-                const now = tallOf(all.find(one => one.id === card));
+                const wants = all.find(one => one.id === card);
+                shown.setProperty(i, "room", roomOf(wants));
+                // It keeps its size until it knows more
+                const now = wants.state === "looking" ? shown.get(i).tall : tallOf(wants);
                 if (shown.get(i).tall !== now) {
                     if (now > shown.get(i).tall)
                         decide();
@@ -182,9 +190,11 @@ Item {
             }
             if (!known) {
                 decide();
+                const wants = all.find(one => one.id === card);
                 shown.append({
                     card: card,
-                    tall: tallOf(all.find(one => one.id === card)),
+                    tall: tallOf(wants),
+                    room: roomOf(wants),
                     apps: apps?.id === card,
                     over: false,
                     late: late++
@@ -245,6 +255,7 @@ Item {
             required property string card
             required property bool over
             required property real tall
+            required property real room
             required property bool apps
             required property int late
             /// Keeps the last it knew while it leaves.
@@ -274,7 +285,7 @@ Item {
             readonly property bool paused: now.state === "paused"
             readonly property bool usable: !over && hang > 0.9 && cards.open
             /// The first of a column beside the panel hangs on its side, all others on what is above.
-            readonly property bool sideways: cards.beside && (apps ? !cards.fitsBelow(tall) : index % 2 === 0)
+            readonly property bool sideways: cards.beside && (apps ? !cards.fitsBelow(room) : index % 2 === 0)
             readonly property point home: cards.spot(index)
             /// What it hangs on. Nothing if that is the panel.
             readonly property Item holder: {
@@ -294,7 +305,7 @@ Item {
             property real grown: tall
 
             Behavior on grown {
-                enabled: one.hang === 1
+                enabled: one.hang > 0
                 NumberAnimation {
                     duration: 250
                     easing.type: Easing.InOutQuad
@@ -366,7 +377,7 @@ Item {
             width: cards.wide
             height: cards.whole(grown)
             x: cards.whole(homeX + (sideways ? (1 - hang) * (cards.wide + cards.gap) : 0) + sway * cards.p)
-            y: cards.whole(homeY - (sideways ? 0 : (1 - hang) * (tall + cards.gap)))
+            y: cards.whole(homeY - (sideways ? 0 : (1 - hang) * (grown + cards.gap)))
             visible: hang > 0.02
 
             // One that is gone lets the others move up
@@ -753,12 +764,38 @@ Item {
                             }
                         }
                         Caption {
+                            id: note
+
+                            readonly property string wanted: one.now.more ?? ""
+                            property real seen: 1
+
+                            onWantedChanged: noting.restart()
+
+                            SequentialAnimation {
+                                id: noting
+
+                                NumberAnimation {
+                                    target: note
+                                    property: "seen"
+                                    to: 0
+                                    duration: note.text === "" || turning.running ? 0 : 120
+                                }
+                                ScriptAction {
+                                    script: note.text = note.wanted
+                                }
+                                NumberAnimation {
+                                    target: note
+                                    property: "seen"
+                                    to: 1
+                                    duration: 140
+                                }
+                            }
+
                             visible: one.apps && text !== ""
                             x: 5 * cards.p + 26
                             y: (11 + 8 * (one.now.rows?.length ?? 0)) * cards.p
-                            opacity: one.now.measured ? inside.opacity : 1
+                            opacity: seen * (one.now.measured ? inside.opacity : 1)
                             font.weight: Font.Normal
-                            text: one.now.more ?? ""
 
                             // Together with the rows above
                             Behavior on y {

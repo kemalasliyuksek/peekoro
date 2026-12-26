@@ -29,7 +29,7 @@ pub struct Reading {
     pub full: bool,
     /// Time since the reading before.
     pub elapsed: Duration,
-    /// Only while it is wanted, and not the first time.
+    /// Only while it is wanted. The first one has no loads yet.
     pub usage: Option<Usage>,
 }
 
@@ -90,10 +90,13 @@ impl Readings {
                 });
                 let graphics = card.and_then(|card| Some((card, sampler.graphics(card)?)));
                 let begins = graphics.is_some();
-                let usage = meter.as_mut().and_then(|meter| meter.look(graphics));
+                let usage = meter.as_mut().map(|meter| meter.look(graphics));
                 // Somebody waits for the second look
-                let covered = |usage: &Usage| !begins || card.is_none_or(|card| usage.covers(card));
-                let first = meter.is_some() && !usage.as_ref().is_some_and(covered);
+                let known = |usage: &Usage| {
+                    let card = card.filter(|_| begins);
+                    usage.covers(Part::Cpu) && card.is_none_or(|card| usage.covers(card))
+                };
+                let first = usage.as_ref().is_some_and(|usage| !known(usage));
                 report(Reading {
                     vitals,
                     full,

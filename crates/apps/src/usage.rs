@@ -143,8 +143,8 @@ impl Meter {
         self.language
     }
 
-    /// Nothing the first time, because the load is a difference between two looks.
-    pub fn look(&mut self, wanted: Option<(Part, Graphics)>) -> Option<Usage> {
+    /// The first time it only knows about memory, because a load is a difference between two looks.
+    pub fn look(&mut self, wanted: Option<(Part, Graphics)>) -> Usage {
         let mut counts = Counts::new();
         collect(Path::new(ROOT), DEEPEST, &mut counts);
         if wanted.is_none() {
@@ -178,18 +178,21 @@ impl Meter {
         now: Instant,
         counts: Counts,
         drawn: Option<(Part, HashMap<String, Amount>)>,
-    ) -> Option<Usage> {
+    ) -> Usage {
         forget(&mut self.looks, now);
         let (graphics, drawn) = drawn.unzip();
         let drawn = drawn.unwrap_or_default();
-        let usage = self.looks.front().map(|(since, before)| {
-            let over = now.duration_since(*since);
+        let usage = {
+            let (since, before) = self.looks.front().map(|(at, before)| (at, before)).unzip();
+            let over = since.map_or(Duration::ZERO, |since| now.duration_since(*since));
             let cores = available_parallelism().map_or(1, usize::from);
             let whole = (over.as_micros() as f32 * cores as f32).max(1.0);
             let mut users: Vec<User> = Vec::new();
             for (group, count) in &counts {
-                // One that is new has started to count at zero
-                let earlier = before.get(group).map_or(0, |count| count.cpu);
+                let earlier = before.map_or(count.cpu, |before| {
+                    // One that is new has started to count at zero
+                    before.get(group).map_or(0, |count| count.cpu)
+                });
                 let cpu = count.cpu.saturating_sub(earlier) as f32 / whole * 100.0;
                 let graphics = drawn.get(group).copied();
                 let unit = group.rsplit('/').next().unwrap_or(group);
@@ -224,7 +227,7 @@ impl Meter {
                 over,
                 graphics,
             }
-        });
+        };
         self.known.retain(|group, _| counts.contains_key(group));
         self.looks.push_back((now, counts));
         usage
@@ -611,7 +614,9 @@ mod tests {
             "app-org.mozilla.firefox@a.service",
             "app-org.mozilla.firefox-7.scope",
         );
-        assert_eq!(meter.add(at(0), counts(&[(one, 500, 10)]), None), None);
+        let first = meter.add(at(0), counts(&[(one, 500, 10)]), None);
+        assert_eq!((first.over, first.users[0].cpu), (Duration::ZERO, 0.0));
+        assert_eq!(first.users[0].ram, 10, "known at once");
         let drawn = [(one, 1.5), (two, 2.0), ("gone.service", 9.0)];
         let drawn = drawn.map(|(group, load)| (format!("/x/{group}"), Amount::Load(load)));
         let usage = meter.add(
@@ -619,7 +624,6 @@ mod tests {
             counts(&[(one, 520, 10), (two, 5, 3)]),
             Some((Part::Gpu, HashMap::from(drawn))),
         );
-        let usage = usage.unwrap();
         assert_eq!(usage.graphics, Some(Part::Gpu));
         let users = usage.users;
         assert_eq!(users[0].graphics, Some(Amount::Load(3.5)));
@@ -630,7 +634,7 @@ mod tests {
         // Later on only the last seconds count, and what has ended is gone
         meter.add(at(30), counts(&[(two, 5, 3)]), None);
         meter.add(at(60), counts(&[(two, 5, 3)]), None);
-        let usage = meter.add(at(90), counts(&[(two, 5, 3)]), None).unwrap();
+        let usage = meter.add(at(90), counts(&[(two, 5, 3)]), None);
         assert_eq!(usage.over, Duration::from_secs(6));
         assert!(usage.users[0].cpu < 0.1);
         assert_eq!((meter.looks.len(), meter.known.len()), (3, 1));
@@ -696,10 +700,10 @@ mod tests {
     fn the_system_still_counts_like_this() {
         assert!(measures());
         let mut meter = Meter::new(Language::Turkish);
-        assert_eq!(meter.look(None), None);
+        assert!(meter.look(None).over.is_zero());
         std::thread::sleep(Duration::from_millis(400));
         let begun = Instant::now();
-        let mut usage = meter.look(None).unwrap();
+        let mut usage = meter.look(None);
         println!("{} in {:?}", usage.users.len(), begun.elapsed());
         usage.users.sort_by_key(|user| std::cmp::Reverse(user.ram));
         for user in &usage.users {

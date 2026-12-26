@@ -156,7 +156,7 @@ impl User {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Usage {
     pub users: Vec<User>,
-    /// How long the CPU was watched for it.
+    /// How long the CPU was watched for it. Zero the first time, when its load is not known yet.
     pub over: Duration,
     /// Which graphics card was looked at, once that is known.
     pub graphics: Option<Part>,
@@ -165,12 +165,20 @@ pub struct Usage {
 impl Usage {
     /// Whether it says anything about this part. Nobody using it is an answer too.
     pub fn covers(&self, part: Part) -> bool {
-        !part.is_graphics() || self.graphics == Some(part)
+        match part {
+            Part::Cpu => !self.over.is_zero(),
+            Part::Ram => true,
+            Part::Gpu | Part::Integrated => self.graphics == Some(part),
+        }
     }
 
-    /// What the card can't show.
-    pub fn missing(&self, part: Part) -> Option<Text> {
-        let first = self.ranked(part).first()?.amount(part);
+    /// What stands below the rows: that there are none, or what the card can't show.
+    pub fn note(&self, part: Part) -> Option<Text> {
+        let users = self.ranked(part);
+        let Some(first) = users.first() else {
+            return Some(Text::new("use-nobody"));
+        };
+        let first = first.amount(part);
         // The kernel hides what has more rights than Peeko, such as KWin
         let hides = part.is_graphics() && matches!(first, Some(Amount::Load(_)));
         hides.then(|| Text::new("use-unseen"))
@@ -187,9 +195,10 @@ impl Usage {
         users
     }
 
-    pub fn card(&self, part: Part, words: &Words) -> Option<Card> {
+    /// Without rows if nobody uses it.
+    pub fn card(&self, part: Part, words: &Words) -> Card {
         let users = self.ranked(part);
-        let most = users.first()?.needs(part);
+        let most = users.first().map_or(0.0, |user| user.needs(part));
         let rows = users.iter().map(|user| Row {
             name: called(user, words),
             icon: user.icon.clone(),
@@ -201,7 +210,7 @@ impl Usage {
         });
         let card = Card::new(Kind::Used(part), rows.collect());
         // There is always more, and nobody asked for that
-        Some(Card { more: 0, ..card })
+        Card { more: 0, ..card }
     }
 
     /// Who needs the most. `before` keeps its place until somebody clearly needs more.
@@ -284,7 +293,7 @@ mod tests {
 
     fn rows_of(usage: &Usage, part: Part) -> Vec<String> {
         let words = Words::new(Language::Turkish);
-        let card = usage.card(part, &words).unwrap();
+        let card = usage.card(part, &words);
         let rows = card.rows.iter();
         rows.map(|row| format!("{} {} {}", row.name, row.amount, row.share))
             .collect()
@@ -303,8 +312,6 @@ mod tests {
             "Docker 20 MB 0",
         ];
         assert_eq!(rows(Part::Ram), ram);
-        let words = Words::new(Language::English);
-        assert_eq!(Usage::default().card(Part::Cpu, &words), None);
     }
 
     #[test]
@@ -368,19 +375,27 @@ mod tests {
         };
         assert_ne!(says(&counted), says(&memory));
         // Only the kernel hides somebody, and only on that card
-        assert!(counted.missing(Part::Gpu).is_some());
-        assert_eq!(memory.missing(Part::Gpu), None);
-        assert_eq!(counted.missing(Part::Cpu), None);
+        assert!(counted.note(Part::Gpu) == Some(Text::new("use-unseen")));
+        assert_eq!(memory.note(Part::Gpu), None);
+        assert_eq!(counted.note(Part::Cpu), None);
     }
 
     #[test]
     fn nobody_is_an_answer_but_not_before_it_was_measured() {
         let idle = graphics([None; 3]);
         assert!(idle.covers(Part::Gpu));
-        assert_eq!(idle.card(Part::Gpu, &Words::new(Language::English)), None);
+        assert!(rows_of(&idle, Part::Gpu).is_empty());
+        assert_eq!(idle.note(Part::Gpu), Some(Text::new("use-nobody")));
         assert!(!idle.covers(Part::Integrated));
         assert!(!usage().covers(Part::Gpu));
         assert!(usage().covers(Part::Cpu));
+        let first = Usage {
+            over: Duration::ZERO,
+            ..usage()
+        };
+        assert!(!first.covers(Part::Cpu), "a load needs two looks");
+        assert!(first.covers(Part::Ram));
+        assert_eq!(first.culprit(), None);
     }
 
     #[test]

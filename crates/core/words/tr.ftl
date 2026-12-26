@@ -423,6 +423,8 @@ page-use_ram = Belleği kullananlar
 page-use_gpu = GPU'yu kullananlar
 page-use_igpu = iGPU'yu kullananlar
 use-unseen = Masaüstü eksik olabilir
+use-looking = Bakıyorum…
+use-nobody = Kullanan uygulama yok
 # What runs in a login without a desktop
 use-session = Oturum
 # Parts of the system, by what they are for

@@ -463,6 +463,9 @@ page-use_gpu = Who uses the GPU
 page-use_igpu = Who uses the iGPU
 # Below the ones who use a GPU: the system hides some from Peeko
 use-unseen = The desktop may be missing
+# In place of the ones who use something: before it is known, and if there are none
+use-looking = Let me look…
+use-nobody = No app is using it
 # What runs in a login without a desktop
 use-session = Login session
 # Parts of the system, by what they are for

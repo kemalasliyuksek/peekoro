@@ -649,30 +649,33 @@ impl PetViewRust {
 
     /// Puts who uses the most on the card and into Peeko's mouth.
     fn show_usage(&mut self) {
-        let watched = self.watching.zip(self.usage.as_ref());
-        // A card about something else stays until there is an answer
-        if watched.is_some_and(|(part, usage)| !usage.covers(part)) {
-            return;
-        }
-        let shown = watched.and_then(|(part, usage)| {
-            let card = usage.card(part, &self.language)?;
-            let leader = usage.leader(part, self.leader.as_deref())?;
-            let line = usage::most(part, leader, &self.language);
-            let missing = usage.missing(part).map(|text| self.language.say(&text));
-            Some((card, line, leader, missing.unwrap_or_default()))
-        });
-        let Some((card, line, leader, missing)) = shown else {
+        let Some(part) = self.watching else {
             self.using = QStringList::default();
             self.leader = None;
-            let nobody = watched.filter(|(part, _)| part.is_graphics());
-            let nobody = nobody.map(|_| Text::new("say-most-nobody"));
-            self.speech.set_most(nobody);
+            self.speech.set_most(None);
             return;
         };
-        self.leader = Some(leader.name.clone());
-        self.speech.set_most(Some(line));
+        let usage = self.usage.as_ref().filter(|usage| usage.covers(part));
+        // The card answers the click at once, Peeko only when it knows
+        let (card, note) = match usage {
+            Some(usage) => (usage.card(part, &self.language), usage.note(part)),
+            None => (
+                Card::new(Kind::Used(part), Vec::new()),
+                Some(Text::new("use-looking")),
+            ),
+        };
+        if let Some(usage) = usage {
+            let leader = usage.leader(part, self.leader.as_deref());
+            let nobody = || part.is_graphics().then(|| Text::new("say-most-nobody"));
+            let line = leader.map(|leader| usage::most(part, leader, &self.language));
+            self.speech.set_most(line.or_else(nobody));
+            self.leader = leader.map(|leader| leader.name.clone());
+        }
+        let note = note.map(|text| self.language.say(&text));
+        let state = if usage.is_some() { "" } else { "looking" };
+        let below = format!("{}\t{state}", note.unwrap_or_default());
         let pictures = &mut self.pictures;
-        self.using = lines("app-usage", &card, &missing, |icon| {
+        self.using = lines("app-usage", &card, &below, |icon| {
             let known = pictures.entry(icon.to_owned());
             known.or_insert_with(|| picture(icon)).clone()
         });

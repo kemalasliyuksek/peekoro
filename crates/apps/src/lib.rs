@@ -54,8 +54,8 @@ mod nowhere {
             self.0
         }
 
-        pub fn look(&mut self, _: Option<(Part, Graphics)>) -> Option<Usage> {
-            None
+        pub fn look(&mut self, _: Option<(Part, Graphics)>) -> Usage {
+            Usage::default()
         }
     }
 
