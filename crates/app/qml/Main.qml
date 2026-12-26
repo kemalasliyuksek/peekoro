@@ -512,6 +512,18 @@ QtObject {
                     }
                 }
             }
+            Repeater {
+                model: 3
+
+                Worn {
+                    // Walking to the left it is mirrored, but what it wears on one side stays there.
+                    // The sheet changes a moment before `mirrored`, so that alone does not tell.
+                    sheet: root.pet.sheet + (root.pet.mirrored && root.pet.sheet.endsWith("-walk") ? "_left" : "")
+                    frame: root.pet.frame
+                    wide: sprite.width
+                    pixel: sprite.pixel
+                }
+            }
         }
     }
 }

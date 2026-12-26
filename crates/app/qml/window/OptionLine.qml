@@ -6,8 +6,10 @@ Line {
     id: line
 
     required property string key
-    /// toggle, pick, faces, slide, blocks or dropdown
+    /// toggle, pick, faces, clothes, slide, blocks or dropdown
     required property string kind
+    /// Only for clothes.
+    property list<string> things
     property Option option: Option {
         key: line.key
     }
@@ -19,6 +21,7 @@ Line {
                 toggle: toggle,
                 pick: pick,
                 faces: faces,
+                clothes: clothes,
                 slide: slide,
                 blocks: blocks,
                 dropdown: dropdown
@@ -46,6 +49,14 @@ Line {
 
             Faces {
                 option: line.option
+            }
+        },
+        Component {
+            id: clothes
+
+            Clothes {
+                option: line.option
+                things: line.things
             }
         },
         Component {

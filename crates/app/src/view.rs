@@ -315,6 +315,8 @@ pub mod ffi {
         #[qproperty(QString, theme, READ, NOTIFY)]
         /// The theme it has now, by its name in `Colours.qml`.
         #[qproperty(QString, colour, READ, NOTIFY)]
+        /// What it wears around the neck, on the head and on the face, by the names of the folders.
+        #[qproperty(QStringList, worn, READ, NOTIFY)]
         /// Height on the screen edge, 0 = top, 1 = bottom.
         #[qproperty(f64, anchor, READ, NOTIFY)]
         #[qproperty(bool, closes_outside, READ, NOTIFY)]
@@ -612,6 +614,7 @@ pub struct PetViewRust {
     notice: QString,
     theme: QString,
     colour: QString,
+    worn: QStringList,
     anchor: f64,
     closes_outside: bool,
     bubble: QRectF,
@@ -1179,6 +1182,7 @@ impl Default for PetViewRust {
             notice: QString::default(),
             theme: theme(&settings),
             colour: QString::from(settings.colour.name()),
+            worn: list(settings.worn().into_iter().map(str::to_owned)),
             anchor: settings.anchor(),
             closes_outside: settings.closing == Closing::Outside,
             bubble: QRectF::default(),
@@ -2353,6 +2357,11 @@ impl ffi::PetView {
             colour,
             colour_changed,
             QString::from(settings.colour.name())
+        );
+        update!(
+            worn,
+            worn_changed,
+            list(settings.worn().into_iter().map(str::to_owned))
         );
         update!(anchor, anchor_changed, settings.anchor());
         update!(

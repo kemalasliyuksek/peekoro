@@ -374,6 +374,9 @@ set-shows_music = Çalanı göster
 set-breaks = Mola hatırlat
 set-plays_hidden = Kenarda oyna
 set-opens_with = Açılış sekmesi
+set-wears_head = Başımda
+set-wears_face = Yüzümde
+set-wears_neck = Boynumda
 
 value-button = düğmeyle
 value-outside = dışarı tıklayarak
@@ -410,6 +413,14 @@ value-no_limit = sınırsız
 value-budget = { $n } dolar
 value-minutes = { $n } dk
 value-last = son baktığın
+value-beanie = bere
+value-straw_hat = hasır şapka
+value-crown = taç
+value-flower = papatya
+value-glasses = gözlük
+value-monocle = tek gözlük
+value-scarf = atkı
+value-bow_tie = papyon
 
 ## Fixed texts of the bubble
 
@@ -538,6 +549,10 @@ page-move_up = Yukarı taşı: %1
 page-move_down = Aşağı taşı: %1
 page-more_sides = Üstteki fiyatın solunda, alttaki sağında durur.
 page-more_panel = Bilgisayarında olmayanlar panelde görünmez. Agent'lar, Kurlar ve Hava, açtığında buraya da gelir.
+page-wardrobe = Gardırop
+page-line_wardrobe = Bana ne yakışır?
+page-about_wardrobe = Başıma, yüzüme, boynuma birer tane. Seçtiğini hemen takarım.
+page-more_wardrobe = Bazen oraya başka bir şey takmam gerekir, mesela müzik dinlerken kulaklığımı. O zaman seninkini kısa süreliğine çıkarırım.
 page-line_computer = Bir şey ısınırsa haber veririm.
 page-about_computer = İşlemciye, ekran kartına, fanlara ve ağdan ne kadar veri geçtiğine bakarım, içine bakmam. Bunun için internete çıkmam.
 page-line_weather = Şemsiyem hazır.

@@ -1,6 +1,7 @@
 import math, sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
+import wear
 W,H,S,N=52,46,5,24
 GY=41; CX=26
 BG=(31,31,34); GR=(52,52,57); K=(34,28,40); WH=(250,249,244); RED=(216,72,76)
@@ -105,11 +106,13 @@ def walk(q,f,bg,gr,typ=False,hot=False):
             if k=="c" and q["spot"] and any(0<=x-a<2 and 0<=y-b<1+(a%2) for a,b in((5,2),(9,1),(12,3),(3,6))): c=q["spot"]
             if hot and y<6: c=flush(c,(.8-.13*y)*.85)
             p(hx+x,hy+y,c)
+    wear.collar(p,hx+3,hy+11,12,hx+13,.7); wear.hat(p,hx-1,hy)
     for sy,a,ln in((2,.75,8),(5,.2,8),(8,-.3,7)): gill(hx+2,hy+sy,-1,a+sway,ln,q["g"],q["g2"])
     ed=1 if typ else 0
     if hot: r(hx+9,hy+5,5,1,q["eye"]); r(hx+10,hy+6,3,1,q["eye"]); r(hx+15,hy+5,4,1,q["eye"]); r(hx+16,hy+6,2,1,q["eye"])
     elif f in(17,18): r(hx+10,hy+6,3,1,q["eye"]); r(hx+16,hy+6,2,1,q["eye"])
     else: r(hx+10+ed,hy+4+ed,3,3,q["eye"]); p(hx+10+ed,hy+4+ed,WH); r(hx+16+ed,hy+4+ed,2,3,q["eye"]); p(hx+16+ed,hy+4+ed,WH)
+    wear.spectacles_from_the_side(p,hx,hy)
     r(hx+8,hy+8,2,1,q["cheek"]); 
     if hot:
         for a in range(5): p(hx+12+a,hy+8+(a+f//3)%2,q["m"])
@@ -260,7 +263,9 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
                 if st in(9,17,18) and m is HEAD and y<6: t=(.8-.13*y)*(.85+.15*math.sin(ph*2) if st==9 else .85*(1 if puff else (HEAT if st==17 else WARM)[f])); c=flush(c,t)
                 if st==31 and g["heat"] and m is HEAD and y<6: c=flush(c,(.8-.13*y)*g["heat"])
                 p(X+x,Y+y,c)
+    if sink>2: wear.on_the_floor(p,hx+22,GY,lie)
     blit(BODY,bx,by,SPB); blit(HEAD,hx,hy,SPH)
+    wear.collar(p,hx+3,hy+11,16,hx+10+2*turn); wear.hat(p,hx,hy)
     flop=sink>2   # lies on its belly, paws tucked under the chin
     if flop:
         r(cx-10,GY-3,20,3,q["d"]) if lie>.6 else r(cx-8,GY-2,16,2,q["d"])
@@ -294,6 +299,7 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
                 r(e,ey+1,3,1,q["c"]); p(e,ey+2,WH)
                 for a in range(4): p(e-(1 if e<cx else 0)+a,ey-1+((3-a)//2 if e<cx else a//2),q["eye"])
             if st==9 or (st==17 and f<3) or (st==18 and f>10) or half: r(e,ey,3,1,q["c"]); r(e-1,ey+1,5,1,q["eye"])
+    wear.spectacles(p,cx-7+(0,3,5)[turn],cx+6+(0,1,1)[turn],ey+1,((cx-11,cx-10+(0,3,5)[turn]),(cx+10+turn//2,cx+11)))
     r(cx-10+2*turn,hy+8,2,1,q["cheek"]); r(cx+8+turn//2,hy+8,2,1,q["cheek"]); cx+=2*turn
     my=hy+7; mc=q["m"]
     if mouth=="smile": r(cx-2,my+1,4,1,mc); p(cx-3,my,mc); p(cx+2,my,mc)
@@ -308,6 +314,7 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
     if mouth=="sad": r(cx-2,my+1,4,1,mc); p(cx-3,my+2,mc); p(cx+2,my+2,mc)
     cx-=2*turn
     # props
+    if st==25: nap=(cx-7,cx+6,ey+1)
     def raised(fr,left=False):
         px=[(bx+6-x if left else bx+15+x,by-5+y,k) for y,row in enumerate(WAVE[fr]) for x,k in enumerate(row) if k!="."]
         for X0,Y0,_ in px:   # 1px gap so the hand stays readable over the gills
@@ -395,6 +402,7 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
                 d=x*x+y*y
                 if d<=R*R+.5: p(X+x,Y+y,(214,238,250) if d>(R-1)**2 else tuple((a+3*v)//4 for a,v in zip(im.getpixel((X+x,Y+y)),(214,238,250))))
         if R>1: p(X-1,Y-1,WH)
+        wear.spectacles(p,*nap)   # the bubble grows behind the glasses
     if st==29:
         u=min(f,35-f); wh=(246,246,250)
         if u>1: r(cx-10,hy-4,2,2,wh)
@@ -403,7 +411,9 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
             r(2,2,19,11,wh); r(1,4,21,7,wh); r(4,1,15,13,wh)
             x=5+(f-5)//4; y=6+(f//5)%2; a=(240,140,84); r(x+2,y,5,3,a); p(x+7,y+1,a); r(x,y-1+(f//2)%2,1,2,a); r(x,y+2-(f//2)%2,1,2,a); p(x+1,y+1,a); p(x+6,y,K)
     if st==20 and f<8:
-        am=(255,214,110); r(cx,hy-12,2,5,am); r(cx,hy-6,2,2,am)
+        am=(255,214,110)
+        if wear.worn("head"): r(cx-1,hy-13,4,9,wear.FRAME)   # or it is lost on a hat
+        r(cx,hy-12,2,5,am); r(cx,hy-6,2,2,am)
     if st==21 and f<25:
         for i in range(3):   # stars circle the head, dimmer behind it
             a=f*.42+i*2.094; x,y=cx+12*math.cos(a),hy-4+2.4*math.sin(a); c=(255,222,110) if math.sin(a)>0 else (176,150,84)

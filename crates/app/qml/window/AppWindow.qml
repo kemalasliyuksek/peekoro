@@ -28,6 +28,14 @@ Window {
             icon: ["#########", "#.......#", "#.##.##.#", "#.......#", "#.##.##.#", "#.......#", "#########"]
         },
         {
+            name: "wardrobe",
+            title: App.words.wardrobe,
+            line: App.words.line_wardrobe,
+            about: App.words.about_wardrobe,
+            acts: ["look"],
+            icon: ["....#....", "...###...", "..#####..", ".#######.", ".#######.", "#########", "#.#.#.#.#", "#########"]
+        },
+        {
             name: "computer",
             group: App.words.group_watch,
             title: App.words.computer,
@@ -189,6 +197,10 @@ Window {
         target: App.pet
         function onLanguageChosen() {
             translating.restart();
+        }
+        function onWornChanged() {
+            if (window.visible)
+                peeko.perform(["giggle"]);
         }
     }
     SequentialAnimation {

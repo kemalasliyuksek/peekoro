@@ -28,6 +28,7 @@ fn main() {
             "qml/Said.qml",
             "qml/Tail.qml",
             "qml/Whisper.qml",
+            "qml/Worn.qml",
             edge_window,
         ]
         .map(String::from),
@@ -44,17 +45,17 @@ fn main() {
         .build();
 }
 
-/// Those of the app itself and those of every theme, which has a folder of its own.
+/// Those of the app itself, those of every theme and those of everything Peeko wears.
 fn pictures(folder: &str) -> Vec<String> {
-    let mut themes: Vec<String> = std::fs::read_dir(folder)
+    let mut folders: Vec<String> = std::fs::read_dir(folder)
         .unwrap()
         .map(|entry| entry.unwrap())
         .filter(|entry| entry.path().is_dir())
         .map(|entry| format!("{folder}/{}", entry.file_name().display()))
         .collect();
-    themes.sort();
-    let themed = themes.iter().flat_map(|theme| files(theme, ".png"));
-    files(folder, ".png").into_iter().chain(themed).collect()
+    folders.sort();
+    let inside = folders.iter().flat_map(|folder| pictures(folder));
+    files(folder, ".png").into_iter().chain(inside).collect()
 }
 
 fn files(folder: &str, ending: &str) -> Vec<String> {

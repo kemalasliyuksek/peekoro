@@ -2,6 +2,7 @@
 import math
 from PIL import Image
 import agents
+import wear
 from agents import EDGE, between, ease
 from poses import CX, GY, H, WAVE
 
@@ -148,15 +149,25 @@ def larger(im):
 
 def turned(s, angle, x, y, middle):
     """Peeko as it is, turned clockwise around its middle, which comes to x, y."""
-    big = larger(larger(s.im.crop((0, 0, EDGE, GY)))).load()
+    pictures = [s.im.crop((0, 0, EDGE, GY))]
+    if wear.WORN:  # what it wears turns on its own, or its edge would depend on the colours of Peeko
+        with wear.wearing():
+            pictures.insert(0, Scene(s.q, s.bg, s.gr, **s.pose).im.crop((0, 0, EDGE, GY)))
+        bare, own = pictures[0].load(), pictures[1].load()
+        for j in range(GY):
+            for i in range(EDGE):
+                if own[i, j] == bare[i, j]:
+                    own[i, j] = s.bg
+    pictures = [larger(larger(picture)).load() for picture in pictures]
     s.clear()
     cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
     for j in range(GY):
         for i in range(EDGE):
             u, v = i + 0.5 - x, j + 0.5 - y
             a, b = int((middle[0] + u * cos + v * sin) * 4), int((middle[1] - u * sin + v * cos) * 4)
-            if 0 <= a < EDGE * 4 and 0 <= b < GY * 4 and big[a, b] != s.bg:
-                s.im.putpixel((i, j), big[a, b])
+            for big in pictures:
+                if 0 <= a < EDGE * 4 and 0 <= b < GY * 4 and big[a, b] != s.bg:
+                    s.im.putpixel((i, j), big[a, b])
 
 
 def ring(s, x, y, r, colour, fill=None, behind=False):

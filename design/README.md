@@ -16,6 +16,8 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `stage.py`: what acts with things in them share: telling them frame by frame, holding, throwing, turning, waving
 - `pastimes.py`: bubbles, a paper plane, a butterfly, a sneeze, a ball, a console game, a book, a somersault and a telescope
 - `hobbies.py`: painting, a magic hat, a kite, a skipping rope, a ukulele, cocoa, a Peeko of snow, tag with the robot fish and the plant
+- `wear.py`: what Peeko can wear, for each of the four ways it is drawn
+- `wardrobe.py`: the things it wears as layers, their check and their GIFs (`show`)
 - `chat.py`: thinking about a question, having an answer or none, and talking
 - `themes.py`: the palettes of the themes, and the colours of the app around them
 - `export_sprites.py`: writes the images of every theme, the click shapes and the colours the app uses
@@ -66,6 +68,17 @@ What Peeko plays with keeps its own colours (fish, coin, umbrella, water), and s
 When the theme changes, the new colours appear above the old ones, with Peeko in the middle of whatever it does.
 
 To add one: put it into `PETS` and `SHADES` in `themes.py`, run `export_sprites.py` and `icon.py`, and add it to `Colour` in `crates/core/src/settings.rs` in the same order, with its name in every language.
+
+## Things to wear
+
+Peeko can wear one thing on the head, one on the face and one around the neck. `wear.py` draws them wherever Peeko is drawn (from the front, from the side, around the edge, turning), so every act has them without knowing. `wardrobe.py` takes the difference to the bare picture as a layer: one for each thing, for all themes and together with everything in the other places. The app shows them above its own sheets (`Worn.qml`), and a click on a hat is one on Peeko (`hats.rs`).
+
+- An act that needs the place itself is in `OFF`: what is there hops off, dissolves, and comes back the same way.
+- What sits on one side stays on that side of Peeko. Walking to the left is a mirrored picture, so it has a layer of its own (`walk_left`).
+- Nothing covers the eyes or the mouth, and nothing red goes around the neck: there it looks like blood.
+- It has to stand out in every theme and on light and dark ground.
+
+To add one: draw it in `wear.py` and add it to `ITEMS`, run `wardrobe.py`, which stops when a layer does not fit, then `wardrobe.py show`, and look at every picture in which it turns. After Kemal's OK run `wardrobe.py export`, and add it to `Wear` and its choices in `crates/core/src/settings.rs`, to the list in `Sections.qml` in the same order, and its name to every language. The layers are made from the sheets, so export them anew after changing any drawing of Peeko.
 
 ## Transitions
 

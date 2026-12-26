@@ -226,6 +226,39 @@ Item {
         }
     }
     Section {
+        name: "wardrobe"
+
+        Card {
+            OptionLine {
+                key: "wears_head"
+                kind: "clothes"
+                things: ["", "beanie", "straw_hat", "crown", "flower"]
+                height: 92
+            }
+            OptionLine {
+                key: "wears_face"
+                kind: "clothes"
+                things: ["", "glasses", "monocle"]
+                height: 92
+            }
+            OptionLine {
+                key: "wears_neck"
+                kind: "clothes"
+                things: ["", "scarf", "bow_tie"]
+                height: 92
+                last: true
+            }
+        }
+        Phrase {
+            x: 2
+            width: parent.width - 4
+            wrapMode: Text.WordWrap
+            text: App.words.more_wardrobe
+            color: App.note
+            font.pixelSize: 12
+        }
+    }
+    Section {
         name: "computer"
 
         Card {

@@ -68,6 +68,19 @@ impl Colour {
     }
 }
 
+/// What Peeko can wear. One thing on the head, one on the face and one around the neck.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wear {
+    Beanie,
+    StrawHat,
+    Crown,
+    Flower,
+    Glasses,
+    Monocle,
+    Scarf,
+    BowTie,
+}
+
 /// When it has a tip if there is nothing else to say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tips {
@@ -162,6 +175,24 @@ const COLOUR: &Choices<Colour> = &[
     (Colour::Mint, "mint", "value-mint"),
     (Colour::Ocean, "ocean", "value-ocean"),
     (Colour::Coal, "coal", "value-coal"),
+];
+/// The names are those of the folders with their drawings, see `ITEMS` in `design/wear.py`.
+const HEAD: &Choices<Option<Wear>> = &[
+    (None, "none", "value-nothing"),
+    (Some(Wear::Beanie), "beanie", "value-beanie"),
+    (Some(Wear::StrawHat), "straw_hat", "value-straw_hat"),
+    (Some(Wear::Crown), "crown", "value-crown"),
+    (Some(Wear::Flower), "flower", "value-flower"),
+];
+const FACE: &Choices<Option<Wear>> = &[
+    (None, "none", "value-nothing"),
+    (Some(Wear::Glasses), "glasses", "value-glasses"),
+    (Some(Wear::Monocle), "monocle", "value-monocle"),
+];
+const NECK: &Choices<Option<Wear>> = &[
+    (None, "none", "value-nothing"),
+    (Some(Wear::Scarf), "scarf", "value-scarf"),
+    (Some(Wear::BowTie), "bow_tie", "value-bow_tie"),
 ];
 const TIPS: &Choices<Tips> = &[
     (Tips::Never, "never", "value-off"),
@@ -296,10 +327,13 @@ pub enum Setting {
     Breaks,
     PlaysHidden,
     OpensWith,
+    WearsHead,
+    WearsFace,
+    WearsNeck,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 36] = [
+    pub const ALL: [Setting; 39] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -336,6 +370,9 @@ impl Setting {
         Setting::Breaks,
         Setting::PlaysHidden,
         Setting::OpensWith,
+        Setting::WearsHead,
+        Setting::WearsFace,
+        Setting::WearsNeck,
     ];
 
     /// Its name in the file.
@@ -377,6 +414,9 @@ impl Setting {
             Setting::Breaks => "breaks",
             Setting::PlaysHidden => "plays_hidden",
             Setting::OpensWith => "opens_with",
+            Setting::WearsHead => "wears_head",
+            Setting::WearsFace => "wears_face",
+            Setting::WearsNeck => "wears_neck",
         }
     }
 
@@ -418,6 +458,9 @@ impl Setting {
             Setting::Breaks => "set-breaks",
             Setting::PlaysHidden => "set-plays_hidden",
             Setting::OpensWith => "set-opens_with",
+            Setting::WearsHead => "set-wears_head",
+            Setting::WearsFace => "set-wears_face",
+            Setting::WearsNeck => "set-wears_neck",
         })
     }
 
@@ -463,6 +506,9 @@ impl Setting {
             | Setting::ShowsMusic
             | Setting::PlaysHidden => names(SWITCH),
             Setting::OpensWith => names(OPENS),
+            Setting::WearsHead => names(HEAD),
+            Setting::WearsFace => names(FACE),
+            Setting::WearsNeck => names(NECK),
         }
     }
 }
@@ -519,6 +565,9 @@ pub struct Settings {
     pub plays_hidden: bool,
     /// The page the panel opens with. Without one it is the last.
     pub opens_with: Option<Page>,
+    pub head: Option<Wear>,
+    face: Option<Wear>,
+    neck: Option<Wear>,
     /// What the panel shows. Not a [`Setting`], since it has no list of choices.
     pub layout: Layout,
 }
@@ -558,6 +607,9 @@ impl Default for Settings {
             breaks: None,
             plays_hidden: true,
             opens_with: None,
+            head: None,
+            face: None,
+            neck: None,
             layout: Layout::default(),
         }
     }
@@ -584,6 +636,12 @@ impl Settings {
     /// Seconds at the computer after which it reminds the user of a break.
     pub fn break_every(&self) -> Option<u64> {
         self.breaks.map(|minutes| u64::from(minutes) * 60)
+    }
+
+    /// The folders with what it wears, from the lowest layer to the highest. Empty for nothing.
+    pub fn worn(&self) -> [&'static str; 3] {
+        [(NECK, self.neck), (HEAD, self.head), (FACE, self.face)]
+            .map(|(choices, thing)| thing.map_or("", |_| choices[find(choices, thing)].1))
     }
 
     pub fn cpu_limit(&self) -> f32 {
@@ -639,6 +697,9 @@ impl Settings {
             Setting::ShowsMusic => Text::new(SWITCH[find(SWITCH, self.shows_music)].2),
             Setting::PlaysHidden => Text::new(SWITCH[find(SWITCH, self.plays_hidden)].2),
             Setting::OpensWith => Text::new(OPENS[find(OPENS, self.opens_with)].2),
+            Setting::WearsHead => Text::new(HEAD[find(HEAD, self.head)].2),
+            Setting::WearsFace => Text::new(FACE[find(FACE, self.face)].2),
+            Setting::WearsNeck => Text::new(NECK[find(NECK, self.neck)].2),
             Setting::Breaks => {
                 let words = Text::new(BREAKS[find(BREAKS, self.breaks)].2);
                 self.breaks.into_iter().fold(words, |w, n| w.number("n", n))
@@ -758,6 +819,9 @@ impl Settings {
             Setting::Breaks => put(&mut self.breaks, read(BREAKS, value)),
             Setting::PlaysHidden => put(&mut self.plays_hidden, read(SWITCH, value)),
             Setting::OpensWith => put(&mut self.opens_with, read(OPENS, value)),
+            Setting::WearsHead => put(&mut self.head, read(HEAD, value)),
+            Setting::WearsFace => put(&mut self.face, read(FACE, value)),
+            Setting::WearsNeck => put(&mut self.neck, read(NECK, value)),
         }
     }
 
@@ -812,6 +876,9 @@ impl Settings {
             Setting::ShowsMusic => self.shows_music.to_string(),
             Setting::PlaysHidden => self.plays_hidden.to_string(),
             Setting::OpensWith => format!("\"{}\"", OPENS[find(OPENS, self.opens_with)].1),
+            Setting::WearsHead => format!("\"{}\"", HEAD[find(HEAD, self.head)].1),
+            Setting::WearsFace => format!("\"{}\"", FACE[find(FACE, self.face)].1),
+            Setting::WearsNeck => format!("\"{}\"", NECK[find(NECK, self.neck)].1),
             Setting::Breaks => format!("\"{}\"", BREAKS[find(BREAKS, self.breaks)].1),
         }
     }
@@ -821,6 +888,7 @@ impl Settings {
 mod tests {
     use super::*;
     use crate::layout::Piece;
+    use crate::pet::Sheet;
     use crate::shapes::SHEETS;
     use crate::words::Words;
 
@@ -900,6 +968,37 @@ mod tests {
         for theme in themes {
             assert_eq!(drawings(theme), drawings("rose"), "{theme}");
         }
+    }
+
+    #[test]
+    fn everything_to_wear_has_its_drawings_and_its_place_in_the_window() {
+        let app = concat!(env!("CARGO_MANIFEST_DIR"), "/../app");
+        let window = std::fs::read_to_string(format!("{app}/qml/window/Sections.qml")).unwrap();
+        for choices in [HEAD, FACE, NECK] {
+            // The window shows them by the names of their folders, in the order of the choices
+            let things: Vec<_> = choices.iter().map(|c| c.0.map_or("", |_| c.1)).collect();
+            assert!(
+                window.contains(&format!("things: {things:?}")),
+                "{things:?}"
+            );
+            for thing in things.into_iter().filter(|thing| !thing.is_empty()) {
+                let has = |sheet: &str| {
+                    let file = format!("{app}/assets/worn/{thing}/{sheet}.png");
+                    assert!(std::path::Path::new(&file).exists(), "{file}");
+                };
+                for (mood, sheet) in SHEETS {
+                    has(&format!("{}-{}", mood.name(), sheet.name()));
+                    if sheet == Sheet::Walk {
+                        has(&format!("{}-walk_left", mood.name()));
+                    }
+                }
+            }
+        }
+        let mut settings = Settings::default();
+        assert_eq!(settings.worn(), ["", "", ""]);
+        settings.choose(Setting::WearsFace, 2);
+        settings.choose(Setting::WearsNeck, 1);
+        assert_eq!(settings.worn(), ["scarf", "", "monocle"]);
     }
 
     #[test]

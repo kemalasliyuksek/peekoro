@@ -1,7 +1,8 @@
 """Peeko and the robot fish that stands for AI agents, and the bowl that stands for their limits."""
 import math
 from PIL import Image
-from poses import CX, GY, H, W
+from poses import CX, GY, H, W, cell
+import wear
 import weather
 
 STEEL, STEEL_L, STEEL_D = (168, 178, 202), (222, 228, 242), (104, 114, 146)
@@ -27,7 +28,11 @@ class Scene(weather.Scene):
         self.im.paste(gr, (0, GY, EDGE, H))
         self.im.paste(narrow, (0, 0))
         self.ground = [(15 + self.pose["dx"], 38 + self.pose["dx"])]  # what has a shadow
-        solid = [[self.im.getpixel((x, y)) != bg for x in range(EDGE)] for y in range(GY)]
+        bare = narrow
+        if wear.WORN:  # what it wears hides nothing more: the app draws it above the same picture
+            with wear.wearing():
+                bare = cell(q, 31, 0, bg, gr, sit=self.pose)
+        solid = [[x < W and bare.getpixel((x, y)) != bg for x in range(EDGE)] for y in range(GY)]
 
         def covered(x, y):
             row, column = solid[y], [solid[j][x] for j in range(GY)]

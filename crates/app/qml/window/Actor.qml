@@ -53,6 +53,15 @@ Item {
                 }
             }
         }
+        Repeater {
+            model: 3
+            Worn {
+                sheet: "calm-" + actor.sheet
+                frame: actor.frame
+                wide: actor.wide * actor.pixel
+                pixel: actor.pixel
+            }
+        }
     }
     Timer {
         // All sheets begin and end alike, so it only ever changes there, but hurries to get there

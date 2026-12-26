@@ -1,5 +1,6 @@
 """What Peeko does about the weather: rain, snow, cold and heat."""
 import math
+import wear
 from poses import CX, GY, H, MORPHS, W, cell
 
 DROP, SPLASH, FLAKE = (120, 176, 240), (190, 220, 250), (240, 246, 255)
@@ -148,6 +149,10 @@ def snow(q, bg, gr):
             s.box(s.cx - 2 - pile, s.head - 1, 4 + 2 * pile, 1, FLAKE)
             if pile > 2:
                 s.box(s.cx - pile + 1, s.head - 2, 2 * pile - 3, 1, FLAKE)
+        if pile and wear.worn("head"):  # it stays on the hat instead
+            for x in range(s.cx - 2 - pile, s.cx + 2 + pile):
+                top = next(y for y in range(GY) if s.im.getpixel((x, y)) in wear.INKS.values() or y >= s.head)
+                s.box(x, top - (pile > 2), 1, 1 + (pile > 2), FLAKE)
         if 42 <= f < 49:
             for i in range(8):
                 d = (f - 41) * 2.2 + i % 3

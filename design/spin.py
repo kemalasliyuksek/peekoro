@@ -1,6 +1,7 @@
 """Peeko chases its tail: turns on the spot while the tail stays just out of reach."""
 import math
 from PIL import Image
+import wear
 from poses import BG, BODY, CX, GR, GY, H, HEAD, WH, W
 
 WRAP = 118  # how far the tail reaches around the body, in degrees
@@ -112,10 +113,16 @@ def spin(q, turn, f=0, bg=BG, gr=GR, bend=1):
     if z < 1:  # fin along the back
         bx, bz = around(180, 5)
         r(CX - 1 + bx, by, 2, 5, q["g2"])
+    side, near = head(-48, 10)
+    wear.hat_turning(p, hx, top, side, near > 0, False)
     for y, row in enumerate(HEAD):
         for x, k in enumerate(row + row[::-1]):
             if k != ".":
                 p(hx + x, top + y, q[k])
+    ahead, near = around(0, 6)
+    wear.collar(p, hx + 3, top + 11, 16, round(CX - 1 + ahead), near / 6)
+    side, near = head(-48, 10)
+    wear.hat_turning(p, hx, top, side, near > 0, True)
     for side in (-1, 1):  # eyes and cheeks slide around the head
         x, z = head(37 * side, 11)
         if z > 1:
@@ -127,6 +134,7 @@ def spin(q, turn, f=0, bg=BG, gr=GR, bend=1):
         x, z = head(58 * side, 11)
         if z > 1:
             r(hx + 10 + x, top + 8, 2, 1, q["cheek"])
+    wear.spectacles_turning(p, hx + 11, top + 5, [head(37 * side, 11) for side in (-1, 1)])
     x, z = head(0, 11)
     if z > 2:
         w = 6 if z > 7 else 4

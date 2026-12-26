@@ -16,6 +16,7 @@ import pastimes
 import poses
 import stretch
 import themes
+import wear
 import weather
 from edge_peek import E, EH, edge
 from poses import GY, H, MORPHS, SWEAT, W, cell, flush, walk
@@ -84,6 +85,7 @@ def chatting(name, hot=False, alone=False):
 
 
 def in_hand(name, hot=False):
+    agents.Scene.alone = False  # or its legs, which are drawn like a toy, are left out
     return [on_ground(frame, ground) for frame, ground in held.SHEETS[name](MORPHS[0], KEY, KEY, hot)]
 
 
@@ -226,9 +228,10 @@ def turning(pose=0):
 
 def arriving(pose=0):
     """From walking left to facing us. The tail passes behind the body to its other side."""
+    with wear.mirrored():
+        turned = [flipped(standing(pose, 0, turn=2, tail=0.7)), flipped(standing(pose, 0, turn=1, tail=0.35))]
     return [
-        flipped(standing(pose, 0, turn=2, tail=0.7)),
-        flipped(standing(pose, 0, turn=1, tail=0.35)),
+        *turned,
         standing(pose, 0, tail=0.35),
         standing(pose, 0, tail=0.7),
     ]

@@ -5,6 +5,7 @@ use std::time::Duration;
 use crate::acts::{Act, Dice, Games, Outside, SLEEPY, fidgets, reactions};
 use crate::carry::{Carry, SWING};
 use crate::corners::{self, Corner};
+use crate::hats::boxes;
 use crate::plant::{Plant, STAGES};
 use crate::presence::{Goal, Presence, Timing};
 use crate::settings::{Energy, Settings};
@@ -1475,10 +1476,17 @@ impl Pet {
         }
         let sprite = self.sprite();
         let (width, _) = sprite.sheet.size();
+        let hat = self.settings.head.and_then(|hat| {
+            let boxes = boxes(hat, sprite.mood, sprite.sheet, sprite.mirrored);
+            let [x, y, w, h] = boxes.get(sprite.frame)?.map(i32::from);
+            Some((x, y, w, h))
+        });
         let mut rects: Vec<Rect> = sprite
             .shapes()
             .iter()
-            .map(|&(x, y, w, h)| {
+            .copied()
+            .chain(hat)
+            .map(|(x, y, w, h)| {
                 let x = if sprite.mirrored { width - x - w } else { x } + sprite.x;
                 (x, y + sprite.y, w.min(STAGE_WIDTH - x), h)
             })
@@ -1497,6 +1505,7 @@ impl Pet {
 mod tests {
     use super::*;
     use crate::acts::games;
+    use crate::settings::Wear;
 
     const FRAME: Duration = Duration::from_millis(16);
 
@@ -2876,6 +2885,41 @@ mod tests {
                 .iter()
                 .any(|&(x, top, w, h)| x + w == STAGE_WIDTH && (top..top + h).contains(&y));
             assert!(covered, "row {y}");
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_hat_is_one_on_peeko() {
+        let area = |pet: &Pet| {
+            let shape = pet.shape();
+            let inside = |x, y| {
+                let mut rects = shape.iter();
+                rects.any(|&(l, t, w, h)| (l..l + w).contains(&x) && (t..t + h).contains(&y))
+            };
+            let all = (0..STAGE_WIDTH).flat_map(|x| (0..STAGE_HEIGHT).map(move |y| (x, y)));
+            all.filter(|&(x, y)| inside(x, y)).count()
+        };
+        // The crown and the flower stand between the gills, where a click counts anyway
+        for hat in [Wear::Beanie, Wear::StrawHat] {
+            let mut pet = out();
+            let bare = area(&pet);
+            let mut settings = Settings::default();
+            settings.head = Some(hat);
+            pet.configure(settings);
+            assert!(area(&pet) > bare, "{hat:?}");
+            valid(&pet);
+            pet.close();
+            while pet.is_visible() {
+                pet.tick(FRAME);
+                valid(&pet);
+            }
+        }
+        for (mood, sheet) in SHEETS {
+            for mirrored in [false, true] {
+                let boxes = boxes(Wear::StrawHat, mood, sheet, mirrored);
+                let whole = boxes.is_empty() || boxes.len() == frames(mood, sheet).len();
+                assert!(whole, "{sheet:?}");
+            }
         }
     }
 

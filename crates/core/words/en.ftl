@@ -409,6 +409,9 @@ set-shows_music = Show what is playing
 set-breaks = Remind me of breaks
 set-plays_hidden = Play at the edge
 set-opens_with = Open the panel with
+set-wears_head = On my head
+set-wears_face = On my face
+set-wears_neck = Around my neck
 
 value-button = the button
 value-outside = a click elsewhere
@@ -445,6 +448,14 @@ value-no_limit = no limit
 value-budget = { $n } dollars
 value-minutes = { $n } min
 value-last = the last tab
+value-beanie = beanie
+value-straw_hat = straw hat
+value-crown = crown
+value-flower = daisy
+value-glasses = glasses
+value-monocle = monocle
+value-scarf = scarf
+value-bow_tie = bow tie
 
 ## Fixed texts of the bubble
 
@@ -583,6 +594,10 @@ page-move_up = Move up: %1
 page-move_down = Move down: %1
 page-more_sides = The upper one stands to the left of the price, the lower one to the right.
 page-more_panel = What your computer does not have stays off the panel. Agents, rates and the weather are here once you turn them on.
+page-wardrobe = Wardrobe
+page-line_wardrobe = What suits me?
+page-about_wardrobe = One for my head, one for my face, one for my neck. I put on what you pick at once.
+page-more_wardrobe = Sometimes I need the spot myself, for headphones or a warm scarf. Then I take yours off for a while.
 page-line_computer = I tell you when something gets hot.
 page-about_computer = I look at the processor, the graphics card, the fans and how much goes over the network, never at what. None of it needs the internet.
 page-line_weather = My umbrella is ready.

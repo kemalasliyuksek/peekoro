@@ -80,11 +80,13 @@ def edge(q,f,bg=BG,scene=True,e=None,hot=False,heat=None,shake=0,shut=False,gaze
                         p(gx+n1*2,gy+n2*2,q["g2"])
                 for gx,gy in pts: p(gx,gy,q["g"]); p(gx+n1,gy+n2,q["g"])
                 p(pts[-1][0]+sd*.6,pts[-1][1]-1,q["g2"])
+        wear.neck_at_the_edge(p,cx,cy,th)
         was=im.copy(); sprite(HEAD,cx,cy,th,SPH)
         sh=tuple(int(v*.86) for v in q["d"])   # shadow where the head overlaps the tail
         for x in range(E):
             col=[y for y in range(EH) if im.getpixel((x,y))!=was.getpixel((x,y))]
             if col and col[0]>0 and was.getpixel((x,col[0]-1)) in(tc,q["g2"],q["g"]) and x>cx-6: p(x,col[0]-1,sh)
+        wear.hat_at_the_edge(p,cx,cy,th,E,EH)
         for u in(-6.5,6.5):   # eyes stay upright blocks, only their places tilt
             x,y=rot(cx,cy,th,u,-.5); x,y=round(x)+gaze[0],round(y)+gaze[1]
             if shut:   # squeezed
@@ -99,6 +101,13 @@ def edge(q,f,bg=BG,scene=True,e=None,hot=False,heat=None,shake=0,shut=False,gaze
                     for j in(-1,0,1): p(x+i,y+j,q["eye"])
                 p(x-1,y-1,WH)
             x,y=rot(cx,cy,th,u*1.32,2.4); p(x,y,q["cheek"]); p(x-1,y,q["cheek"])
+        if wear.worn("face"):
+            (a_,b_),(c_,d_)=((round(v) for v in rot(cx,cy,th,u,-.5)) for u in(-6.5,6.5))
+            if wear.worn("face")=="glasses":
+                for i in range(4,c_-a_-3): p(a_+i,b_-1+(d_-b_)*i/(c_-a_),wear.FRAME)
+            for x,y,own in((a_,b_,not wear.MIRRORED[0]),(c_,d_,wear.MIRRORED[0])):
+                if own or wear.worn("face")=="glasses": wear.lens(p,x,y,wear.worn("face"))
+                if own and wear.worn("face")=="monocle": wear.chain(p,x,y)
         x,y=rot(cx,cy,th,0,1.7); x,y=round(x),round(y)
         if hot:
             for a_ in range(5): p(x-2+a_,y+(a_+int(f)//3)%2,q["m"])
