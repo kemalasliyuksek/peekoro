@@ -782,124 +782,124 @@ Item {
 
             visible: !panel.settingsShown
             width: parent.width
-            // Only the weather makes the panel taller
-            height: current === "weather" ? weather.height : Math.max(computer.height, panel.pet.agentsShown ? others.height : 0, panel.pet.ratesShown ? money.height : 0)
-            Page {
-                id: computer
+            height: current === "weather" ? weather.height : current === "agents" ? others.height : current === "rates" ? money.height : computer.height
 
-                current: pages.current === "computer"
+            Item {
+                width: parent.width
+                // The panel is still growing or shrinking around the pages
+                height: Math.max(0, panel.height - content.y - pages.y - 3 * panel.p)
+                clip: true
 
-                Reading {
-                    name: "CPU"
-                    part: "cpu"
-                    value: panel.pet.cpu
-                    temperature: panel.pet.cpuTemp
-                    alarming: panel.pet.cpuHot
-                }
-                Reading {
-                    name: "iGPU"
-                    part: "igpu"
-                    value: panel.pet.integrated
-                    temperature: panel.pet.integratedTemp
-                }
-                Reading {
-                    name: panel.pet.gpuLabel
-                    // Looking would wake it
-                    part: panel.pet.gpuAsleep ? "" : "gpu"
-                    value: panel.pet.gpu
-                    temperature: panel.pet.gpuTemp
-                    alarming: panel.pet.gpuHot
-                    instead: panel.pet.gpuAsleep ? panel.words.asleep : ""
-                }
-                Reading {
-                    name: "RAM"
-                    part: "ram"
-                    value: panel.pet.ram
-                }
-                Reading {
-                    name: panel.words.battery
-                    value: panel.pet.battery
-                }
-            }
-            Page {
-                id: others
+                Page {
+                    id: computer
 
-                current: pages.current === "agents"
+                    current: pages.current === "computer"
 
-                Repeater {
-                    model: panel.pet.agentFolders.length
-                    Agent {}
-                }
-                Label {
-                    visible: text !== ""
-                    height: 17
-                    verticalAlignment: Text.AlignVCenter
-                    text: panel.pet.agentsNote
-                    color: panel.soft
-                }
-                Repeater {
-                    model: panel.pet.limitNames.length
                     Reading {
-                        required property int index
-
-                        name: panel.pet.limitNames[index] ?? ""
-                        value: Number(panel.pet.limitValues[index] ?? -1)
-                        alarming: value >= 90
-                        note: panel.moment(panel.pet.limitResets[index] ?? "")
+                        name: "CPU"
+                        part: "cpu"
+                        value: panel.pet.cpu
+                        temperature: panel.pet.cpuTemp
+                        alarming: panel.pet.cpuHot
+                    }
+                    Reading {
+                        name: "iGPU"
+                        part: "igpu"
+                        value: panel.pet.integrated
+                        temperature: panel.pet.integratedTemp
+                    }
+                    Reading {
+                        name: panel.pet.gpuLabel
+                        // Looking would wake it
+                        part: panel.pet.gpuAsleep ? "" : "gpu"
+                        value: panel.pet.gpu
+                        temperature: panel.pet.gpuTemp
+                        alarming: panel.pet.gpuHot
+                        instead: panel.pet.gpuAsleep ? panel.words.asleep : ""
+                    }
+                    Reading {
+                        name: "RAM"
+                        part: "ram"
+                        value: panel.pet.ram
+                    }
+                    Reading {
+                        name: panel.words.battery
+                        value: panel.pet.battery
                     }
                 }
-            }
-            Page {
-                id: money
+                Page {
+                    id: others
 
-                current: pages.current === "rates"
+                    current: pages.current === "agents"
 
-                Repeater {
-                    model: panel.pet.rateNames.length
-                    Rate {}
-                }
-                Row {
-                    height: 17
-                    spacing: 4
-
+                    Repeater {
+                        model: panel.pet.agentFolders.length
+                        Agent {}
+                    }
                     Label {
+                        visible: text !== ""
                         height: 17
                         verticalAlignment: Text.AlignVCenter
-                        text: panel.pet.ratesNote
+                        text: panel.pet.agentsNote
                         color: panel.soft
-                        font.pixelSize: 11
+                    }
+                    Repeater {
+                        model: panel.pet.limitNames.length
+                        Reading {
+                            required property int index
+
+                            name: panel.pet.limitNames[index] ?? ""
+                            value: Number(panel.pet.limitValues[index] ?? -1)
+                            alarming: value >= 90
+                            note: panel.moment(panel.pet.limitResets[index] ?? "")
+                        }
+                    }
+                }
+                Page {
+                    id: money
+
+                    current: pages.current === "rates"
+
+                    Repeater {
+                        model: panel.pet.rateNames.length
+                        Rate {}
+                    }
+                    Row {
+                        height: 17
+                        spacing: 4
+
+                        Label {
+                            height: 17
+                            verticalAlignment: Text.AlignVCenter
+                            text: panel.pet.ratesNote
+                            color: panel.soft
+                            font.pixelSize: 11
+                        }
+                        Label {
+                            visible: source.visible
+                            height: 17
+                            verticalAlignment: Text.AlignVCenter
+                            text: panel.words.data_by
+                            color: panel.soft
+                            font.pixelSize: 11
+                        }
+                        Link {
+                            id: source
+
+                            visible: panel.pet.rateNames.length > 0
+                            text: "Frankfurter"
+                            target: "https://frankfurter.dev/"
+                        }
                     }
                     Label {
                         visible: source.visible
                         height: 17
                         verticalAlignment: Text.AlignVCenter
-                        text: panel.words.data_by
+                        text: panel.words.graph_about
                         color: panel.soft
                         font.pixelSize: 11
                     }
-                    Link {
-                        id: source
-
-                        visible: panel.pet.rateNames.length > 0
-                        text: "Frankfurter"
-                        target: "https://frankfurter.dev/"
-                    }
                 }
-                Label {
-                    visible: source.visible
-                    height: 17
-                    verticalAlignment: Text.AlignVCenter
-                    text: panel.words.graph_about
-                    color: panel.soft
-                    font.pixelSize: 11
-                }
-            }
-            Item {
-                width: parent.width
-                // The panel is still growing or shrinking around it
-                height: Math.min(weather.height, Math.max(0, panel.height - content.y - pages.y - 3 * panel.p))
-                clip: true
-
                 Page {
                     id: weather
 
