@@ -132,6 +132,8 @@ The cloud never comes or goes at once. When nobody waits for the thought any mor
 
 The bubble has only what Peeko says, with its tail at the mouth. Everything to read or to press is in the panel below, and Peeko stands on it: the shadow (row 41 of a pose) lies on its upper edge, so nothing is drawn below that row.
 
+Its pages are pictures at the top left: a screen, the robot fish, the coin and a cloud. The name of the open one stands at the right, beside the buttons, and gives way to the name of another while the pointer is on that.
+
 The panel opens as small as it can. Only the weather page is taller: now, the next 24 hours in steps of three, today in detail, and seven days. The panel grows once that page is chosen, and where the screen ends too soon Peeko moves up with it. The next time it opens with the first page again. The link to the source stands at the very bottom of the page and nowhere else in the panel.
 
 In a chat the user has a bubble of their own above Peeko's, in a dark colour nobody takes for Peeko's, with a smaller tail on the left. Both grow upwards. Once they no longer fit below the top of the screen their lines get longer, to the left, and only as much as needed.

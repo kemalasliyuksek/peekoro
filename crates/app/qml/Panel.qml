@@ -334,6 +334,8 @@ Item {
         property real pictureX: 0
         property real pictureY: 0
         property bool lit: false
+        /// Its colour below the pointer.
+        property color pointed: panel.bar
         signal pushed
 
         hoverEnabled: true
@@ -350,7 +352,7 @@ Item {
             y: button.pictureY * panel.p
             picture: button.picture
             cell: button.cell
-            tint: button.containsMouse || button.lit ? panel.bar : panel.soft
+            tint: button.lit ? panel.bar : button.containsMouse ? button.pointed : panel.soft
         }
     }
 
@@ -478,13 +480,12 @@ Item {
     component Tab: Label {
         id: tab
 
-        property bool current: false
         /// Its colour while nobody points at it.
         property color calm: panel.soft
         readonly property bool hovered: area.containsMouse
         signal pushed
 
-        color: current || hovered ? panel.bar : calm
+        color: hovered ? panel.bar : calm
         font.weight: Font.DemiBold
         height: 17
         verticalAlignment: Text.AlignVCenter
@@ -505,18 +506,22 @@ Item {
         }
     }
 
-    component PageTab: Tab {
+    component PageTab: HeadButton {
         id: leaf
 
-        required property string name
+        required property string page
         /// Its page has something to show.
         property bool on: true
-        readonly property int rank: panel.pet.tabs.indexOf(name)
+        readonly property int rank: panel.pet.tabs.indexOf(page)
 
-        x: tabs.shown.reduce((sum, tab) => tab.rank < rank ? sum + tab.width + tabs.spacing : sum, 0)
+        // No gaps, or the name would flicker on the way from one to the next
+        width: 10 * panel.p
+        x: tabs.shown.filter(tab => tab.rank < rank).length * width
         visible: on
-        current: pages.current === name
-        onPushed: pages.wanted = name
+        lit: pages.current === page
+        // Only the open one has the strong colour
+        pointed: panel.ink
+        onPushed: pages.wanted = page
 
         Behavior on x {
             enabled: panel.open
@@ -923,41 +928,77 @@ Item {
             Item {
                 id: tabs
 
-                /// Up to the first button.
-                readonly property real room: heads.x - content.x - 4
-                readonly property var shown: [first, second, third, fourth].filter(tab => tab.on)
-                // The words are longer in some languages and fonts
-                readonly property real spacing: Math.max(4, Math.min(11, (room - shown.reduce((sum, tab) => sum + tab.width, 0)) / Math.max(1, shown.length - 1)))
+                readonly property var leaves: [first, second, third, fourth]
+                readonly property var shown: leaves.filter(tab => tab.on)
+                /// The one whose name is there: below the pointer, or else the open one.
+                readonly property PageTab named: shown.find(tab => tab.containsMouse) ?? shown.find(tab => tab.lit) ?? null
 
                 visible: !panel.settingsShown
+                // At the height of the other buttons, and the first picture begins where the line below does
+                x: Math.round((content.x - first.pictureX * panel.p) * first.ratio) / first.ratio - content.x
+                y: -content.y
 
                 PageTab {
                     id: first
 
-                    name: "computer"
-                    text: panel.words.computer
+                    page: "computer"
+                    name: panel.words.computer
+                    picture: ["###########", "##.......##", "##.......##", "##.......##", "##.......##", "###########", "....###....", "..#######.."]
                 }
+                // The robot fish
                 PageTab {
                     id: second
 
-                    name: "agents"
+                    page: "agents"
                     on: panel.pet.agentsShown
-                    text: panel.words.agents
+                    name: panel.words.agents
+                    picture: ["....##.....", "....#......", "..######..#", ".########.#", "##..#######", "##..#######", ".########.#", "..######..#"]
                     onPushed: panel.pet.lookAtAgents()
                 }
                 PageTab {
                     id: third
 
-                    name: "rates"
+                    page: "rates"
                     on: panel.pet.ratesShown
-                    text: panel.words.rates
+                    name: panel.words.rates
+                    picture: ["..#####..", ".#######.", "###...###", "##..#..##", "##..#..##", "##..#..##", "###...###", ".#######.", "..#####.."]
                 }
                 PageTab {
                     id: fourth
 
-                    name: "weather"
+                    page: "weather"
                     on: panel.pet.sky !== ""
-                    text: panel.words.weather
+                    name: panel.words.weather
+                    picture: ["...###.....", "..#####....", "..#####.##.", ".##########", "###########", "###########", "###########", ".#########."]
+                }
+            }
+            Repeater {
+                model: tabs.leaves
+                Label {
+                    required property PageTab modelData
+
+                    x: tabs.x + tabs.shown.length * modelData.width + 4
+                    // Level with the pictures
+                    y: -1
+                    width: heads.x - content.x - 11 - x
+                    height: parent.height
+                    horizontalAlignment: Text.AlignRight
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    visible: !panel.settingsShown && opacity > 0
+                    opacity: tabs.named === modelData ? 1 : 0
+                    text: modelData.name
+                    color: modelData.lit ? panel.bar : panel.soft
+                    font.weight: Font.DemiBold
+                    // The button says it already
+                    Accessible.ignored: true
+
+                    Behavior on opacity {
+                        enabled: panel.open
+                        NumberAnimation {
+                            duration: 120
+                        }
+                    }
                 }
             }
             Label {
