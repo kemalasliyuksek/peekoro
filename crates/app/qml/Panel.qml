@@ -157,13 +157,15 @@ Item {
             }
         }
         Label {
-            width: 38
+            // A word needs more room than a number, and there is no temperature next to it
+            width: reading.instead !== "" ? 84 : 38
             horizontalAlignment: Text.AlignRight
             text: reading.instead || panel.words.percent.arg(reading.value)
             font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
         Label {
+            visible: reading.instead === ""
             width: 38
             horizontalAlignment: Text.AlignRight
             text: reading.note
