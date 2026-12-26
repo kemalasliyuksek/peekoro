@@ -285,7 +285,7 @@ Item {
     height: whole(tall)
     x: edge - width
     y: foot - height
-    opacity: shown && pet.talking ? 1 : 0
+    opacity: shown && pet.talking && !pet.held ? 1 : 0
     visible: opacity > 0
 
     Behavior on opacity {

@@ -541,6 +541,18 @@ impl Settings {
         f64::from(self.position) / 100.0
     }
 
+    /// The highest and the lowest place on the edge.
+    pub fn reach() -> (f64, f64) {
+        let Range(highest, lowest, _) = POSITION;
+        (f64::from(highest) / 100.0, f64::from(lowest) / 100.0)
+    }
+
+    /// The user has carried Peeko there. Between the steps of the arrows is fine too.
+    pub fn move_to(&mut self, anchor: f64) {
+        let (highest, lowest) = Self::reach();
+        self.position = (anchor.clamp(highest, lowest) * 100.0).round() as u8;
+    }
+
     /// Seconds at the computer after which it reminds the user of a break.
     pub fn break_every(&self) -> Option<u64> {
         self.breaks.map(|minutes| u64::from(minutes) * 60)
@@ -765,6 +777,16 @@ mod tests {
     use super::*;
     use crate::shapes::SHEETS;
     use crate::words::Words;
+
+    #[test]
+    fn remembers_where_it_was_carried() {
+        for (anchor, position) in [(0.0, 5), (0.618, 62), (1.0, 95)] {
+            let mut settings = Settings::default();
+            settings.move_to(anchor);
+            assert_eq!(settings.position, position);
+            assert_eq!(Settings::parse(&settings.to_text()), settings);
+        }
+    }
 
     #[test]
     fn every_value_survives_being_written_down() {

@@ -31,7 +31,7 @@ Item {
     /// The height it has or is about to have.
     readonly property real goal: Math.ceil(content.room / p) * p
     // It never opens with the weather, which is the tallest page
-    onVisibleChanged: if (!visible && pages.wanted === "weather") pages.wanted = "computer"
+    onVisibleChanged: if (!visible && !pet.held && pages.wanted === "weather") pages.wanted = "computer"
 
     property real tall: content.room
     /// Fully there. What changes from now on is seen.

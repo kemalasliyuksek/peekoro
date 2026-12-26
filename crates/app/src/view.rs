@@ -21,7 +21,7 @@ use peekoro_core::memory::{Change, Notes};
 use peekoro_core::music::{Music, Player, Press as MusicPress, State};
 use peekoro_core::news::Reporter;
 use peekoro_core::pet::{GROUND, Mood, Pet, STAGE_HEIGHT, STAGE_WIDTH, Sheet, peek_reach};
-use peekoro_core::placement::top_margin;
+use peekoro_core::placement::{anchor_at, top_margin};
 use peekoro_core::plant::Plant;
 use peekoro_core::rates::{self, Rates, written_change};
 use peekoro_core::research::Inquiry;
@@ -195,6 +195,8 @@ pub mod ffi {
         /// The fixed texts by their names.
         #[qproperty(QMap_QString_QVariant, words, READ, NOTIFY)]
         #[qproperty(bool, talking, READ, NOTIFY)]
+        /// The user has Peeko by the head and drags it along the edge.
+        #[qproperty(bool, held, READ, NOTIFY)]
         #[qproperty(QString, line, READ, NOTIFY)]
         #[qproperty(i32, cpu, READ, NOTIFY)]
         #[qproperty(i32, cpu_temp, READ, NOTIFY)]
@@ -335,6 +337,18 @@ pub mod ffi {
         #[qinvokable]
         fn click(self: Pin<&mut Self>);
 
+        /// Takes hold of Peeko. Returns whether it could be caught.
+        #[qinvokable]
+        fn grab(self: Pin<&mut Self>) -> bool;
+
+        /// Tells it how far the hand has moved, in sprite pixels.
+        #[qinvokable]
+        fn carry(self: Pin<&mut Self>, pixels: f64);
+
+        /// Lets go of it. It lives here from now on.
+        #[qinvokable]
+        fn let_go(self: Pin<&mut Self>, anchor: f64);
+
         #[qinvokable]
         fn close(self: Pin<&mut Self>);
 
@@ -463,6 +477,10 @@ pub mod ffi {
             below: i32,
             anchor: f64,
         ) -> i32;
+
+        /// The other way round, kept within reach.
+        #[qinvokable]
+        fn anchor_at(&self, screen_height: i32, window_height: i32, below: i32, top: f64) -> f64;
     }
 
     impl cxx_qt::Threading for PetView {}
@@ -500,6 +518,7 @@ pub struct PetViewRust {
     preparing: bool,
     words: QMap<QMapPair_QString_QVariant>,
     talking: bool,
+    held: bool,
     line: QString,
     /// Readings are -1 when unknown.
     cpu: i32,
@@ -1045,6 +1064,7 @@ impl Default for PetViewRust {
             preparing: false,
             words: pages(&language),
             talking: false,
+            held: false,
             line: QString::default(),
             cpu: -1,
             cpu_temp: -1,
@@ -1199,6 +1219,24 @@ impl ffi::PetView {
 
     fn click(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().pet.click();
+        self.publish();
+    }
+
+    fn grab(mut self: Pin<&mut Self>) -> bool {
+        let caught = self.as_mut().rust_mut().pet.grab();
+        self.publish();
+        caught
+    }
+
+    fn carry(mut self: Pin<&mut Self>, pixels: f64) {
+        self.as_mut().rust_mut().pet.carry(pixels as f32);
+    }
+
+    fn let_go(mut self: Pin<&mut Self>, anchor: f64) {
+        self.as_mut().rust_mut().pet.let_go();
+        let mut settings = self.settings;
+        settings.move_to(anchor);
+        self.as_mut().apply(settings);
         self.publish();
     }
 
@@ -1874,12 +1912,14 @@ impl ffi::PetView {
                 .into_iter()
                 .flat_map(|(x, y, w, h)| [x, y, w, h])
                 .collect();
-            let bubble = if self.pet.is_out() || self.pet.is_whispering() {
+            // In the hand there is only Peeko
+            let out = self.pet.is_out() && !self.pet.is_held();
+            let bubble = if out || self.pet.is_whispering() {
                 self.bubble.clone()
             } else {
                 QRectF::default()
             };
-            let (panel, asking, cards, apps) = if self.pet.is_out() {
+            let (panel, asking, cards, apps) = if out {
                 (
                     self.panel.clone(),
                     self.asking.clone(),
@@ -1910,6 +1950,11 @@ impl ffi::PetView {
 
     fn top_margin(&self, screen_height: i32, window_height: i32, below: i32, anchor: f64) -> i32 {
         top_margin(screen_height, window_height, below, anchor)
+    }
+
+    fn anchor_at(&self, screen_height: i32, window_height: i32, below: i32, top: f64) -> f64 {
+        let (highest, lowest) = Settings::reach();
+        anchor_at(screen_height, window_height, below, top).clamp(highest, lowest)
     }
 
     /// Peeko starts talking once it stands outside. Everything is read from its first step on, so
@@ -2422,6 +2467,7 @@ impl ffi::PetView {
         update!(whispering, whispering_changed, whispering);
         // Last, so that the bubble opens with everything in place
         update!(talking, talking_changed, self.pet.is_out());
+        update!(held, held_changed, self.pet.is_held());
     }
 }
 /// `weather_hours`, `weather_facts` and `weather_days` for QML.

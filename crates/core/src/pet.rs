@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use crate::acts::{Act, Dice, Games, Outside, SLEEPY, fidgets, reactions};
+use crate::carry::{Carry, SWING};
 use crate::plant::{Plant, STAGES};
 use crate::presence::{Goal, Presence, Timing};
 use crate::settings::{Energy, Settings};
@@ -117,6 +118,10 @@ pub enum Sheet {
     Turn,
     /// From walking in to facing us.
     Arrive,
+    /// The user takes it by the head, carries it along the edge and lets it go.
+    PickUp,
+    Held,
+    PutDown,
     /// These play once when the mood begins or ends: standing outside, peeking and hidden.
     Enter,
     Leave,
@@ -151,6 +156,9 @@ impl Sheet {
             Sheet::Sleep => "sleep",
             Sheet::Turn => "turn",
             Sheet::Arrive => "arrive",
+            Sheet::PickUp => "pick_up",
+            Sheet::Held => "held",
+            Sheet::PutDown => "put_down",
             Sheet::PeekEnter => "peek_enter",
             Sheet::PeekLeave => "peek_leave",
             Sheet::HintEnter => "hint_enter",
@@ -184,7 +192,10 @@ impl Sheet {
             | Sheet::PeekSink
             | Sheet::PeekTalk => (PEEK_WIDTH, STAGE_HEIGHT),
             // What enters and leaves here is not cut off before the edge
-            Sheet::Act(
+            Sheet::PickUp
+            | Sheet::Held
+            | Sheet::PutDown
+            | Sheet::Act(
                 Act::Work
                 | Act::Ask
                 | Act::Done
@@ -378,6 +389,13 @@ pub struct Pet {
     tagged: bool,
     /// How long that has been on its way in.
     cleared: Duration,
+    /// The pointer is on it.
+    hovered: bool,
+    /// The user has it by the head.
+    held: bool,
+    /// Its feet are off the ground. Follows `held` through an animation, never by itself.
+    aloft: bool,
+    carry: Carry,
 }
 
 impl Default for Pet {
@@ -421,6 +439,10 @@ impl Default for Pet {
             rings: None,
             tagged: false,
             cleared: Duration::ZERO,
+            hovered: false,
+            held: false,
+            aloft: false,
+            carry: Carry::default(),
         }
     }
 }
@@ -640,7 +662,7 @@ impl Pet {
             && self.playing.is_none()
             && self.wanted.is_none()
             && self.news.or(self.promised.map(|act| (0, act))).is_none()
-            && !(self.asleep || self.attentive || self.in_thought);
+            && !(self.asleep || self.attentive || self.in_thought || self.held || self.aloft);
         if idle {
             self.chatting = Chatting::Musing;
         }
@@ -693,7 +715,38 @@ impl Pet {
     }
 
     pub fn set_hovered(&mut self, hovered: bool) {
-        self.presence.set_pointer_near(hovered);
+        self.hovered = hovered;
+        self.presence.set_pointer_near(hovered || self.held);
+    }
+
+    /// The user takes hold of it. Returns whether that works: on its way it cannot be caught.
+    /// Around the edge it stays as it is, outside it is lifted off the ground.
+    pub fn grab(&mut self) -> bool {
+        let peeks = self.presence.goal() == Goal::Peeking && self.place() == Some(Place::Peeking);
+        if !self.held && (peeks || self.is_out()) {
+            self.held = true;
+            self.clicks = (0, Duration::ZERO);
+            self.rouse();
+            self.presence.set_pointer_near(true);
+        }
+        self.held
+    }
+
+    /// The hand has moved so many sprite pixels, down is positive.
+    pub fn carry(&mut self, pixels: f32) {
+        if self.held {
+            self.carry.drag(pixels);
+        }
+    }
+
+    pub fn let_go(&mut self) {
+        if std::mem::take(&mut self.held) {
+            self.presence.set_pointer_near(self.hovered);
+        }
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.held
     }
 
     /// Tells it how to feel, and how long ago it was told last.
@@ -880,7 +933,14 @@ impl Pet {
             None => self.go(next),
         }
 
-        if self.is_out() && !self.attentive {
+        if self.presence.goal() == Goal::Hidden {
+            // Sent away out of the hand
+            self.let_go();
+        }
+        if self.aloft {
+            self.carry.tick(elapsed);
+        }
+        if self.is_out() && !self.attentive && !self.held {
             self.undisturbed = self.undisturbed.saturating_add(elapsed);
         } else if self.is_out() {
             self.undisturbed = Duration::ZERO;
@@ -941,7 +1001,10 @@ impl Pet {
         self.next_fidget = self.next_fidget.saturating_sub(elapsed);
         self.next_game = self.next_game.saturating_sub(elapsed);
         let turning = leaving && place == Place::Outside && !self.turned;
-        let idea = if place != Place::Outside || leaving {
+        // Only from the ground can it walk off or change its mood
+        let grounded = !self.held || leaving || changing;
+        let lifting = place == Place::Outside && self.aloft == grounded;
+        let idea = if place != Place::Outside || leaving || self.held || self.aloft {
             None
         } else if self.wanted.is_some() || self.chatting != Chatting::Quiet || self.in_thought {
             self.wanted.or_else(|| self.chat_idea())
@@ -958,7 +1021,7 @@ impl Pet {
             .herald
             .or(talk)
             .filter(|&sheet| place == Place::Peeking && !frames(self.shown, sheet).is_empty());
-        if !(leaving || changing || dropped || idea.is_some() || herald.is_some()) {
+        if !(leaving || changing || dropped || lifting || idea.is_some() || herald.is_some()) {
             self.resting = self.resting.saturating_add(elapsed);
             return false;
         }
@@ -968,15 +1031,23 @@ impl Pet {
         if !self.settle(place, elapsed) {
             return true;
         }
-        if self.asleep && (leaving || changing) {
+        if self.asleep && (leaving || changing || lifting) {
             self.wanted = None;
             self.act(Act::Wake);
-        } else if self.in_thought && (leaving || changing || dropped) {
+        } else if self.in_thought && (leaving || changing || dropped || lifting) {
             // The cloud shrinks the way it grew
             self.in_thought = false;
             let mut ponder = Playing::new(self.shown, Sheet::Act(Act::Ponder));
             ponder.time = ponder.length() - FRAME_TIME;
             self.playing = Some(ponder);
+        } else if lifting && self.aloft {
+            if self.carry.calm_down() {
+                self.playing = Some(Playing::new(self.shown, Sheet::PutDown));
+            }
+        } else if lifting {
+            self.wanted = None;
+            self.carry = Carry::default();
+            self.playing = Some(Playing::new(self.shown, Sheet::PickUp));
         } else if turning {
             self.playing = Some(Playing::new(self.shown, Sheet::Turn));
         } else if leaving {
@@ -1011,10 +1082,12 @@ impl Pet {
 
     /// How far the loop it rests in has come, and how long one round takes.
     fn round(&self, place: Place) -> (Duration, Duration) {
-        let sheet = self.loop_sheet(place);
-        let skipped = if sheet == Sheet::Peek { PEEK_LOOP } else { 0 };
-        let count = frames(self.shown, sheet).len() - skipped;
-        let length = FRAME_TIME * count as u32;
+        let count = match self.loop_sheet(place) {
+            Sheet::Held => SWING,
+            Sheet::Peek => (frames(self.shown, Sheet::Peek).len() - PEEK_LOOP) as u32,
+            sheet => frames(self.shown, sheet).len() as u32,
+        };
+        let length = FRAME_TIME * count;
         let time = self.resting.as_nanos() % length.as_nanos();
         (Duration::from_nanos(time as u64), length)
     }
@@ -1044,6 +1117,7 @@ impl Pet {
         match place {
             Place::Hidden => Sheet::Hint,
             Place::Peeking => Sheet::Peek,
+            Place::Outside if self.aloft => Sheet::Held,
             Place::Outside if self.asleep => Sheet::Sleep,
             Place::Outside if self.in_thought => Sheet::Act(Act::Think),
             Place::Outside => Sheet::Idle,
@@ -1060,15 +1134,20 @@ impl Pet {
             // Changing its mind on the way to a mood leads back the same way
             Sheet::Enter | Sheet::PeekEnter | Sheet::HintEnter => {
                 let wrong = playing.mood != self.mood;
-                (leaving || wrong, wrong)
+                (leaving || wrong || self.held, wrong)
             }
             Sheet::Leave | Sheet::PeekLeave | Sheet::HintLeave => {
                 let wrong = playing.mood == self.mood;
-                (leaving || wrong, wrong)
+                (leaving || wrong || self.held, wrong)
             }
             Sheet::Turn | Sheet::Arrive => (false, false),
+            Sheet::PickUp => (!self.held || leaving || changing, playing.time < length / 2),
+            Sheet::PutDown => {
+                let again = self.held && !leaving && !changing;
+                (leaving || again, again && playing.time < length / 2)
+            }
             Sheet::Act(Act::Ponder) => {
-                let dropped = leaving || changing || self.chatting == Chatting::Quiet;
+                let dropped = leaving || changing || self.held || self.chatting == Chatting::Quiet;
                 (dropped || !self.chatting.is_thinking(), dropped)
             }
             sheet => {
@@ -1082,7 +1161,7 @@ impl Pet {
                 let asked = self.chatting == Chatting::Thinking;
                 let hushed = self.chatting == Chatting::Quiet
                     && matches!(sheet, Sheet::Act(Act::Talk | Act::TalkPaw));
-                let waiting = self.wanted.is_some() || asked || hushed;
+                let waiting = self.wanted.is_some() || asked || hushed || self.held;
                 let unheard = sheet == Sheet::PeekTalk && !self.is_whispering();
                 (leaving || changing || waiting || unheard, back)
             }
@@ -1138,6 +1217,11 @@ impl Pet {
             Sheet::Enter | Sheet::PeekEnter | Sheet::HintEnter => self.shown = playing.mood,
             Sheet::Leave | Sheet::PeekLeave | Sheet::HintLeave => self.shown = Mood::Calm,
             Sheet::Turn => self.turned = true,
+            Sheet::PickUp => self.aloft = true,
+            Sheet::PutDown => {
+                self.aloft = false;
+                self.rest();
+            }
             Sheet::Act(Act::Doze) => {
                 self.asleep = true;
                 self.rest();
@@ -1218,7 +1302,13 @@ impl Pet {
     pub fn is_lively(&self) -> bool {
         let turning = self.is_playing(Sheet::Arrive) || self.is_playing(Sheet::Turn);
         let hurried = self.chatting.is_thinking() != self.in_thought;
-        turning || hurried || self.wanted.is_some() || self.shown != self.mood || !self.is_out()
+        let lifting = self.held != self.aloft && self.is_out();
+        turning
+            || hurried
+            || lifting
+            || self.wanted.is_some()
+            || self.shown != self.mood
+            || !self.is_out()
     }
 
     pub fn is_trigger_shown(&self) -> bool {
@@ -1296,6 +1386,9 @@ impl Pet {
                     y: POSE_TOP,
                     mirrored: false,
                 };
+            } else if sheet == Sheet::Held {
+                self.carry
+                    .frame((self.resting.as_millis() / FRAME_TIME.as_millis()) as usize)
             } else {
                 looped(frames(mood, sheet).len())
             };
@@ -1605,7 +1698,15 @@ mod tests {
                 let count = frames(mood, Sheet::Act(act)).len();
                 assert!(count > 1, "{mood:?} {act:?}");
             }
-            for sheet in [Sheet::Hint, Sheet::Peek, Sheet::Walk, Sheet::Idle] {
+            assert_eq!(frames(mood, Sheet::Held).len(), crate::carry::FRAMES);
+            for sheet in [
+                Sheet::Hint,
+                Sheet::Peek,
+                Sheet::Walk,
+                Sheet::Idle,
+                Sheet::PickUp,
+                Sheet::PutDown,
+            ] {
                 assert!(frames(mood, sheet).len() > 1, "{mood:?} {sheet:?}");
             }
             // The mood can change on the way, which must not break the movement
@@ -1616,6 +1717,134 @@ mod tests {
                 assert_eq!(frames(mood, sheet).is_empty(), mood == Mood::Calm);
             }
         }
+    }
+
+    /// Runs until it has done all it was about to, and returns the sheets it went through.
+    fn sheets(pet: &mut Pet, ms: u64) -> Vec<Sheet> {
+        let mut seen = vec![pet.sprite().sheet];
+        for _ in 0..ms / 16 {
+            pet.tick(FRAME);
+            valid(pet);
+            if seen.last() != Some(&pet.sprite().sheet) {
+                seen.push(pet.sprite().sheet);
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn is_carried_and_put_down() {
+        for mood in [Mood::Calm, Mood::Hot] {
+            let mut pet = out();
+            pet.feel(mood, SECOND);
+            run(&mut pet, 4000);
+            assert!(pet.grab() && pet.is_held());
+            assert_eq!(
+                sheets(&mut pet, 30_000),
+                [Sheet::Idle, Sheet::PickUp, Sheet::Held],
+                "it does nothing by itself in the hand"
+            );
+            for _ in 0..40 {
+                pet.carry(5.0);
+                pet.tick(FRAME);
+                valid(&pet);
+            }
+            let fast = pet.sprite().frame;
+            assert!(fast >= crate::carry::FRAMES - SWING as usize, "{fast}");
+            pet.let_go();
+            let seen = sheets(&mut pet, 1700);
+            assert_eq!(seen, [Sheet::Held, Sheet::PutDown, Sheet::Idle]);
+        }
+    }
+
+    #[test]
+    fn finishes_what_it_does_before_it_is_lifted() {
+        let mut pet = out();
+        pet.act(Act::Game);
+        run(&mut pet, 3000);
+        assert!(pet.grab());
+        let seen = sheets(&mut pet, 1500);
+        assert_eq!(seen.first(), Some(&Sheet::Act(Act::Game)));
+        assert_eq!(seen[seen.len() - 2..], [Sheet::PickUp, Sheet::Held]);
+    }
+
+    #[test]
+    fn wakes_up_in_the_hand() {
+        let mut pet = out();
+        pet.asleep = true;
+        assert!(pet.grab());
+        let seen = sheets(&mut pet, 4000);
+        assert!(seen.contains(&Sheet::Act(Act::Wake)), "{seen:?}");
+        assert_eq!(seen.last(), Some(&Sheet::Held));
+        assert!(!pet.asleep);
+    }
+
+    #[test]
+    fn a_short_grip_ends_on_the_ground() {
+        for held in (0..40).map(|ticks| ticks * 16) {
+            let mut pet = out();
+            run(&mut pet, 500);
+            assert!(pet.grab());
+            run(&mut pet, held);
+            pet.let_go();
+            run(&mut pet, 2500);
+            assert!(!pet.aloft && !pet.is_held(), "{held}");
+            // And once more while it is still being put down
+            assert!(pet.grab());
+            run(&mut pet, 1000);
+            pet.let_go();
+            run(&mut pet, held);
+            assert!(pet.grab());
+            run(&mut pet, 2500);
+            assert_eq!(pet.sprite().sheet, Sheet::Held, "{held}");
+        }
+    }
+
+    #[test]
+    fn is_put_down_before_it_changes_its_mood_or_leaves() {
+        let mut pet = out();
+        pet.grab();
+        run(&mut pet, 2000);
+        pet.feel(Mood::Hot, SECOND);
+        let seen = sheets(&mut pet, 6000);
+        let way = [
+            Sheet::Held,
+            Sheet::PutDown,
+            Sheet::Idle,
+            Sheet::Enter,
+            Sheet::Idle,
+            Sheet::PickUp,
+            Sheet::Held,
+        ];
+        assert_eq!(
+            seen.iter()
+                .filter(|s| **s != Sheet::Idle)
+                .collect::<Vec<_>>(),
+            way.iter()
+                .filter(|s| **s != Sheet::Idle)
+                .collect::<Vec<_>>()
+        );
+        pet.close();
+        let seen = sheets(&mut pet, 6000);
+        assert!(!pet.is_held() && !pet.is_visible());
+        let at = |sheet| seen.iter().position(|s| *s == sheet).unwrap();
+        assert!(at(Sheet::PutDown) < at(Sheet::Walk), "{seen:?}");
+    }
+
+    #[test]
+    fn stays_at_the_edge_as_long_as_it_is_held() {
+        let mut pet = Pet::default();
+        assert!(!pet.grab(), "nobody is there");
+        pet.call(Act::Done);
+        run(&mut pet, 100);
+        assert!(!pet.grab(), "it is on its way");
+        pet = peeking();
+        assert!(pet.grab());
+        pet.set_hovered(false);
+        assert_eq!(sheets(&mut pet, 5000), [Sheet::Peek]);
+        pet.let_go();
+        run(&mut pet, 3000);
+        assert!(!pet.is_visible());
     }
 
     #[test]
@@ -1662,6 +1891,8 @@ mod tests {
         match sprite.sheet {
             Sheet::Walk | Sheet::Hint => true,
             Sheet::Peek => sprite.frame <= PEEK_LOOP + 1 || near(last),
+            // Hanging still, after any of its swings
+            Sheet::Held => sprite.frame <= 24 && sprite.frame.is_multiple_of(SWING as usize),
             _ => near(0) || near(last),
         }
     }
@@ -1892,6 +2123,7 @@ mod tests {
                         .pick(
                             &[
                                 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+                                19, 20, 21, 22,
                             ],
                             None,
                         )
@@ -1913,6 +2145,9 @@ mod tests {
                         16 => _ = pet.whisper(),
                         17 => pet.ring(),
                         18 => pet.stop_ringing(),
+                        19 | 20 => _ = pet.grab(),
+                        21 => pet.let_go(),
+                        22 => pet.carry(dice.between(FRAME, SECOND).as_millis() as f32 - 500.0),
                         _ => pet.rouse(),
                     }
                 }

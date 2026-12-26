@@ -7,6 +7,7 @@ from PIL import Image
 import agents
 import blocks
 import chat
+import held
 import hobbies
 import money
 import music
@@ -79,6 +80,10 @@ def on_the_wide_stage(name, alone=False):
 def chatting(name, hot=False, alone=False):
     agents.Scene.alone = alone
     return [on_ground(frame, ground) for frame, ground in chat.ACTS[name](MORPHS[0], KEY, KEY, hot)]
+
+
+def in_hand(name, hot=False):
+    return [on_ground(frame, ground) for frame, ground in held.SHEETS[name](MORPHS[0], KEY, KEY, hot)]
 
 
 def walking(f, hot=False):
@@ -239,7 +244,7 @@ def chasing_tail():
 
 # Everything else in a mood is an act: it plays once while Peeko stands outside.
 SHEET_NAMES = (
-    "hint", "peek", "walk", "idle", "sleep", "turn", "arrive",
+    "hint", "peek", "walk", "idle", "sleep", "turn", "arrive", "pick_up", "held", "put_down",
     "enter", "leave", "peek_enter", "peek_leave", "hint_enter", "hint_leave",
     "peek_rain", "peek_snow", "peek_ask", "peek_done", "peek_hungry", "peek_fed",
     "peek_rise", "peek_sink", "peek_talk",
@@ -258,6 +263,7 @@ def moods():
             "giggle": [standing(19, f) for f in range(14)],
             "turn": turning(),
             "arrive": arriving(),
+            **{name: in_hand(name) for name in held.SHEETS},
             "love": with_arms([standing(14, f) for f in range(24)]),
             "jump": with_arms([standing(7, f) for f in range(16)]),
             "wave": with_arms([standing(1, f) for f in range(18)]),
@@ -290,6 +296,7 @@ def moods():
             "idle": [standing(9, f) for f in range(24)],
             "turn": turning(9),
             "arrive": arriving(9),
+            **{name: in_hand(name, hot=True) for name in held.SHEETS},
             "enter": [standing(18, f) for f in range(18)],
             "leave": [standing(17, f) for f in range(24)],
             "peek_enter": peek_enter(),

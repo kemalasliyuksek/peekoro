@@ -11,6 +11,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `money.py`: the coin that stands for exchange rates, tossed, on a wave or sinking
 - `music.py`: listening with headphones
 - `stretch.py`: stretching before a break
+- `held.py`: hanging in the user's hand
 - `stage.py`: what acts with things in them share: telling them frame by frame, holding, throwing, turning, waving
 - `pastimes.py`: bubbles, a paper plane, a butterfly, a sneeze, a ball, a console game, a book, a somersault and a telescope
 - `hobbies.py`: painting, a magic hat, a kite, a skipping rope, a ukulele, cocoa, a Peeko of snow, tag with the robot fish and the plant
@@ -100,6 +101,12 @@ While something plays, Peeko puts on headphones, nods, sways, hops and takes the
 ## Breaks
 
 After a while at the computer Peeko looks around the edge and suggests a break in a few words. Called out within five minutes of that, it stretches with the user once (`stretch`), after the news and before the music. It asks at most twice, 15 minutes apart, never counts out loud how long somebody has worked and claims nothing about health. Whoever comes back from a break it asked for is welcomed the next time it is out.
+
+## In the hand
+
+The user can take Peeko by the head and drag it along the edge, without a switch for it: a few pixels tell that from a click. It is lifted off the ground (`pick_up`), hangs there (`held`) and is put down (`put_down`), also in the heat. Around the edge it keeps the pose it has. The panel, the bubbles and the cards fade out meanwhile and come back where it lives now.
+
+`held` has all speeds in one sheet: first being held still, then from being pulled up to being let down (`carry.rs` picks the frame). The head stays with the hand, everything else streams the other way. Every speed needs the same number of frames, and neighbours may differ only a little, since they follow each other.
 
 ## Chat
 

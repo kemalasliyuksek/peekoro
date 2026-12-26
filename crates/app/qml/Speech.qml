@@ -12,6 +12,8 @@ Item {
     required property real faceY
     /// It never reaches below this.
     required property real floor
+    /// It never reaches above this, if there is room below.
+    required property real ceiling
     /// Where Peeko begins.
     required property real edge
     /// Comes after what the pet says.
@@ -136,8 +138,8 @@ Item {
     width: Math.ceil(wide / p) * p
     height: Math.ceil(tall / p) * p
     x: edge - width
-    y: Math.min(floor - height, Math.max(3 * p, lowest + sunk - height))
-    opacity: pet.talking ? 1 : 0
+    y: Math.min(floor - height, Math.max(ceiling + 3 * p, lowest + sunk - height))
+    opacity: pet.talking && !pet.held ? 1 : 0
     visible: opacity > 0
 
     Behavior on opacity {

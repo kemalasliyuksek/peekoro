@@ -5,6 +5,7 @@ pub mod agents;
 pub mod apps;
 pub mod breaks;
 pub mod budget;
+mod carry;
 pub mod chat;
 pub mod chime;
 pub mod memory;

@@ -130,7 +130,7 @@ def walk(q,f,bg,gr,typ=False,hot=False):
         limb(bx+6,by+2,29,GY-9+ta,q["c"],q["l"],q["d"])
     return im
 def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
-    # sit: how it sits (pose 31), a dict: down, dx, hb, jump, look, mouth, perk, lean, eyes, left, right (paws), feet, heat, soft (gills sink instead of flipping down)   # turn: how far the face looks to the right, 0 to 2; tail: its length
+    # sit: how it sits (pose 31), a dict: down, dx, hb, jump, look, mouth, perk, lean, eyes, left, right (paws), feet, heat, soft (gills sink instead of flipping down), swish (how far the tip of the tail is down)   # turn: how far the face looks to the right, 0 to 2; tail: its length
     if st==15: return walk(q,f,bg,gr)
     if st==16: return walk(q,f,bg,gr,True)   # desk typing, kept for later
     puff=st==24; im=Image.new("RGB",(W,H),bg); clip=[W]
@@ -188,7 +188,7 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
     if st==30: hb=1; perk=.12+.1*f   # the arms start to lift
     down=0; eyes="open"
     if st==31:
-        g=dict(down=3,dx=0,hb=0,jump=0,look=(0,0),mouth="smile",perk=0,lean=0,eyes="open",left=None,right=None,feet=(0,0),heat=0,soft=False); g.update(sit)
+        g=dict(down=3,dx=0,hb=0,jump=0,look=(0,0),mouth="smile",perk=0,lean=0,eyes="open",left=None,right=None,feet=(0,0),heat=0,soft=False,swish=0); g.update(sit)
         down,hb,jump,look,mouth,perk,lean,eyes=(g[k] for k in("down","hb","jump","look","mouth","perk","lean","eyes")); x0+=g["dx"]; blink=eyes=="shut"; half=eyes=="half"
     if st>18: ph=0 if st not in(21,25,29) else ph if st==21 else f/BREATH*2*math.pi
     top=GY-21-jump+down; hy=top+hb+sink; by=top+12; hx=x0-lean; cx=hx+11; bx=x0
@@ -197,6 +197,7 @@ def cell(q,st,f,bg=BG,gr=GR,turn=0,tail=1,sit=None):
     wag=math.sin(ph*(4 if st in(1,7) else 1))
     for i in range(12) if lie==0 else (n/2 for n in range(23)):
         tx=bx+5-i*tail; ty=by+4-(i/11)**1.6*(5 if st not in(6,8) else -1)+wag*(i/11)*1.3; t=4-(i>6)-(i>9)
+        if st==31: ty+=g["swish"]*(i/11)**1.5
         tx-=.4*i*lie; t-=lie>.6; ty+=(GY-t-(i>10)-ty)*lie
         r(tx,ty,1,t,q["c"] if i<10 else q["g"]); p(tx,ty-1,q["g2"]); p(tx,ty+t,q["g"] if i>4 else q["d"])
     # gills: three plumes per side, the mood dial
