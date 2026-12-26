@@ -30,7 +30,7 @@ use peekoro_core::speech::Speech;
 use peekoro_core::timers::{self, Button, Timers};
 use peekoro_core::tips::{Scene, Tipster};
 use peekoro_core::usage::{self, Part, Usage};
-use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals};
+use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Vitals, speed};
 use peekoro_core::weather::{BLOCKS, Herald, Place, Sky, Weather, blocks};
 use peekoro_core::words::{Language, Text, Words, two_letters};
 use peekoro_weather::Found;
@@ -211,6 +211,11 @@ pub mod ffi {
         #[qproperty(i32, integrated_temp, READ, NOTIFY)]
         #[qproperty(i32, ram, READ, NOTIFY)]
         #[qproperty(i32, battery, READ, NOTIFY)]
+        /// How fast the network is. Empty when unknown.
+        #[qproperty(QString, network_down, READ, NOTIFY)]
+        #[qproperty(QString, network_up, READ, NOTIFY)]
+        /// The speed of each fan.
+        #[qproperty(QStringList, fans, READ, NOTIFY)]
         /// The panel shows the settings instead of the readings.
         #[qproperty(bool, settings_open, READ, NOTIFY)]
         /// What the settings are called in the file. All lists about them are in this order.
@@ -533,6 +538,9 @@ pub struct PetViewRust {
     integrated_temp: i32,
     ram: i32,
     battery: i32,
+    network_down: QString,
+    network_up: QString,
+    fans: QStringList,
     settings_open: bool,
     setting_keys: QStringList,
     setting_names: QStringList,
@@ -1078,6 +1086,9 @@ impl Default for PetViewRust {
             integrated_temp: -1,
             ram: -1,
             battery: -1,
+            network_down: QString::default(),
+            network_up: QString::default(),
+            fans: QStringList::default(),
             settings_open: false,
             setting_keys: list(Setting::ALL.iter().map(|s| s.key().into())),
             setting_names: names(&language),
@@ -2457,6 +2468,12 @@ impl ffi::PetView {
                 battery_changed,
                 whole(vitals.battery.map(|b| b.level))
             );
+            let down = self.said(vitals.network.map(|flow| speed(flow.down)).as_ref());
+            update!(network_down, network_down_changed, down);
+            let up = self.said(vitals.network.map(|flow| speed(flow.up)).as_ref());
+            update!(network_up, network_up_changed, up);
+            let fans = vitals.fans.iter().flatten().map(u32::to_string);
+            update!(fans, fans_changed, list(fans));
         }
         let whispering = self.pet.is_whispering();
         let calling = self.pet.is_calling() && whispering;

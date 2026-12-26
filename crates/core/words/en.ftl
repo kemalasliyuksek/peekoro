@@ -14,6 +14,9 @@ percent = { $n }%
 degrees = { $n }°C
 # $sign is + or - or nothing
 change = { $sign }{ $n }%
+speed-kb = { $n } KB/s
+speed-mb = { $n } MB/s
+speed-gb = { $n } GB/s
 date = { $month ->
     [1] { $day } Jan
     [2] { $day } Feb
@@ -446,6 +449,10 @@ value-minutes = { $n } min
 page-locale = en_GB
 page-percent = { $n }%
 page-battery = Battery
+# The panel has room for about 7 letters here
+page-network = Net
+page-fans = Fans
+page-rpm = rpm
 page-today = Today
 page-asleep = asleep
 page-waits = waits for you
@@ -549,7 +556,7 @@ page-group_talk = Talk to me
 page-line_general = Change whatever you like.
 page-about_general = I spend most of my time behind the edge. Touch it with the pointer and I come out.
 page-line_computer = I tell you when something gets hot.
-page-about_computer = I look at the processor and the graphics card. That never needs the internet.
+page-about_computer = I look at the processor, the graphics card, the fans and how much goes over the network, never at what. None of it needs the internet.
 page-line_weather = My umbrella is ready.
 page-about_weather = I ask for the weather on the internet. All I send is the city you write and where it is. In a chat you can ask me about the next two weeks.
 page-line_agents = They work, I watch.

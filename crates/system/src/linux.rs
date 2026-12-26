@@ -1,12 +1,15 @@
 //! Values that the kernel offers as files.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use peekoro_core::vitals::{Battery, Gpu, GpuKind};
+use peekoro_core::vitals::{Battery, Counted, FANS, Gpu, GpuKind};
 
 const NVIDIA: &str = "0x10de";
 const AMD: &str = "0x1002";
+/// Drivers that report the fans of another one once more.
+const REPEATED: [&str; 2] = ["acpi_fan", "dell_ddv"];
 
 pub fn cpu_temp() -> Option<f32> {
     cpu_temp_in(Path::new("/sys/class/hwmon"))
@@ -14,6 +17,61 @@ pub fn cpu_temp() -> Option<f32> {
 
 pub fn battery() -> Option<Battery> {
     battery_in(Path::new("/sys/class/power_supply"))
+}
+
+pub fn counted() -> Counted {
+    counted_in(Path::new("/sys/class/net"))
+}
+
+/// Remembers which fans there are: a plug without one always says 0, like a fan that rests.
+#[derive(Default)]
+pub struct Fans {
+    turned: BTreeSet<PathBuf>,
+}
+
+impl Fans {
+    pub fn read(&mut self) -> [Option<u32>; FANS] {
+        self.read_in(Path::new("/sys/class/hwmon"))
+    }
+
+    fn read_in(&mut self, root: &Path) -> [Option<u32>; FANS] {
+        let mut chips: Vec<_> = entries(root)
+            .into_iter()
+            // Asking a graphics card that sleeps would wake it
+            .filter(|chip| !is_asleep(&chip.join("device")))
+            .map(|chip| {
+                let repeated = text(chip.join("name")).is_some_and(|n| REPEATED.contains(&&*n));
+                (repeated, self.fans_of(&chip))
+            })
+            .filter(|(_, fans)| !fans.is_empty())
+            .collect();
+        if chips.iter().any(|(repeated, _)| !repeated) {
+            chips.retain(|(repeated, _)| !repeated);
+        }
+        let mut speeds = chips.into_iter().flat_map(|(_, fans)| fans);
+        std::array::from_fn(|_| speeds.next())
+    }
+
+    fn fans_of(&mut self, chip: &Path) -> Vec<u32> {
+        let mut speeds = Vec::new();
+        for path in entries(chip) {
+            let name = path.file_name().and_then(|name| name.to_str());
+            let fan = name.and_then(|name| name.strip_suffix("_input"));
+            let Some(fan) = fan.filter(|fan| fan.starts_with("fan")) else {
+                continue;
+            };
+            let Some(speed) = text(&path).and_then(|speed| speed.parse().ok()) else {
+                continue;
+            };
+            if speed > 0 {
+                self.turned.insert(path.clone());
+            }
+            if self.turned.contains(&path) || chip.join(format!("{fan}_label")).exists() {
+                speeds.push(speed);
+            }
+        }
+        speeds
+    }
 }
 
 pub fn nvidia_is_asleep() -> bool {
@@ -102,6 +160,21 @@ fn battery_in(root: &Path) -> Option<Battery> {
             draining: text(dir.join("status")).as_deref() == Some("Discharging"),
         })
     })
+}
+
+/// Only of real cards: what goes through a tunnel or a container goes through one of them too.
+fn counted_in(root: &Path) -> Counted {
+    let count = |card: &Path, way: &str| -> Option<u64> {
+        text(card.join("statistics").join(way))?.parse().ok()
+    };
+    entries(root)
+        .into_iter()
+        .filter(|card| card.join("device").exists())
+        .filter_map(|card| {
+            let name = card.file_name()?.to_str()?.to_owned();
+            Some((name, (count(&card, "rx_bytes")?, count(&card, "tx_bytes")?)))
+        })
+        .collect()
 }
 
 fn cards(root: &Path, vendor: &str) -> Vec<PathBuf> {
@@ -247,6 +320,71 @@ mod tests {
         let laptop = Tree::new("laptop", &files);
         let battery = battery_in(&laptop.0).unwrap();
         assert_eq!((battery.level, battery.draining), (78.0, true));
+    }
+
+    #[test]
+    fn a_tunnel_is_not_counted_again() {
+        let tree = Tree::new(
+            "net",
+            &[
+                ("lo/statistics/rx_bytes", "900"),
+                ("lo/statistics/tx_bytes", "900"),
+                ("tailscale0/statistics/rx_bytes", "50"),
+                ("tailscale0/statistics/tx_bytes", "60"),
+                ("wlp4s0/device/vendor", "0x14c3"),
+                ("wlp4s0/statistics/rx_bytes", "7000"),
+                ("wlp4s0/statistics/tx_bytes", "300"),
+            ],
+        );
+        let wifi = ("wlp4s0".to_owned(), (7000, 300));
+        assert_eq!(counted_in(&tree.0), Counted::from([wifi]));
+        assert!(counted_in(Path::new("/nonexistent")).is_empty());
+    }
+
+    #[test]
+    fn a_fan_is_shown_once_even_if_two_drivers_know_it() {
+        let mut files = vec![("hwmon1/name", "acpi_fan"), ("hwmon1/fan1_input", "2800")];
+        let tree = Tree::new("fan-one", &files);
+        let read = |tree: &Tree| Fans::default().read_in(&tree.0);
+        assert_eq!(read(&tree), [Some(2800), None, None, None]);
+        files.extend([
+            ("hwmon9/name", "asus"),
+            ("hwmon9/fan1_input", "2800"),
+            ("hwmon9/fan1_label", "cpu_fan"),
+            ("hwmon9/fan2_input", "0"),
+            ("hwmon9/fan2_label", "gpu_fan"),
+        ]);
+        let tree = Tree::new("fan-two", &files);
+        assert_eq!(read(&tree), [Some(2800), Some(0), None, None]);
+    }
+
+    #[test]
+    fn an_empty_plug_is_no_fan_but_one_that_rests_is() {
+        let tree = Tree::new(
+            "plugs",
+            &[
+                ("hwmon2/name", "nct6775"),
+                ("hwmon2/fan1_input", "0"),
+                ("hwmon2/fan2_input", "1200"),
+            ],
+        );
+        let mut fans = Fans::default();
+        assert_eq!(fans.read_in(&tree.0), [Some(1200), None, None, None]);
+        fs::write(tree.0.join("hwmon2/fan2_input"), "0\n").unwrap();
+        assert_eq!(fans.read_in(&tree.0), [Some(0), None, None, None]);
+    }
+
+    #[test]
+    fn a_sleeping_card_is_not_asked_for_its_fan() {
+        let tree = Tree::new(
+            "fan-asleep",
+            &[
+                ("hwmon3/name", "amdgpu"),
+                ("hwmon3/fan1_input", "900"),
+                ("hwmon3/device/power/runtime_status", "suspended"),
+            ],
+        );
+        assert_eq!(Fans::default().read_in(&tree.0), [None; FANS]);
     }
 
     #[test]

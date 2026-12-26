@@ -29,8 +29,12 @@ pub mod user {
     }
 }
 
+use std::time::Instant;
+
 use peekoro_core::usage::{Graphics, Part};
-use peekoro_core::vitals::{Gpu, GpuKind, Steady, Vitals};
+#[cfg(not(target_os = "linux"))]
+use peekoro_core::vitals::Counted;
+use peekoro_core::vitals::{FANS, Flow, Gpu, GpuKind, Steady, Traffic, Vitals};
 use sysinfo::{MemoryRefreshKind, System};
 
 pub struct Sampler {
@@ -38,6 +42,10 @@ pub struct Sampler {
     #[cfg(any(target_os = "linux", windows))]
     nvidia: Option<nvidia::Nvidia>,
     integrated_load: Steady,
+    /// Since when it has counted.
+    traffic: Option<(Traffic, Instant)>,
+    #[cfg(target_os = "linux")]
+    fans: linux::Fans,
 }
 
 impl Default for Sampler {
@@ -47,6 +55,9 @@ impl Default for Sampler {
             #[cfg(any(target_os = "linux", windows))]
             nvidia: (!nvidia_may_sleep()).then(nvidia::Nvidia::open).flatten(),
             integrated_load: Steady::default(),
+            traffic: None,
+            #[cfg(target_os = "linux")]
+            fans: linux::Fans::default(),
         }
     }
 }
@@ -67,6 +78,9 @@ impl Sampler {
         self.integrated_load = Steady::default();
         self.integrated(self.gpu());
         self.system = System::new().ok();
+        // So is the network. What came while nobody looked does not count.
+        self.traffic = None;
+        self.network();
         // The CPU load is a difference between two readings. This is the first one.
         if let Some(system) = &mut self.system {
             system.refresh_cpu_usage();
@@ -125,6 +139,8 @@ impl Sampler {
             integrated: self.integrated(gpu),
             ram,
             battery: self.battery(),
+            network: self.network(),
+            fans: self.fans(),
         }
     }
 
@@ -145,6 +161,27 @@ impl Sampler {
     #[cfg(not(target_os = "linux"))]
     pub fn graphics(&self, _: Part) -> Option<Graphics> {
         None
+    }
+
+    fn network(&mut self) -> Option<Flow> {
+        let (mut traffic, last) = self
+            .traffic
+            .take()
+            .unwrap_or_else(|| (Traffic::default(), Instant::now()));
+        let now = Instant::now();
+        let flow = traffic.add(counted(), now - last);
+        self.traffic = Some((traffic, now));
+        flow
+    }
+
+    #[cfg(target_os = "linux")]
+    fn fans(&mut self) -> [Option<u32>; FANS] {
+        self.fans.read()
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn fans(&mut self) -> [Option<u32>; FANS] {
+        [None; FANS]
     }
 
     #[cfg(target_os = "linux")]
@@ -207,6 +244,15 @@ impl Sampler {
     fn battery(&self) -> Option<peekoro_core::vitals::Battery> {
         None
     }
+}
+
+#[cfg(target_os = "linux")]
+use linux::counted;
+
+/// Nobody has looked yet which cards are real there.
+#[cfg(not(target_os = "linux"))]
+fn counted() -> Counted {
+    Counted::new()
 }
 
 fn cpu_and_ram(system: &mut System) -> (Option<f32>, Option<f32>) {

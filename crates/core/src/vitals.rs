@@ -1,9 +1,10 @@
 //! What the computer feels like right now, and whether that is worth worrying about.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
 use crate::settings::Settings;
+use crate::words::Text;
 
 /// Once hot, it has to cool this far below the limit. Otherwise Peeko's face would flicker while
 /// the temperature wanders around it.
@@ -12,6 +13,8 @@ const COOLED: f32 = 3.0;
 const HOT_FOR: Duration = Duration::from_secs(3);
 /// Readings that make up a steady load.
 const STEADY_OVER: usize = 5;
+/// Fans that fit next to each other.
+pub const FANS: usize = 4;
 
 /// Anything that could not be read is `None`. Loads are percentages, temperatures are Celsius.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -24,6 +27,9 @@ pub struct Vitals {
     pub integrated: Option<Gpu>,
     pub ram: Option<f32>,
     pub battery: Option<Battery>,
+    pub network: Option<Flow>,
+    /// Turns per minute. One that stands still has 0.
+    pub fans: [Option<u32>; FANS],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,6 +97,62 @@ impl Vitals {
     pub fn gpu_load(&self) -> Option<f32> {
         self.gpu?.load()
     }
+}
+
+/// Bytes per second.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Flow {
+    pub down: f64,
+    pub up: f64,
+}
+
+/// All that has gone through a network card, in and out.
+pub type Counted = BTreeMap<String, (u64, u64)>;
+
+/// Tells how fast the network is from what its cards have counted.
+#[derive(Debug, Default)]
+pub struct Traffic(Counted);
+
+impl Traffic {
+    /// `elapsed` is the time since the last call. Nothing if there is nothing to compare with.
+    pub fn add(&mut self, counted: Counted, elapsed: Duration) -> Option<Flow> {
+        let last = std::mem::replace(&mut self.0, counted);
+        let (mut down, mut up, mut known) = (0, 0, false);
+        for (card, now) in &self.0 {
+            // One that was just plugged in may have counted for a long time
+            let Some(before) = last.get(card) else {
+                continue;
+            };
+            known = true;
+            // They start again from 0 when a card is switched off and on
+            down += now.0.saturating_sub(before.0);
+            up += now.1.saturating_sub(before.1);
+        }
+        let seconds = elapsed.as_secs_f64();
+        (known && seconds > 0.0).then(|| Flow {
+            down: down as f64 / seconds,
+            up: up as f64 / seconds,
+        })
+    }
+}
+
+/// Short enough for the panel, in steps of 1000 like the speed of a connection.
+pub fn speed(bytes: f64) -> Text {
+    let (unit, value) = if bytes < 999_500.0 {
+        // Something is never shown as nothing
+        let least = if bytes > 0.0 { 1.0 } else { 0.0 };
+        ("speed-kb", (bytes / 1e3).max(least))
+    } else if bytes < 999_500_000.0 {
+        ("speed-mb", bytes / 1e6)
+    } else {
+        ("speed-gb", bytes / 1e9)
+    };
+    let digits = if unit == "speed-kb" || value >= 99.95 {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.1}")
+    };
+    Text::new(unit).number("n", digits)
 }
 
 /// Evens out a load that jumps to a high value for a single reading now and then.
@@ -169,6 +231,7 @@ fn lasts(hot_for: &mut Duration, temp: Option<f32>, limit: f32, elapsed: Duratio
 mod tests {
     use super::*;
     use crate::settings::Setting;
+    use crate::words::{Language, Words};
 
     fn cpu_heat(temps: &[f32]) -> Vec<bool> {
         let mut watch = HeatWatch::default();
@@ -234,6 +297,66 @@ mod tests {
             steady.add(80.0);
         }
         assert_eq!(steady.add(80.0), 80.0);
+    }
+
+    fn counted(cards: &[(&str, u64, u64)]) -> Counted {
+        let card = |&(name, down, up): &(&str, u64, u64)| (name.to_owned(), (down, up));
+        cards.iter().map(card).collect()
+    }
+
+    #[test]
+    fn the_network_is_as_fast_as_what_came_since_the_last_look() {
+        let mut traffic = Traffic::default();
+        let two = Duration::from_secs(2);
+        assert_eq!(traffic.add(counted(&[("wifi", 5_000, 700)]), two), None);
+        let flow = traffic.add(counted(&[("wifi", 9_000, 900)]), two);
+        assert_eq!(
+            flow,
+            Some(Flow {
+                down: 2_000.0,
+                up: 100.0
+            })
+        );
+        assert_eq!(
+            traffic.add(counted(&[("wifi", 9_000, 900)]), Duration::ZERO),
+            None
+        );
+    }
+
+    #[test]
+    fn a_card_that_comes_or_starts_again_is_no_jump() {
+        let mut traffic = Traffic::default();
+        let second = Duration::from_secs(1);
+        traffic.add(counted(&[("wifi", 1_000, 1_000)]), second);
+        let both = counted(&[("cable", 9_000_000, 9_000_000), ("wifi", 1_500, 1_000)]);
+        let flow = traffic.add(both, second).unwrap();
+        assert_eq!((flow.down, flow.up), (500.0, 0.0));
+        let again = counted(&[("cable", 40, 9_000_000), ("wifi", 1_500, 1_000)]);
+        let flow = traffic.add(again, second).unwrap();
+        assert_eq!((flow.down, flow.up), (0.0, 0.0));
+        assert_eq!(traffic.add(Counted::new(), second), None);
+    }
+
+    #[test]
+    fn a_speed_is_short() {
+        let words = Words::new(Language::English);
+        for (bytes, shown) in [
+            (0.0, "0 KB/s"),
+            (12.0, "1 KB/s"),
+            (80_400.0, "80 KB/s"),
+            (999_499.0, "999 KB/s"),
+            (999_500.0, "1.0 MB/s"),
+            (99_940_000.0, "99.9 MB/s"),
+            (99_960_000.0, "100 MB/s"),
+            (999_600_000.0, "1.0 GB/s"),
+            (1_250_000_000.0, "1.2 GB/s"),
+        ] {
+            assert_eq!(words.say(&speed(bytes)), shown, "{bytes}");
+        }
+        assert_eq!(
+            Words::new(Language::Turkish).say(&speed(1_240_000.0)),
+            "1,2 MB/sn"
+        );
     }
 
     #[test]

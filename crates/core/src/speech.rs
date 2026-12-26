@@ -274,6 +274,7 @@ mod tests {
                 level: 9.0,
                 draining: true,
             }),
+            ..Vitals::default()
         };
         assert_eq!(Subject::of(&vitals, BOTH), Subject::LowBattery);
         vitals.battery = Some(Battery {

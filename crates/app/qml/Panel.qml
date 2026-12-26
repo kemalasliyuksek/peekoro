@@ -175,6 +175,45 @@ Item {
         }
     }
 
+    /// What has no most, so a bar would have to make one up.
+    component Plain: Row {
+        id: plain
+
+        required property string name
+
+        spacing: 8
+        height: 17
+
+        Label {
+            width: 50
+            text: plain.name
+            elide: Text.ElideRight
+            color: panel.soft
+            font.weight: Font.DemiBold
+            anchors.verticalCenter: parent.verticalCenter
+        }
+    }
+    component Way: Row {
+        property alias arrow: arrow.text
+        property alias speed: speed.text
+
+        // Stays in its place while the number next to it gets longer
+        width: 112
+        spacing: 5
+        anchors.verticalCenter: parent.verticalCenter
+
+        Label {
+            id: arrow
+
+            color: panel.soft
+        }
+        Label {
+            id: speed
+
+            font.weight: Font.DemiBold
+        }
+    }
+
     component PixelButton: MouseArea {
         id: button
 
@@ -825,6 +864,40 @@ Item {
                     Reading {
                         name: panel.words.battery
                         value: panel.pet.battery
+                    }
+                    Plain {
+                        name: panel.words.network
+                        visible: panel.pet.networkDown !== ""
+
+                        Way {
+                            arrow: "↓"
+                            speed: panel.pet.networkDown
+                        }
+                        Way {
+                            arrow: "↑"
+                            speed: panel.pet.networkUp
+                        }
+                    }
+                    Plain {
+                        name: panel.words.fans
+                        visible: panel.pet.fans.length > 0
+
+                        Repeater {
+                            model: panel.pet.fans.length
+                            Label {
+                                required property int index
+
+                                width: 36
+                                text: panel.pet.fans[index] ?? ""
+                                font.weight: Font.DemiBold
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+                        Label {
+                            text: panel.words.rpm
+                            color: panel.soft
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
                     }
                 }
                 Page {

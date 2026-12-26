@@ -804,6 +804,7 @@ mod tests {
                     level: 34.0,
                     draining: true,
                 }),
+                ..Vitals::default()
             },
             weather: Some(&weather),
             exchange: Some(((2026, 12, 23), USD)),
