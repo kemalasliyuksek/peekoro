@@ -2,6 +2,7 @@ mod agents;
 mod conversation;
 mod exchange;
 mod forecasts;
+mod music;
 mod readings;
 mod sound;
 mod startup;

@@ -8,6 +8,7 @@ import agents
 import blocks
 import chat
 import money
+import music
 import poses
 import themes
 import weather
@@ -54,9 +55,13 @@ def playing(frames):
     return out
 
 
-def about_the_weather(name, air=True):
+# Something falls or floats around Peeko in these
+IN_THE_AIR = {**weather.ACTS, **music.ACTS}
+
+
+def in_the_air(name, air=True):
     weather.Scene.air = air
-    frames = weather.ACTS[name](MORPHS[0], KEY, KEY)
+    frames = IN_THE_AIR[name](MORPHS[0], KEY, KEY)
     return [on_ground(frame, ((15 + dx, 38 + dx),)) for frame, dx in frames]
 
 
@@ -266,7 +271,7 @@ def moods():
             "sleep": [standing(25, f) for f in range(36)],  # loops; "dream" fits in between
             "dream": [standing(29, f) for f in range(36)],
             "wake": [standing(28, f) for f in range(28)],
-            **{name: about_the_weather(name) for name in weather.ACTS},
+            **{name: in_the_air(name) for name in IN_THE_AIR},
             **{name: on_the_wide_stage(name) for name in SCENES},
             **{name: chatting(name) for name in chat.ACTS},
             "peek_talk": peek_talk(),
@@ -296,7 +301,7 @@ def moods():
 # Click shapes that are not those of the picture: what falls or swims past Peeko takes no clicks
 def shapes():
     return {
-        **{("calm", name): about_the_weather(name, air=False) for name in weather.ACTS},
+        **{("calm", name): in_the_air(name, air=False) for name in IN_THE_AIR},
         **{("calm", name): on_the_wide_stage(name, alone=True) for name in SCENES},
         **{(mood, name): chatting(name, mood == "hot", alone=True) for mood in ("calm", "hot") for name in chat.ACTS},
         **{("calm", f"peek_{kind}"): looking() for kind in ("rain", "snow", *agents.HERALDS, *money.HERALDS)},

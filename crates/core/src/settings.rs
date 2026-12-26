@@ -276,10 +276,11 @@ pub enum Setting {
     OpensApps,
     SearchesWeb,
     Colour,
+    ShowsMusic,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 32] = [
+    pub const ALL: [Setting; 33] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -312,6 +313,7 @@ impl Setting {
         Setting::OpensApps,
         Setting::SearchesWeb,
         Setting::Colour,
+        Setting::ShowsMusic,
     ];
 
     /// Its name in the file.
@@ -349,6 +351,7 @@ impl Setting {
             Setting::OpensApps => "opens_apps",
             Setting::SearchesWeb => "searches_web",
             Setting::Colour => "colour",
+            Setting::ShowsMusic => "shows_music",
         }
     }
 
@@ -386,6 +389,7 @@ impl Setting {
             Setting::OpensApps => "set-opens_apps",
             Setting::SearchesWeb => "set-searches_web",
             Setting::Colour => "set-colour",
+            Setting::ShowsMusic => "set-shows_music",
         })
     }
 
@@ -426,7 +430,8 @@ impl Setting {
             | Setting::Remembers
             | Setting::Sounds
             | Setting::OpensApps
-            | Setting::SearchesWeb => names(SWITCH),
+            | Setting::SearchesWeb
+            | Setting::ShowsMusic => names(SWITCH),
         }
     }
 }
@@ -476,6 +481,8 @@ pub struct Settings {
     /// Whether it looks things up on the web when it is asked in a chat.
     pub searches_web: bool,
     pub colour: Colour,
+    /// Whether it asks the players what they play.
+    pub shows_music: bool,
 }
 
 impl Default for Settings {
@@ -509,6 +516,7 @@ impl Default for Settings {
             opens_apps: false,
             searches_web: false,
             colour: Colour::Rose,
+            shows_music: false,
         }
     }
 }
@@ -569,6 +577,7 @@ impl Settings {
             Setting::OpensApps => Text::new(SWITCH[find(SWITCH, self.opens_apps)].2),
             Setting::SearchesWeb => Text::new(SWITCH[find(SWITCH, self.searches_web)].2),
             Setting::Colour => Text::new(COLOUR[find(COLOUR, self.colour)].2),
+            Setting::ShowsMusic => Text::new(SWITCH[find(SWITCH, self.shows_music)].2),
             Setting::Budget => {
                 let words = Text::new(BUDGET[find(BUDGET, self.budget)].2);
                 self.budget.into_iter().fold(words, |w, n| w.number("n", n))
@@ -674,6 +683,7 @@ impl Settings {
             Setting::OpensApps => put(&mut self.opens_apps, read(SWITCH, value)),
             Setting::SearchesWeb => put(&mut self.searches_web, read(SWITCH, value)),
             Setting::Colour => put(&mut self.colour, read(COLOUR, value)),
+            Setting::ShowsMusic => put(&mut self.shows_music, read(SWITCH, value)),
         }
     }
 
@@ -720,6 +730,7 @@ impl Settings {
             Setting::OpensApps => self.opens_apps.to_string(),
             Setting::SearchesWeb => self.searches_web.to_string(),
             Setting::Colour => format!("\"{}\"", self.colour.name()),
+            Setting::ShowsMusic => self.shows_music.to_string(),
         }
     }
 }
@@ -827,10 +838,8 @@ mod tests {
         }
         assert_eq!(settings.personality.humor, 0);
         let usual = Settings::default();
-        assert!(
-            !usual.chats && !usual.remembers && !usual.opens_apps && !usual.searches_web,
-            "off until the user wants it"
-        );
+        let chats = usual.chats || usual.remembers || usual.opens_apps || usual.searches_web;
+        assert!(!chats && !usual.shows_music, "off until the user wants it");
     }
 
     #[test]

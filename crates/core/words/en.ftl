@@ -116,6 +116,10 @@ act-rise =
 act-sink =
     .a = A price fell a lot.
     .b = Down goes the coin.
+# Puts on headphones while something plays, which can also be a film or a talk
+act-music =
+    .a = La la laaa...
+    .b = Ooh, turn it up!
 
 ## What Peeko says about the computer, the weather and the settings. At most 48 characters.
 
@@ -385,6 +389,7 @@ set-budget = Budget a month
 set-opens_apps = Open and list apps
 set-searches_web = Look on the web
 set-colour = Color
+set-shows_music = Show what is playing
 
 value-button = the button
 value-outside = a click elsewhere
@@ -493,6 +498,7 @@ page-lap = Lap
 page-undo = Undo
 page-deleted = deleted
 page-pause = Pause
+page-next = Next
 page-resume = Go on
 page-delete = Delete
 
@@ -547,6 +553,7 @@ page-more_sleep = When I am out and you leave me alone
 page-more_tips = When all is calm, every two hours at most
 page-more_sounds = When an alarm or a countdown ends
 page-more_colour = I change too
+page-more_shows_music = On a card below me. I never write it down.
 page-more_opens_apps = If you ask. Claude never sees the list.
 page-more_searches_web = If you ask. A question costs about 5 cents.
 page-more_shows_heat = I look out from the edge when a limit is passed

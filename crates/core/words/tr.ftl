@@ -104,6 +104,9 @@ act-rise =
 act-sink =
     .a = Bir fiyat epey düştü.
     .b = Para suya daldı.
+act-music =
+    .a = La la laaa...
+    .b = Oo, sesini aç biraz!
 
 ## What Peeko says about the computer, the weather and the settings. At most 48 characters.
 
@@ -351,6 +354,7 @@ set-budget = Aylık bütçe
 set-opens_apps = Uygulama aç ve listele
 set-searches_web = İnternete bak
 set-colour = Renk
+set-shows_music = Çalanı göster
 
 value-button = düğmeyle
 value-outside = dışarı tıklayarak
@@ -452,6 +456,7 @@ page-lap = Tur
 page-undo = Geri al
 page-deleted = silindi
 page-pause = Duraklat
+page-next = Sonraki
 page-resume = Devam et
 page-delete = Sil
 
@@ -504,6 +509,7 @@ page-more_sleep = Dışarıdayken benimle ilgilenmezsen
 page-more_tips = Başka sözüm yokken, en çok iki saatte bir
 page-more_sounds = Alarm ya da geri sayım bitince
 page-more_colour = Ben de değişirim
+page-more_shows_music = Altımdaki kartta. Hiçbir yere yazmam.
 page-more_opens_apps = Sen isteyince. Claude listeyi görmez.
 page-more_searches_web = Sen isteyince. Bir soru yaklaşık 5 sent tutar.
 page-more_shows_heat = Sınır aşılınca kenardan çıkıp haber veririm

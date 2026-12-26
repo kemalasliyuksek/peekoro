@@ -7,6 +7,7 @@ pub mod budget;
 pub mod chat;
 pub mod chime;
 pub mod memory;
+pub mod music;
 pub mod news;
 pub mod pet;
 pub mod placement;

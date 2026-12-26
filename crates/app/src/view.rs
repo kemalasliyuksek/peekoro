@@ -17,6 +17,7 @@ use peekoro_core::apps::{App, Card, Desk, Kind, Plan, Press, Row, more, opening}
 use peekoro_core::budget::{Month, Purse};
 use peekoro_core::chat::{Access, Chat, Offer, Reply, Sight, Trouble};
 use peekoro_core::memory::{Change, Notes};
+use peekoro_core::music::{self, Music, Player, State};
 use peekoro_core::news::Reporter;
 use peekoro_core::pet::{GROUND, Mood, Pet, STAGE_HEIGHT, STAGE_WIDTH, Sheet, peek_reach};
 use peekoro_core::placement::top_margin;
@@ -36,6 +37,7 @@ use crate::agents::{self, Agents};
 use crate::conversation::{self, Conversation};
 use crate::exchange::Exchange;
 use crate::forecasts::{Forecasts, Report};
+use crate::music::Listening;
 use crate::readings::{Reading, Readings};
 use crate::{sound, startup, storage};
 
@@ -273,6 +275,10 @@ pub mod ffi {
         #[qproperty(QStringList, app_card, READ, NOTIFY)]
         /// Whether this system tells who uses the most.
         #[qproperty(bool, measures, READ, CONSTANT)]
+        #[qproperty(bool, music_known, READ, CONSTANT)]
+        /// What plays: playing or paused, the two lines of the card, whether it can be paused, and
+        /// whether it can go on to the next. Empty if nothing plays.
+        #[qproperty(QStringList, music_card, READ, NOTIFY)]
         /// What that card is about: cpu, ram or nothing.
         #[qproperty(QString, watched, READ, NOTIFY)]
         /// Whether there is room for them at the edge, below the paws.
@@ -414,6 +420,10 @@ pub mod ffi {
         #[qinvokable]
         fn watch(self: Pin<&mut Self>, part: &QString);
 
+        /// A button on the card of what plays, by the name it has in `music::Button`.
+        #[qinvokable]
+        fn press_music(self: Pin<&mut Self>, button: &QString);
+
         /// Clicks on a row of the card with apps. -1 takes it away.
         #[qinvokable]
         fn press_app(self: Pin<&mut Self>, row: i32);
@@ -537,6 +547,8 @@ pub struct PetViewRust {
     timer_cards: QStringList,
     app_card: QStringList,
     measures: bool,
+    music_known: bool,
+    music_card: QStringList,
     watched: QString,
     tag_shown: bool,
     calling: QString,
@@ -583,6 +595,8 @@ pub struct PetViewRust {
     sessions: Option<Vec<Session>>,
     limits: Vec<Limit>,
     claude_missing: bool,
+    listening: Option<Listening>,
+    music: Music,
     exchange: Option<Exchange>,
     rates: Rates,
     /// The last question about them had no answer.
@@ -1016,6 +1030,10 @@ impl Default for PetViewRust {
             timer_cards: QStringList::default(),
             app_card: QStringList::default(),
             measures: peekoro_apps::measures(),
+            music_known: peekoro_music::SUPPORTED,
+            music_card: QStringList::default(),
+            listening: None,
+            music: Music::default(),
             watched: QString::default(),
             tag_shown: false,
             calling: QString::default(),
@@ -1298,6 +1316,22 @@ impl ffi::PetView {
             rust.rates = rates;
         }
         self.publish();
+    }
+
+    fn listen_to(mut self: Pin<&mut Self>, players: Vec<Player>) {
+        if self.settings.shows_music {
+            self.as_mut().rust_mut().music.hear(players, now());
+            self.publish();
+        }
+    }
+
+    fn press_music(self: Pin<&mut Self>, button: &QString) {
+        let button = music::Button::from_name(&button.to_string());
+        let player = self.music.current(now()).map(|player| player.id.clone());
+        if let Some(((listening, button), player)) = self.listening.as_ref().zip(button).zip(player)
+        {
+            listening.press(player, button);
+        }
     }
 
     fn look_at_agents(&self) {
@@ -1643,6 +1677,10 @@ impl ffi::PetView {
         let mut rust = self.as_mut().rust_mut();
         rust.settings = settings;
         rust.pet.configure(settings);
+        if !settings.shows_music {
+            rust.listening = None;
+            rust.music = Music::default();
+        }
         if !settings.chats {
             rust.chat = Chat::default();
             rust.conversation = None;
@@ -1828,6 +1866,13 @@ impl ffi::PetView {
             });
             self.as_mut().rust_mut().exchange = Some(exchange);
         }
+        if self.listening.is_none() && self.settings.shows_music && peekoro_music::SUPPORTED {
+            let thread = self.qt_thread();
+            let listening = Listening::start(move |players| {
+                let _ = thread.queue(move |view| view.listen_to(players));
+            });
+            self.as_mut().rust_mut().listening = Some(listening);
+        }
         let out = self.pet.is_called_out();
         if out && !self.preparing {
             let mut rust = self.as_mut().rust_mut();
@@ -1887,6 +1932,9 @@ impl ffi::PetView {
         let mut topics = acts(sessions, &rust.limits);
         if let Some(home) = settings.rates_in {
             topics.extend(rates::acts(&rust.rates.rows(home, &settings.rates)));
+        }
+        if rust.music.is_playing() {
+            topics.push(Act::Music);
         }
         rust.pet.follow(topics);
         rust.chat.expire(now);
@@ -2002,6 +2050,20 @@ impl ffi::PetView {
             QStringList::default()
         };
         update!(app_card, app_card_changed, card);
+        let playing = self.music.current(now()).map(|player| {
+            let (first, second) = player.lines();
+            let state = match player.state {
+                State::Playing => "playing",
+                State::Paused | State::Stopped => "paused",
+            };
+            let (holds, skips) = (player.holds.to_string(), player.skips.to_string());
+            list(
+                [state, &first, &second, &holds, &skips]
+                    .map(str::to_owned)
+                    .into_iter(),
+            )
+        });
+        update!(music_card, music_card_changed, playing.unwrap_or_default());
         let sprite = self.pet.sprite();
         let (width, height) = sprite.sheet.size();
         let ticking = self.pet.needs_ticks();

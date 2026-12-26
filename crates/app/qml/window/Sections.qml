@@ -76,6 +76,12 @@ Item {
                 about: App.words.more_sounds
             }
             OptionLine {
+                key: "shows_music"
+                kind: "toggle"
+                visible: App.pet.musicKnown
+                about: App.words.more_shows_music
+            }
+            OptionLine {
                 key: "closing"
                 kind: "pick"
                 last: true

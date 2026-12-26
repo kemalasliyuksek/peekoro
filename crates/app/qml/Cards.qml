@@ -2,7 +2,7 @@ import QtQuick
 import dev.peekoro.app
 import "window"
 
-// Countdowns, alarms and stopwatches, and last the apps of an answer or those that use the computer
+// Countdowns, alarms and stopwatches, what plays, and last the apps of an answer or those that use the computer
 // the most: cards that hang on cords below the panel, one below the other. Where the screen ends too soon they hang to the left of it, two
 // timers in a column. The apps stay below if they fit there.
 Item {
@@ -107,7 +107,25 @@ Item {
             more
         };
     }
-    readonly property var all: apps ? [...timers, apps] : timers
+    readonly property var music: {
+        if (pet.musicCard.length === 0)
+            return null;
+        const [state, title, artist, holds, skips] = pet.musicCard;
+        return {
+            id: "music",
+            kind: "music",
+            state,
+            title,
+            artist,
+            holds: holds === "true",
+            skips: skips === "true",
+            clock: "",
+            tenths: "",
+            rest: 0,
+            note: ""
+        };
+    }
+    readonly property var all: [...timers, ...(music ? [music] : []), ...(apps ? [apps] : [])]
     onAllChanged: follow()
     onOpenChanged: {
         if (open)
@@ -280,6 +298,7 @@ Item {
                 arriving.start();
             }
 
+            readonly property bool music: card === "music"
             readonly property bool ringing: now.state === "ringing"
             readonly property bool removed: now.state === "removed"
             readonly property bool paused: now.state === "paused"
@@ -318,10 +337,12 @@ Item {
 
             /// What is new while it turns has to wait until it has.
             function renew() {
-                if (!fresh || turning.running)
+                if (!fresh || turning.running || changing.running)
                     return;
                 if (fresh.measured && now.measured && fresh.kind !== now.kind)
                     turning.start();
+                else if (music && now.kind === "music" && (fresh.title !== now.title || fresh.artist !== now.artist))
+                    changing.start();
                 else
                     now = fresh;
             }
@@ -343,6 +364,31 @@ Item {
                 });
                 if (users.count > now.rows.length)
                     users.remove(now.rows.length, users.count - now.rows.length);
+            }
+
+            /// The words of a track, which fade when another one starts.
+            property real told: 1
+
+            SequentialAnimation {
+                id: changing
+
+                onFinished: one.renew()
+
+                NumberAnimation {
+                    target: one
+                    property: "told"
+                    to: 0
+                    duration: 120
+                }
+                ScriptAction {
+                    script: if (one.fresh) one.now = one.fresh
+                }
+                NumberAnimation {
+                    target: one
+                    property: "told"
+                    to: 1
+                    duration: 140
+                }
             }
 
             // From the CPU to the memory or back
@@ -573,30 +619,49 @@ Item {
                                     "ram": ["......###", "......#.#", "...####.#", "...#..#.#", "...#..#.#", "####..#.#", "#..#..#.#", "#..#..#.#", "#########"],
                                     "gpu": ["......###", "......#.#", "...####.#", "...#..#.#", "...#..#.#", "####..#.#", "#..#..#.#", "#..#..#.#", "#########"],
                                     "igpu": ["......###", "......#.#", "...####.#", "...#..#.#", "...#..#.#", "####..#.#", "#..#..#.#", "#..#..#.#", "#########"],
+                                    "music": ["..#######", "..#######", "..#.....#", "..#.....#", "..#.....#", ".##....##", "###...###", "###...###", ".#.....#."],
                                     "stopwatch": ["...###...", "....#..#.", "..#####..", ".#..o..#.", "#...o...#", "#...oo..#", "#.......#", ".#.....#.", "..#####.."]
                                 })[one.now.kind]
                         }
                         Caption {
                             x: icon.x + icon.width + 2 * cards.p
                             y: 3 * cards.p + Math.round((9 * cards.fine - height) / 2)
-                            width: (one.ringing ? 79 : 63) * cards.p - x
+                            width: (one.ringing || one.music && !one.now.skips && !one.now.holds ? 79 : one.music && !(one.now.skips && one.now.holds) ? 72 : 63) * cards.p - x
+                            color: one.music ? App.ink : App.soft
                             elide: Text.ElideRight
-                            opacity: one.now.measured ? inside.opacity : 1
+                            opacity: one.now.measured ? inside.opacity : one.told
                             text: one.now.title
                         }
                         Sign {
-                            visible: !one.apps && !one.ringing && !one.removed && one.now.kind !== "alarm"
-                            x: 63 * cards.p
+                            visible: one.music ? one.now.holds : !one.apps && !one.ringing && !one.removed && one.now.kind !== "alarm"
+                            x: (one.music && !one.now.skips ? 72 : 63) * cards.p
                             name: one.paused ? App.words.resume : App.words.pause
                             picture: one.paused ? ["#......", "###....", "####...", "######.", "#######", "######.", "####...", "###....", "#......"] : ["###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###", "###.###"]
-                            onClicked: one.press("hold")
+                            onClicked: one.music ? cards.pet.pressMusic("hold") : one.press("hold")
                         }
                         Sign {
-                            visible: !one.ringing && !one.removed
+                            visible: !one.ringing && !one.removed && !one.music
                             x: 72 * cards.p
                             name: one.apps ? App.words.close : App.words.delete
                             picture: ["##.....##", "###...###", ".###.###.", "..#####..", "...###...", "..#####..", ".###.###.", "###...###", "##.....##"]
                             onClicked: one.apps ? cards.pet.pressApp(-1) : one.press("remove")
+                        }
+                        Sign {
+                            visible: one.music && one.now.skips
+                            x: 72 * cards.p
+                            name: App.words.next
+                            picture: ["#......##", "###....##", "####...##", "######.##", "#########", "######.##", "####...##", "###....##", "#......##"]
+                            onClicked: cards.pet.pressMusic("next")
+                        }
+                        Caption {
+                            visible: one.music
+                            x: icon.x + icon.width + 2 * cards.p
+                            y: 11 * cards.p
+                            width: 79 * cards.p - x
+                            elide: Text.ElideRight
+                            font.weight: Font.Normal
+                            opacity: one.told
+                            text: one.now.artist ?? ""
                         }
                         ListView {
                             id: inside

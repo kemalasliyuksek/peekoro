@@ -52,6 +52,8 @@ pub enum Act {
     Rise,
     /// One fell a lot.
     Sink,
+    /// Something plays. Listens to it with headphones.
+    Music,
     /// These belong to a chat. A thought cloud grows. `Think` follows.
     Ponder,
     /// Loops until there is an answer.
@@ -98,6 +100,7 @@ impl Act {
             Act::Toss => "toss",
             Act::Rise => "rise",
             Act::Sink => "sink",
+            Act::Music => "music",
             Act::Ponder => "ponder",
             Act::Think => "think",
             Act::Found => "found",
@@ -134,6 +137,7 @@ impl Act {
             Act::Toss => "act-toss",
             Act::Rise => "act-rise",
             Act::Sink => "act-sink",
+            Act::Music => "act-music",
             Act::BlocksFall | Act::BlocksStand => "act-blocks",
             // The heat has the word
             Act::Puff => return None,

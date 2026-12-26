@@ -9,6 +9,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `weather.py`: umbrella, snow, scarf and sunglasses, and the cloud at the edge
 - `agents.py`: the robot fish that stands for AI agents, and the bowl that stands for their limits
 - `money.py`: the coin that stands for exchange rates, tossed, on a wave or sinking
+- `music.py`: listening with headphones
 - `chat.py`: thinking about a question, having an answer or none, and talking
 - `themes.py`: the palettes of the themes, and the colours of the app around them
 - `export_sprites.py`: writes the images of every theme, the click shapes and the colours the app uses
@@ -88,6 +89,10 @@ A coin stands for the exchange rates the user has chosen. On a calm day Peeko to
 
 After such a change Peeko also comes out, once for the rates of one day, with the coin on a little wave above it (`peek_rise`, `peek_sink`), and then says what changed. It only says what happened, never what to do about it. Rates come last: trouble with the computer, agents and the weather speak first.
 
+## Music
+
+While something plays, Peeko now and then puts on headphones, nods, sways, hops and takes them off again (`music`). Its beat is always the same, since the real one would mean listening to the sound. The notes take no clicks. The left paw lies in front of the tail, which has the same colour, so only the right one keeps the beat.
+
 ## Chat
 
 While a question from the chat is open, Peeko thinks: a cloud grows (`ponder`) and stays with three hopping dots (`think`, loops). With an answer the cloud bursts (`found`) and Peeko talks, one sentence for every 80 characters and three at most, by turns with a paw (`talk_paw`) and without (`talk`). Without an answer the cloud turns grey and shrinks (`give_up`). Every mood has all of them.
@@ -107,6 +112,8 @@ In a chat the user has a bubble of their own above Peeko's, in a dark colour nob
 Countdowns, alarms and stopwatches are cards that hang on two cords below the panel, one below the other. They come only once the panel is there: they fall out from behind it, swing a little and come to rest, and what moves does so in whole pixels. Where the screen ends too soon they hang to the left of the panel, two in a column. When the panel grows over their place, they slide there behind it. A card that rings swings until somebody answers. One that was deleted stays for a few seconds, so that it can be brought back.
 
 A click on the CPU or the RAM in the panel hangs up a card with who uses the most of it, six at most. Behind each name lies a bar, as long as its share of the first one. An app has its own icon, a service a small cog, and the card a small chart. While it hangs, rows slide to their new places and the card grows or shrinks with them. The same click again pulls it up, a click on the other row fades its contents over in place.
+
+What plays has a card too, below the timers: the title, who it is by, and two buttons. It is there while something plays and for ten minutes after a pause. The words of a new track fade in where the old ones were. Peeko never comes out for it.
 
 While Peeko hides, all countdowns and stopwatches stand below its paws at the edge, one below the other and without cords. An alarm is there only while it rings. They go in before Peeko comes out all the way, never together with it.
 

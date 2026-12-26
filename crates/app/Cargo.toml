@@ -13,6 +13,7 @@ peekoro-agents = { path = "../agents" }
 peekoro-apps = { path = "../apps" }
 peekoro-chat = { path = "../chat" }
 peekoro-core = { path = "../core" }
+peekoro-music = { path = "../music" }
 peekoro-rates = { path = "../rates" }
 peekoro-system = { path = "../system" }
 peekoro-weather = { path = "../weather" }
