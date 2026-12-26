@@ -61,6 +61,11 @@ Item {
                 about: App.words.more_energy
             }
             OptionLine {
+                key: "plays_hidden"
+                kind: "toggle"
+                about: App.words.more_plays_hidden
+            }
+            OptionLine {
                 key: "sleep"
                 kind: "pick"
                 about: App.words.more_sleep

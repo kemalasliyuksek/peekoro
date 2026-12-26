@@ -368,6 +368,7 @@ set-searches_web = İnternete bak
 set-colour = Renk
 set-shows_music = Çalanı göster
 set-breaks = Mola hatırlat
+set-plays_hidden = Kenarda oyna
 
 value-button = düğmeyle
 value-outside = dışarı tıklayarak
@@ -533,6 +534,7 @@ page-more_sounds = Alarm ya da geri sayım bitince
 page-more_colour = Ben de değişirim
 page-more_shows_music = Altımdaki kartta. Hiçbir yere yazmam.
 page-more_breaks = Bu kadar süre ara vermezsen
+page-more_plays_hidden = Saklanırken ara sıra küçük bir şey yaparım
 page-more_opens_apps = Sen isteyince. Claude listeyi görmez.
 page-more_searches_web = Sen isteyince. Bir soru yaklaşık 5 sent tutar.
 page-more_shows_heat = Sınır aşılınca kenardan çıkıp haber veririm

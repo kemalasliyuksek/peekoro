@@ -12,6 +12,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `music.py`: listening with headphones
 - `stretch.py`: stretching before a break
 - `held.py`: hanging in the user's hand
+- `corners.py`: little things at the edge while it hides
 - `stage.py`: what acts with things in them share: telling them frame by frame, holding, throwing, turning, waving
 - `pastimes.py`: bubbles, a paper plane, a butterfly, a sneeze, a ball, a console game, a book, a somersault and a telescope
 - `hobbies.py`: painting, a magic hat, a kite, a skipping rope, a ukulele, cocoa, a Peeko of snow, tag with the robot fish and the plant
@@ -155,6 +156,12 @@ What an act can be told with comes from `stage.py`: a `Story` takes poses and wh
 
 The plant is one game with five acts (`sprout`, `leaves`, `tall`, `bud`, `bloom`). Peeko waters it once a day at most, and each time the next act comes, also after a restart. One that was broken off comes again. After the flower it sows anew.
 
+## At the edge
+
+While Peeko hides it does something small in place of a tap of its paws now and then (`corners.py`, `Corner` in `crates/core/src/corners.rs`): about every seven minutes, less often or more with its energy. It is silent, says nothing, takes no clicks and is over within half a second when somebody comes to the edge. Never in the heat, while a time stands at the edge, or while the desktop is set to Do Not Disturb. The user can turn it off.
+
+To add one: draw it in `corners.py`, starting and ending with the paws at rest, with everything coming from behind the edge, since the left side of the picture is in the middle of the screen. Then run the export and add it to `Corner`.
+
 ## Design rules
 
 - Three gills per side in every pose, unless hidden behind the screen edge. They show the mood: up when happy, hanging when sad or asleep.
@@ -164,7 +171,7 @@ The plant is one game with five acts (`sprout`, `leaves`, `tall`, `bud`, `bloom`
 - Poses must not look human: no waist, no long torso, no spread arms at the edge.
 - At the screen edge, draw only what fits inside the screen. The body always runs past the edge, and only the tail shows above the head.
 - Keep the mouth level on a tilted head: at 5 px wide, a tilt breaks its shape.
-- While hidden, only two paw tips stay on the edge. They rest almost all the time and tap once every few minutes, or about twice a minute in a strong mood. The peek starts from these same pixels.
+- While hidden, only two paw tips stay on the edge. Apart from the little things in "At the edge" they rest almost all the time and tap once every few minutes, or about twice a minute in a strong mood. The peek starts from these same pixels.
 - Themes change the palette only: every shape stays the same, and the export fails if one does not.
 
 ## Known weak spots

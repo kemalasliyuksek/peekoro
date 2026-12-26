@@ -285,10 +285,11 @@ pub enum Setting {
     Colour,
     ShowsMusic,
     Breaks,
+    PlaysHidden,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 34] = [
+    pub const ALL: [Setting; 35] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -323,6 +324,7 @@ impl Setting {
         Setting::Colour,
         Setting::ShowsMusic,
         Setting::Breaks,
+        Setting::PlaysHidden,
     ];
 
     /// Its name in the file.
@@ -362,6 +364,7 @@ impl Setting {
             Setting::Colour => "colour",
             Setting::ShowsMusic => "shows_music",
             Setting::Breaks => "breaks",
+            Setting::PlaysHidden => "plays_hidden",
         }
     }
 
@@ -401,6 +404,7 @@ impl Setting {
             Setting::Colour => "set-colour",
             Setting::ShowsMusic => "set-shows_music",
             Setting::Breaks => "set-breaks",
+            Setting::PlaysHidden => "set-plays_hidden",
         })
     }
 
@@ -443,7 +447,8 @@ impl Setting {
             | Setting::Sounds
             | Setting::OpensApps
             | Setting::SearchesWeb
-            | Setting::ShowsMusic => names(SWITCH),
+            | Setting::ShowsMusic
+            | Setting::PlaysHidden => names(SWITCH),
         }
     }
 }
@@ -496,6 +501,8 @@ pub struct Settings {
     /// Whether it asks the players what they play.
     pub shows_music: bool,
     breaks: Option<u8>,
+    /// Does something small at the edge now and then while it hides.
+    pub plays_hidden: bool,
 }
 
 impl Default for Settings {
@@ -531,6 +538,7 @@ impl Default for Settings {
             colour: Colour::Rose,
             shows_music: false,
             breaks: None,
+            plays_hidden: true,
         }
     }
 }
@@ -609,6 +617,7 @@ impl Settings {
             Setting::SearchesWeb => Text::new(SWITCH[find(SWITCH, self.searches_web)].2),
             Setting::Colour => Text::new(COLOUR[find(COLOUR, self.colour)].2),
             Setting::ShowsMusic => Text::new(SWITCH[find(SWITCH, self.shows_music)].2),
+            Setting::PlaysHidden => Text::new(SWITCH[find(SWITCH, self.plays_hidden)].2),
             Setting::Breaks => {
                 let words = Text::new(BREAKS[find(BREAKS, self.breaks)].2);
                 self.breaks.into_iter().fold(words, |w, n| w.number("n", n))
@@ -720,6 +729,7 @@ impl Settings {
             Setting::Colour => put(&mut self.colour, read(COLOUR, value)),
             Setting::ShowsMusic => put(&mut self.shows_music, read(SWITCH, value)),
             Setting::Breaks => put(&mut self.breaks, read(BREAKS, value)),
+            Setting::PlaysHidden => put(&mut self.plays_hidden, read(SWITCH, value)),
         }
     }
 
@@ -767,6 +777,7 @@ impl Settings {
             Setting::SearchesWeb => self.searches_web.to_string(),
             Setting::Colour => format!("\"{}\"", self.colour.name()),
             Setting::ShowsMusic => self.shows_music.to_string(),
+            Setting::PlaysHidden => self.plays_hidden.to_string(),
             Setting::Breaks => format!("\"{}\"", BREAKS[find(BREAKS, self.breaks)].1),
         }
     }

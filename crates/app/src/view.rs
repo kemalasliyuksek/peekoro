@@ -1847,7 +1847,18 @@ impl ffi::PetView {
     }
 
     fn tap(mut self: Pin<&mut Self>) {
-        self.as_mut().rust_mut().pet.tap();
+        if self.as_mut().rust_mut().pet.tap() {
+            let thread = self.qt_thread();
+            attendance::ask(move |undisturbed| {
+                // Fails only when the app is closing
+                let _ = thread.queue(move |mut view| {
+                    if !undisturbed {
+                        view.as_mut().rust_mut().pet.play_hidden();
+                        view.publish();
+                    }
+                });
+            });
+        }
         self.publish();
     }
 

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use crate::acts::{Act, Dice, Games, Outside, SLEEPY, fidgets, reactions};
 use crate::carry::{Carry, SWING};
+use crate::corners::{self, Corner};
 use crate::plant::{Plant, STAGES};
 use crate::presence::{Goal, Presence, Timing};
 use crate::settings::{Energy, Settings};
@@ -141,6 +142,8 @@ pub enum Sheet {
     PeekSink,
     /// Says a few words.
     PeekTalk,
+    /// Something small while it hides.
+    Corner(Corner),
     Act(Act),
 }
 
@@ -172,6 +175,7 @@ impl Sheet {
             Sheet::PeekRise => "peek_rise",
             Sheet::PeekSink => "peek_sink",
             Sheet::PeekTalk => "peek_talk",
+            Sheet::Corner(corner) => corner.sheet(),
             Sheet::Act(act) => act.name(),
         }
     }
@@ -190,7 +194,8 @@ impl Sheet {
             | Sheet::PeekFed
             | Sheet::PeekRise
             | Sheet::PeekSink
-            | Sheet::PeekTalk => (PEEK_WIDTH, STAGE_HEIGHT),
+            | Sheet::PeekTalk
+            | Sheet::Corner(_) => (PEEK_WIDTH, STAGE_HEIGHT),
             // What enters and leaves here is not cut off before the edge
             Sheet::PickUp
             | Sheet::Held
@@ -396,6 +401,9 @@ pub struct Pet {
     /// Its feet are off the ground. Follows `held` through an animation, never by itself.
     aloft: bool,
     carry: Carry,
+    /// So many more taps until it does something else instead, and what that was last time.
+    taps_left: usize,
+    last_corner: Option<Corner>,
 }
 
 impl Default for Pet {
@@ -443,6 +451,8 @@ impl Default for Pet {
             held: false,
             aloft: false,
             carry: Carry::default(),
+            taps_left: 2,
+            last_corner: None,
         }
     }
 }
@@ -898,11 +908,38 @@ impl Pet {
         self.presence.close();
     }
 
-    /// A small sign of life while hidden.
-    pub fn tap(&mut self) {
-        if !self.is_visible() && self.playing.is_none() && self.shown == self.mood {
-            self.tapping = Some(Duration::ZERO);
+    /// A small sign of life while hidden. Returns whether it would rather play now. For that the
+    /// user must not have asked for quiet; `play_hidden` begins it.
+    pub fn tap(&mut self) -> bool {
+        if self.is_visible() || self.playing.is_some() || self.shown != self.mood {
+            return false;
         }
+        self.taps_left = self.taps_left.saturating_sub(1);
+        if self.taps_left == 0 && self.may_play_hidden() {
+            return true;
+        }
+        self.tapping = Some(Duration::ZERO);
+        false
+    }
+
+    fn may_play_hidden(&self) -> bool {
+        self.settings.plays_hidden
+            && (self.mood, self.shown) == (Mood::Calm, Mood::Calm)
+            && !(self.is_visible() || self.tagged || self.rings.is_some())
+            && self.playing.is_none()
+            && self.tapping.is_none()
+    }
+
+    /// Does something small at the edge without coming out.
+    pub fn play_hidden(&mut self) {
+        if !self.may_play_hidden() {
+            return;
+        }
+        self.taps_left = corners::pause(self.settings.energy, &mut self.dice);
+        self.last_corner = self.dice.pick(&Corner::ALL, self.last_corner);
+        self.playing = self
+            .last_corner
+            .map(|corner| Playing::new(self.shown, Sheet::Corner(corner)));
     }
 
     pub fn tick(&mut self, elapsed: Duration) {
@@ -1303,6 +1340,13 @@ impl Pet {
         let turning = self.is_playing(Sheet::Arrive) || self.is_playing(Sheet::Turn);
         let hurried = self.chatting.is_thinking() != self.in_thought;
         let lifting = self.held != self.aloft && self.is_out();
+        let plays_hidden = !self.is_visible()
+            && self
+                .playing
+                .is_some_and(|p| matches!(p.sheet, Sheet::Corner(_)));
+        if plays_hidden && self.shown == self.mood {
+            return false;
+        }
         turning
             || hurried
             || lifting
@@ -1848,6 +1892,64 @@ mod tests {
     }
 
     #[test]
+    fn plays_at_the_edge_now_and_then_without_taking_a_click() {
+        let mut pet = Pet::new(3);
+        let mut seen = Vec::new();
+        for _ in 0..200 {
+            if pet.tap() {
+                pet.play_hidden();
+                assert!(!pet.is_lively(), "ten pictures a second are enough");
+                assert_ne!(seen.last(), pet.last_corner.as_ref());
+                seen.extend(pet.last_corner);
+            }
+            assert!(pet.needs_ticks());
+            while pet.needs_ticks() {
+                assert!(pet.shape().is_empty() && !pet.is_visible());
+                valid(&pet);
+                pet.tick(FRAME);
+            }
+            assert_eq!(pet.sprite().sheet, Sheet::Hint);
+        }
+        assert!((60..=100).contains(&seen.len()), "{}", seen.len());
+        assert!(Corner::ALL.iter().all(|corner| seen.contains(corner)));
+    }
+
+    #[test]
+    fn plays_no_hidden_game_when_there_is_something_else() {
+        let quiet = |change: fn(&mut Pet)| {
+            let mut pet = Pet::default();
+            change(&mut pet);
+            run(&mut pet, 12_000);
+            (0..30).all(|_| {
+                let wants = pet.tap();
+                pet.tapping = None;
+                pet.play_hidden();
+                !wants && pet.playing.is_none()
+            })
+        };
+        assert!(!quiet(|_| {}));
+        assert!(quiet(|pet| pet.settings.plays_hidden = false));
+        assert!(quiet(|pet| pet.set_tagged(true)));
+        assert!(quiet(|pet| pet.feel(Mood::Hot, SECOND)));
+    }
+
+    #[test]
+    fn ends_the_hidden_game_soon_when_somebody_comes() {
+        for after in (0..7000).step_by(400) {
+            for corner in Corner::ALL {
+                let mut pet = Pet {
+                    playing: Some(Playing::new(Mood::Calm, Sheet::Corner(corner))),
+                    ..Pet::default()
+                };
+                run(&mut pet, after);
+                pet.invite();
+                run(&mut pet, 700);
+                assert_eq!(pet.sprite().sheet, Sheet::Peek, "{corner:?} {after}");
+            }
+        }
+    }
+
+    #[test]
     fn a_mood_begins_and_ends_with_its_own_animation() {
         let mut pet = out();
         pet.feel(Mood::Calm, SECOND);
@@ -2123,7 +2225,7 @@ mod tests {
                         .pick(
                             &[
                                 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
-                                19, 20, 21, 22,
+                                19, 20, 21, 22, 23, 24,
                             ],
                             None,
                         )
@@ -2147,6 +2249,7 @@ mod tests {
                         18 => pet.stop_ringing(),
                         19 | 20 => _ = pet.grab(),
                         21 => pet.let_go(),
+                        23 | 24 => pet.play_hidden(),
                         22 => pet.carry(dice.between(FRAME, SECOND).as_millis() as f32 - 500.0),
                         _ => pet.rouse(),
                     }

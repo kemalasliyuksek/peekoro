@@ -403,6 +403,7 @@ set-searches_web = Look on the web
 set-colour = Color
 set-shows_music = Show what is playing
 set-breaks = Remind me of breaks
+set-plays_hidden = Play at the edge
 
 value-button = the button
 value-outside = a click elsewhere
@@ -577,6 +578,7 @@ page-more_sounds = When an alarm or a countdown ends
 page-more_colour = I change too
 page-more_shows_music = On a card below me. I never write it down.
 page-more_breaks = After so long without a pause
+page-more_plays_hidden = Something small now and then while I hide
 page-more_opens_apps = If you ask. Claude never sees the list.
 page-more_searches_web = If you ask. A question costs about 5 cents.
 page-more_shows_heat = I look out from the edge when a limit is passed

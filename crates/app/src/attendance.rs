@@ -1,5 +1,5 @@
 //! Hears in the background whether the user is at the computer. Only while they want to be
-//! reminded of breaks.
+//! reminded of breaks. Also asks if they may be disturbed, by that or by a game at the edge.
 
 use std::thread;
 use std::time::Duration;
@@ -22,7 +22,7 @@ impl Attendance {
     }
 }
 
-/// Finds out whether the user does not want to be disturbed now.
+/// Finds out once whether the user does not want to be disturbed now.
 pub fn ask(report: impl FnOnce(bool) + Send + 'static) {
     thread::spawn(move || report(user::is_undisturbed()));
 }
