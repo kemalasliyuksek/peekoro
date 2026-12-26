@@ -8,7 +8,8 @@ Item {
     required property string current
     signal wanted(string section)
 
-    implicitHeight: childrenRect.height
+    // Not `childrenRect`: it counts the hidden ones too, and each would scroll as far as the tallest
+    implicitHeight: Array.from(children).find(section => section.name === current)?.height ?? 0
 
     component Section: Column {
         required property string name
