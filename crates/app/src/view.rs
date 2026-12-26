@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QRectF, QString, QStringList, QVariant};
 use peekoro_chat::Key;
-use peekoro_core::acts::Act;
+use peekoro_core::acts::{Act, is_night};
 use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
 use peekoro_core::apps::{App, Card, Desk, Kind, Plan, Press, Row, more, opening};
 use peekoro_core::breaks::Breaks;
@@ -2002,6 +2002,7 @@ impl ffi::PetView {
         let weather = rust.weather.as_ref();
         let act = weather.and_then(|weather| weather.act(now));
         rust.pet.notice(act);
+        rust.pet.set_night(is_night(ffi::hour_now()));
         let sessions = rust.sessions.as_deref().unwrap_or_default();
         let mut topics = acts(sessions, &rust.limits);
         if let Some(home) = settings.rates_in {

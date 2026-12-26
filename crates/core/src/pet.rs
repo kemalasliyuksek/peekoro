@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::acts::{Act, Dice, SLEEPY, fidgets, games, reactions};
+use crate::acts::{Act, Dice, Games, SLEEPY, fidgets, reactions};
 use crate::presence::{Goal, Presence, Timing};
 use crate::settings::{Energy, Settings};
 pub use crate::shapes::SHEETS;
@@ -42,8 +42,8 @@ const GONE: f32 = 0.4;
 
 /// Rest between two things it does by itself.
 const FIDGET_EVERY: (Duration, Duration) = (Duration::from_secs(12), Duration::from_secs(30));
-/// And between two times it sits down.
-const GAME_EVERY: (Duration, Duration) = (Duration::from_secs(60), Duration::from_secs(120));
+/// And between two times it plays for a while.
+const GAME_EVERY: (Duration, Duration) = (Duration::from_secs(40), Duration::from_secs(80));
 /// It starts to yawn this long before it falls asleep.
 const SLEEPY_FOR: Duration = Duration::from_secs(60);
 const DREAM_EVERY: (Duration, Duration) = (Duration::from_secs(20), Duration::from_secs(45));
@@ -192,6 +192,14 @@ impl Sheet {
                 | Act::Toss
                 | Act::Rise
                 | Act::Sink
+                | Act::Bubbles
+                | Act::Plane
+                | Act::Butterfly
+                | Act::Sneeze
+                | Act::Ball
+                | Act::Book
+                | Act::Somersault
+                | Act::Telescope
                 | Act::Ponder
                 | Act::Think
                 | Act::Found
@@ -310,7 +318,9 @@ pub struct Pet {
     /// Came out to show a mood, so it also shows when that is over.
     owes_relief: bool,
     last_act: Option<Act>,
-    last_game: Option<Act>,
+    games: Games,
+    /// It is dark outside.
+    night: bool,
     next_game: Duration,
     /// What it says about the act, and for how much longer.
     aside: Option<(Text, Duration)>,
@@ -369,7 +379,8 @@ impl Default for Pet {
             turned: false,
             owes_relief: false,
             last_act: None,
-            last_game: None,
+            games: Games::default(),
+            night: false,
             next_game: GAME_EVERY.0,
             aside: None,
             next_fidget: FIDGET_EVERY.0,
@@ -422,6 +433,11 @@ impl Pet {
     pub fn notice(&mut self, weather: Option<Act>) {
         self.weather = weather;
         self.promised = self.promised.filter(|_| self.promised == weather);
+    }
+
+    /// Some games are only for the day or for the night.
+    pub fn set_night(&mut self, night: bool) {
+        self.night = night;
     }
 
     /// Keeps it up to date about AI agents and exchange rates: everything there is to show.
@@ -1149,9 +1165,8 @@ impl Pet {
         let sleepy = bedtime.is_some_and(|b| self.undisturbed + SLEEPY_FOR >= b);
         if self.next_game.is_zero()
             && !sleepy
-            && let Some(game) = self.dice.pick(games(self.mood), self.last_game)
+            && let Some(game) = self.games.pick(self.mood, self.night, &mut self.dice)
         {
-            self.last_game = Some(game);
             self.next_game = self.between(GAME_EVERY);
             return Some(game);
         }
@@ -1316,6 +1331,7 @@ impl Pet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::acts::games;
 
     const FRAME: Duration = Duration::from_millis(16);
 
@@ -1555,8 +1571,9 @@ mod tests {
             }
         }
         for mood in SHEETS.map(|(mood, _)| mood) {
-            let acts = reactions(mood).iter().chain(fidgets(mood));
-            for &act in acts.chain(games(mood)) {
+            let acts = reactions(mood).iter().chain(fidgets(mood)).copied();
+            let games = games().filter(|_| mood == Mood::Calm);
+            for act in acts.chain(games) {
                 let count = frames(mood, Sheet::Act(act)).len();
                 assert!(count > 1, "{mood:?} {act:?}");
             }
@@ -2035,9 +2052,9 @@ mod tests {
         assert!(busy < ticks / 2);
         let sat = acts
             .iter()
-            .filter(|a| games(Mood::Calm).contains(a))
+            .filter(|&&a| games().any(|game| game == a))
             .count();
-        assert!((4..=10).contains(&sat), "{sat}");
+        assert!((6..=12).contains(&sat), "{sat}");
     }
 
     #[test]
@@ -2060,24 +2077,6 @@ mod tests {
         assert!(!pet.is_out());
         soon(&mut pet, Sheet::Walk);
         assert_eq!(pet.playing, None);
-    }
-
-    #[test]
-    fn the_tower_falls_more_often_than_it_stands() {
-        let (mut sat, mut fell, mut stood) = (0, 0, 0);
-        let mut dice = Dice::new(5);
-        let mut last = None;
-        for _ in 0..1000 {
-            last = dice.pick(games(Mood::Calm), last);
-            match last {
-                Some(Act::Sit) => sat += 1,
-                Some(Act::BlocksFall) => fell += 1,
-                Some(Act::BlocksStand) => stood += 1,
-                other => panic!("{other:?}"),
-            }
-        }
-        assert!((350..550).contains(&sat), "{sat}");
-        assert!(fell > 2 * stood && stood > 50, "{fell} {stood}");
     }
 
     #[test]

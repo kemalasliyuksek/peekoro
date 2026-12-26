@@ -11,6 +11,8 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `money.py`: the coin that stands for exchange rates, tossed, on a wave or sinking
 - `music.py`: listening with headphones
 - `stretch.py`: stretching before a break
+- `stage.py`: what acts with things in them share: telling them frame by frame, holding, throwing, turning, waving
+- `pastimes.py`: bubbles, a paper plane, a butterfly, a sneeze, a ball, a book, a somersault and a telescope
 - `chat.py`: thinking about a question, having an answer or none, and talking
 - `themes.py`: the palettes of the themes, and the colours of the app around them
 - `export_sprites.py`: writes the images of every theme, the click shapes and the colours the app uses
@@ -138,8 +140,10 @@ To add one:
 
 1. Draw it and add it to its mood in `moods` in `export_sprites.py`, under a name that is not one of the sheets above, then run it.
 2. Add it to `Act` in `crates/core/src/acts.rs`, and give it a few words of at most 24 characters in `crates/core/words/`, or none.
-3. Add it to `reactions`, `fidgets` or `games`. Listed more than once means more often. Games are what Peeko sits down for every minute or two.
+3. Add it to `reactions`, `fidgets` or `GAMES`. In the first two, listed more than once means more often. Games are the longer ones, about one a minute. Each says how often it comes and whether it is for the day or the night, and none comes again before two thirds of the others were shown.
 4. A longer act can say something new on the way: give `later` the frame and the words.
+
+What an act can be told with comes from `stage.py`: a `Story` takes poses and what is drawn with them, part by part, and a list or a function of the frame moves anything in them. New ones go into `pastimes.py`. Most need no words.
 
 ## Design rules
 

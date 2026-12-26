@@ -24,6 +24,16 @@ pub enum Act {
     BlocksFall,
     /// The tower stands.
     BlocksStand,
+    /// These pass the time.
+    Bubbles,
+    Plane,
+    Butterfly,
+    Sneeze,
+    Ball,
+    Book,
+    Somersault,
+    /// Looks at space.
+    Telescope,
     Yawn,
     /// Falling asleep. Sleep follows.
     Doze,
@@ -86,6 +96,14 @@ impl Act {
             Act::Sit => "sit",
             Act::BlocksFall => "blocks_fall",
             Act::BlocksStand => "blocks_stand",
+            Act::Bubbles => "bubbles",
+            Act::Plane => "plane",
+            Act::Butterfly => "butterfly",
+            Act::Sneeze => "sneeze",
+            Act::Ball => "ball",
+            Act::Book => "book",
+            Act::Somersault => "somersault",
+            Act::Telescope => "telescope",
             Act::Yawn => "yawn",
             Act::Doze => "doze",
             Act::Dream => "dream",
@@ -146,6 +164,14 @@ impl Act {
             // The heat has the word
             Act::Puff => return None,
             Act::Look | Act::Flick => return None,
+            Act::Bubbles
+            | Act::Plane
+            | Act::Butterfly
+            | Act::Sneeze
+            | Act::Ball
+            | Act::Book
+            | Act::Somersault
+            | Act::Telescope => return None,
             // The chat has the word
             Act::Ponder | Act::Think | Act::Found | Act::GiveUp | Act::Talk | Act::TalkPaw => {
                 return None;
@@ -185,24 +211,78 @@ pub fn fidgets(mood: Mood) -> &'static [Act] {
     }
 }
 
-/// What it sits down for now and then. The tower falls more often than it stands.
-pub fn games(mood: Mood) -> &'static [Act] {
-    match mood {
-        Mood::Calm => &[
-            Act::Sit,
-            Act::Sit,
-            Act::Sit,
-            Act::Sit,
-            Act::Sit,
-            Act::BlocksFall,
-            Act::BlocksFall,
-            Act::BlocksFall,
-            Act::BlocksFall,
-            Act::BlocksFall,
-            Act::BlocksStand,
-        ],
-        Mood::Hot => &[],
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum When {
+    Always,
+    Day,
+    Night,
+}
+
+/// What it does for a while now and then, and how often compared to the others.
+const GAMES: &[(Act, u64, When)] = &[
+    (Act::Sit, OFTEN, When::Always),
+    (Act::BlocksFall, OFTEN, When::Always),
+    (Act::Bubbles, OFTEN, When::Always),
+    (Act::Plane, OFTEN, When::Always),
+    (Act::Butterfly, OFTEN, When::Day),
+    (Act::Sneeze, RARELY, When::Always),
+    (Act::Ball, OFTEN, When::Always),
+    (Act::Book, OFTEN, When::Always),
+    (Act::Somersault, RARELY, When::Always),
+    (Act::Telescope, OFTEN, When::Night),
+];
+const OFTEN: u64 = 4;
+const RARELY: u64 = 1;
+/// The tower stands one time in so many.
+const STANDS: u64 = 6;
+
+/// Chooses what to do for a while, so that it does not come back to something too soon.
+#[derive(Debug, Default)]
+pub struct Games {
+    /// The latest is last.
+    shown: Vec<Act>,
+}
+
+impl Games {
+    pub fn pick(&mut self, mood: Mood, night: bool, dice: &mut Dice) -> Option<Act> {
+        if mood != Mood::Calm {
+            return None;
+        }
+        let fits = |when| match when {
+            When::Always => true,
+            When::Day => !night,
+            When::Night => night,
+        };
+        let options: Vec<_> = GAMES.iter().filter(|&&(_, _, when)| fits(when)).collect();
+        let lately = &self.shown[self.shown.len().saturating_sub(options.len() * 2 / 3)..];
+        let fresh = || options.iter().filter(|(act, _, _)| !lately.contains(act));
+        let mut roll = dice.roll() % fresh().map(|(_, often, _)| often).sum::<u64>();
+        let &&(act, _, _) = fresh().find(|(_, often, _)| {
+            let found = roll < *often;
+            roll = roll.saturating_sub(*often);
+            found
+        })?;
+        self.shown.push(act);
+        if self.shown.len() > GAMES.len() {
+            self.shown.remove(0);
+        }
+        let stands = act == Act::BlocksFall && dice.roll().is_multiple_of(STANDS);
+        Some(if stands { Act::BlocksStand } else { act })
     }
+}
+
+/// Everything it could pick.
+#[cfg(test)]
+pub fn games() -> impl Iterator<Item = Act> {
+    GAMES
+        .iter()
+        .map(|&(act, _, _)| act)
+        .chain([Act::BlocksStand])
+}
+
+/// From when to when it is dark enough for the stars, by the user's clock.
+pub fn is_night(hour: i32) -> bool {
+    !(6..20).contains(&hour)
 }
 
 /// What it does instead when nothing has happened for a long time.
@@ -268,6 +348,60 @@ mod tests {
         assert_eq!(seen.len(), options.len());
         assert_eq!(dice.pick(&[Act::Puff], Some(Act::Puff)), Some(Act::Puff));
         assert_eq!(dice.pick::<Act>(&[], None), None);
+    }
+
+    fn play(night: bool, times: usize) -> Vec<Act> {
+        let (mut games, mut dice) = (Games::default(), Dice::new(5));
+        let pick = |_| games.pick(Mood::Calm, night, &mut dice).unwrap();
+        (0..times).map(pick).collect()
+    }
+
+    #[test]
+    fn plays_most_other_games_before_one_comes_again() {
+        for night in [false, true] {
+            let same = |act| match act {
+                Act::BlocksStand => Act::BlocksFall,
+                other => other,
+            };
+            let played: Vec<_> = play(night, 2000).into_iter().map(same).collect();
+            for some in played.windows(7) {
+                assert!(!some[1..].contains(&some[0]), "{some:?}");
+            }
+            for &(act, often, when) in GAMES {
+                let count = played.iter().filter(|&&a| a == act).count();
+                let fits = when == When::Always || (when == When::Night) == night;
+                let expected = match often {
+                    _ if !fits => 0..1,
+                    RARELY => 40..170,
+                    _ => 200..300,
+                };
+                assert!(expected.contains(&count), "{act:?} {count}");
+            }
+        }
+    }
+
+    #[test]
+    fn plays_on_when_night_falls_and_rests_in_the_heat() {
+        let (mut games, mut dice) = (Games::default(), Dice::new(2));
+        for i in 0..200 {
+            let act = games.pick(Mood::Calm, i % 7 < 3, &mut dice);
+            assert!(act.is_some());
+        }
+        assert_eq!(games.pick(Mood::Hot, false, &mut dice), None);
+    }
+
+    #[test]
+    fn the_tower_falls_more_often_than_it_stands() {
+        let played = play(false, 4000);
+        let count = |act| played.iter().filter(|&&a| a == act).count();
+        let (fell, stood) = (count(Act::BlocksFall), count(Act::BlocksStand));
+        assert!(fell > 3 * stood && stood > 50, "{fell} {stood}");
+    }
+
+    #[test]
+    fn the_stars_are_for_the_night() {
+        let night: Vec<_> = (0..24).filter(|&hour| is_night(hour)).collect();
+        assert_eq!(night, [0, 1, 2, 3, 4, 5, 20, 21, 22, 23]);
     }
 
     #[test]
