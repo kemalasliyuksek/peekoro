@@ -14,6 +14,7 @@ use peekoro_chat::Key;
 use peekoro_core::acts::Act;
 use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
 use peekoro_core::apps::{App, Card, Desk, Kind, Plan, Press, Row, more, opening};
+use peekoro_core::breaks::Breaks;
 use peekoro_core::budget::{Month, Purse};
 use peekoro_core::chat::{Access, Chat, Offer, Reply, Sight, Trouble};
 use peekoro_core::memory::{Change, Notes};
@@ -34,6 +35,7 @@ use peekoro_core::words::{Language, Text, Words, two_letters};
 use peekoro_weather::Found;
 
 use crate::agents::{self, Agents};
+use crate::attendance::{self, Attendance};
 use crate::conversation::{self, Conversation};
 use crate::exchange::Exchange;
 use crate::forecasts::{Forecasts, Report};
@@ -58,6 +60,9 @@ const LONGEST_TICK: Duration = Duration::from_millis(100);
 /// Frames to wait until the window has surely taken over the pointer. The first one may have
 /// been on its way already.
 const HANDOVER_FRAMES: u8 = 2;
+
+/// Seconds for which it counts whether the user may be disturbed.
+const ASK_AGAIN: u64 = 60;
 
 #[cxx_qt::bridge]
 pub mod ffi {
@@ -276,6 +281,8 @@ pub mod ffi {
         /// Whether this system tells who uses the most.
         #[qproperty(bool, measures, READ, CONSTANT)]
         #[qproperty(bool, music_known, READ, CONSTANT)]
+        /// Whether the system says if the user is there.
+        #[qproperty(bool, breaks_known, READ, CONSTANT)]
         /// What plays: playing or paused, the two lines of the card, whether it can be paused, and
         /// whether it can go on to the next. Empty if nothing plays.
         #[qproperty(QStringList, music_card, READ, NOTIFY)]
@@ -548,6 +555,7 @@ pub struct PetViewRust {
     app_card: QStringList,
     measures: bool,
     music_known: bool,
+    breaks_known: bool,
     music_card: QStringList,
     watched: QString,
     tag_shown: bool,
@@ -596,6 +604,12 @@ pub struct PetViewRust {
     limits: Vec<Limit>,
     claude_missing: bool,
     listening: Option<Listening>,
+    /// Only while it reminds the user of breaks.
+    attendance: Option<Attendance>,
+    here: bool,
+    breaks: Breaks,
+    /// When it was asked last whether the user may be disturbed, and the answer.
+    disturbs: Option<(u64, Option<bool>)>,
     music: Music,
     exchange: Option<Exchange>,
     rates: Rates,
@@ -646,6 +660,44 @@ impl PetViewRust {
             hour: ffi::hour_now(),
         };
         self.tips.think(&scene, random());
+    }
+
+    /// Reminds the user of a break when it is time. Returns whether it has to be found out first if
+    /// they may be disturbed. `usual` is whether the bubble has no other use.
+    fn think_of_break(&mut self, usual: bool, now: u64) -> bool {
+        let Some(every) = self.settings.break_every().filter(|_| self.breaks_known) else {
+            self.speech.set_pause(None);
+            self.pet.stretch_along(false);
+            return false;
+        };
+        self.breaks.watch(self.here, now);
+        let out = self.pet.is_out();
+        let room = out && usual && self.speech.has_room();
+        let mut asks = false;
+        if room && self.breaks.is_back() {
+            self.pet.rouse();
+            self.breaks.welcome();
+        } else if self.breaks.is_due(every) && (room || !out && self.speech.is_told()) {
+            let fresh = |&(at, _): &(u64, _)| now.abs_diff(at) < ASK_AGAIN;
+            match self.disturbs.filter(fresh) {
+                Some((_, Some(true))) if room || self.pet.whisper() => {
+                    self.pet.rouse();
+                    self.breaks.tell();
+                }
+                Some(_) => {}
+                None => {
+                    self.disturbs = Some((now, None));
+                    asks = true;
+                }
+            }
+        }
+        if self.pet.is_stretching() {
+            self.breaks.hush();
+        }
+        let line = self.breaks.line().filter(|_| usual).cloned();
+        self.speech.set_pause(line);
+        self.pet.stretch_along(self.breaks.invites());
+        asks
     }
 
     fn remember_tips(&self) {
@@ -1031,8 +1083,13 @@ impl Default for PetViewRust {
             app_card: QStringList::default(),
             measures: peekoro_apps::measures(),
             music_known: peekoro_music::SUPPORTED,
+            breaks_known: peekoro_system::user::can_tell(),
             music_card: QStringList::default(),
             listening: None,
+            attendance: None,
+            here: true,
+            breaks: Breaks::default(),
+            disturbs: None,
             music: Music::default(),
             watched: QString::default(),
             tag_shown: false,
@@ -1681,6 +1738,10 @@ impl ffi::PetView {
             rust.listening = None;
             rust.music = Music::default();
         }
+        if settings.break_every().is_none() {
+            rust.attendance = None;
+            rust.breaks.forget();
+        }
         if !settings.chats {
             rust.chat = Chat::default();
             rust.conversation = None;
@@ -1873,6 +1934,16 @@ impl ffi::PetView {
             });
             self.as_mut().rust_mut().listening = Some(listening);
         }
+        let reminds = self.settings.break_every().is_some() && self.breaks_known;
+        if self.attendance.is_none() && reminds {
+            let thread = self.qt_thread();
+            let attendance = Attendance::start(move |here| {
+                let _ = thread.queue(move |mut view| view.as_mut().rust_mut().here = here);
+            });
+            let mut rust = self.as_mut().rust_mut();
+            rust.here = true;
+            rust.attendance = Some(attendance);
+        }
         let out = self.pet.is_called_out();
         if let Some(listening) = &self.listening {
             listening.watch(out);
@@ -1970,6 +2041,7 @@ impl ffi::PetView {
                 eprintln!("peekoro: news not remembered: {error}");
             }
         }
+        let wants_answer = rust.think_of_break(usual, now);
         rust.has_battery |= reading.vitals.battery.is_some();
         if rust.tips.watch(&reading.vitals, hot, now) {
             rust.remember_tips();
@@ -1988,6 +2060,14 @@ impl ffi::PetView {
         if !was_visible && rust.pet.is_visible() {
             // It came out by itself. The trigger leaves once the window is in place.
             rust.handover = HANDOVER_FRAMES;
+        }
+        if wants_answer {
+            let thread = self.qt_thread();
+            attendance::ask(move |undisturbed| {
+                let _ = thread.queue(move |mut view| {
+                    view.as_mut().rust_mut().disturbs = Some((now, Some(!undisturbed)));
+                });
+            });
         }
         self.publish();
     }
@@ -2309,9 +2389,11 @@ impl ffi::PetView {
             let words = self.said(called.as_ref());
             update!(whisper, whisper_changed, words);
         } else if whispering && !self.whispering {
-            let section = QString::from(self.tips.section().unwrap_or_default());
+            let pause = self.breaks.line().cloned();
+            let section = self.tips.section().filter(|_| pause.is_none());
+            let section = QString::from(section.unwrap_or_default());
             update!(tip_section, tip_section_changed, section);
-            let words = self.said(self.tips.line(now()).as_ref());
+            let words = self.said(pause.or_else(|| self.tips.line(now())).as_ref());
             update!(whisper, whisper_changed, words);
         }
         update!(whispering, whispering_changed, whispering);

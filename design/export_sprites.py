@@ -10,6 +10,7 @@ import chat
 import money
 import music
 import poses
+import stretch
 import themes
 import weather
 from edge_peek import E, EH, edge
@@ -271,6 +272,7 @@ def moods():
             "sleep": [standing(25, f) for f in range(36)],  # loops; "dream" fits in between
             "dream": [standing(29, f) for f in range(36)],
             "wake": [standing(28, f) for f in range(28)],
+            "stretch": [on_ground(frame) for frame, _ in stretch.stretch(MORPHS[0], KEY, KEY)],
             **{name: in_the_air(name) for name in IN_THE_AIR},
             **{name: on_the_wide_stage(name) for name in SCENES},
             **{name: chatting(name) for name in chat.ACTS},

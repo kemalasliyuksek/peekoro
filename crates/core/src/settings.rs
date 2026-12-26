@@ -178,6 +178,13 @@ const BUDGET: &Choices<Option<u8>> = &[
     (Some(5), "5", "value-budget"),
     (Some(10), "10", "value-budget"),
 ];
+/// Minutes at the computer after which it is time for a break.
+const BREAKS: &Choices<Option<u8>> = &[
+    (None, "never", "value-off"),
+    (Some(30), "30", "value-minutes"),
+    (Some(60), "60", "value-minutes"),
+    (Some(90), "90", "value-minutes"),
+];
 const SWITCH: &Choices<bool> = &[(false, "false", "value-no"), (true, "true", "value-yes")];
 
 fn read<T: Copy>(choices: &Choices<T>, text: &str) -> Option<T> {
@@ -277,10 +284,11 @@ pub enum Setting {
     SearchesWeb,
     Colour,
     ShowsMusic,
+    Breaks,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 33] = [
+    pub const ALL: [Setting; 34] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -314,6 +322,7 @@ impl Setting {
         Setting::SearchesWeb,
         Setting::Colour,
         Setting::ShowsMusic,
+        Setting::Breaks,
     ];
 
     /// Its name in the file.
@@ -352,6 +361,7 @@ impl Setting {
             Setting::SearchesWeb => "searches_web",
             Setting::Colour => "colour",
             Setting::ShowsMusic => "shows_music",
+            Setting::Breaks => "breaks",
         }
     }
 
@@ -390,6 +400,7 @@ impl Setting {
             Setting::SearchesWeb => "set-searches_web",
             Setting::Colour => "set-colour",
             Setting::ShowsMusic => "set-shows_music",
+            Setting::Breaks => "set-breaks",
         })
     }
 
@@ -421,6 +432,7 @@ impl Setting {
             Setting::Tips => names(TIPS),
             Setting::Budget => names(BUDGET),
             Setting::Colour => names(COLOUR),
+            Setting::Breaks => names(BREAKS),
             Setting::ShowsHeat
             | Setting::ShowsRain
             | Setting::WatchesClaude
@@ -483,6 +495,7 @@ pub struct Settings {
     pub colour: Colour,
     /// Whether it asks the players what they play.
     pub shows_music: bool,
+    breaks: Option<u8>,
 }
 
 impl Default for Settings {
@@ -517,6 +530,7 @@ impl Default for Settings {
             searches_web: false,
             colour: Colour::Rose,
             shows_music: false,
+            breaks: None,
         }
     }
 }
@@ -525,6 +539,11 @@ impl Settings {
     /// Height on the screen edge, 0 = top, 1 = bottom.
     pub fn anchor(&self) -> f64 {
         f64::from(self.position) / 100.0
+    }
+
+    /// Seconds at the computer after which it reminds the user of a break.
+    pub fn break_every(&self) -> Option<u64> {
+        self.breaks.map(|minutes| u64::from(minutes) * 60)
     }
 
     pub fn cpu_limit(&self) -> f32 {
@@ -578,6 +597,10 @@ impl Settings {
             Setting::SearchesWeb => Text::new(SWITCH[find(SWITCH, self.searches_web)].2),
             Setting::Colour => Text::new(COLOUR[find(COLOUR, self.colour)].2),
             Setting::ShowsMusic => Text::new(SWITCH[find(SWITCH, self.shows_music)].2),
+            Setting::Breaks => {
+                let words = Text::new(BREAKS[find(BREAKS, self.breaks)].2);
+                self.breaks.into_iter().fold(words, |w, n| w.number("n", n))
+            }
             Setting::Budget => {
                 let words = Text::new(BUDGET[find(BUDGET, self.budget)].2);
                 self.budget.into_iter().fold(words, |w, n| w.number("n", n))
@@ -684,6 +707,7 @@ impl Settings {
             Setting::SearchesWeb => put(&mut self.searches_web, read(SWITCH, value)),
             Setting::Colour => put(&mut self.colour, read(COLOUR, value)),
             Setting::ShowsMusic => put(&mut self.shows_music, read(SWITCH, value)),
+            Setting::Breaks => put(&mut self.breaks, read(BREAKS, value)),
         }
     }
 
@@ -731,6 +755,7 @@ impl Settings {
             Setting::SearchesWeb => self.searches_web.to_string(),
             Setting::Colour => format!("\"{}\"", self.colour.name()),
             Setting::ShowsMusic => self.shows_music.to_string(),
+            Setting::Breaks => format!("\"{}\"", BREAKS[find(BREAKS, self.breaks)].1),
         }
     }
 }
@@ -839,7 +864,8 @@ mod tests {
         assert_eq!(settings.personality.humor, 0);
         let usual = Settings::default();
         let chats = usual.chats || usual.remembers || usual.opens_apps || usual.searches_web;
-        assert!(!chats && !usual.shows_music, "off until the user wants it");
+        let asks = usual.shows_music || usual.break_every().is_some();
+        assert!(!chats && !asks, "off until the user wants it");
     }
 
     #[test]

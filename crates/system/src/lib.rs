@@ -4,6 +4,30 @@
 mod linux;
 #[cfg(any(target_os = "linux", windows))]
 mod nvidia;
+#[cfg(target_os = "linux")]
+pub mod user;
+
+/// Nobody says it elsewhere yet.
+#[cfg(not(target_os = "linux"))]
+pub mod user {
+    use std::time::Duration;
+
+    pub struct Watch;
+
+    impl Watch {
+        pub fn start(_: Duration, _: impl Fn(bool) + Send + 'static) -> Result<Self, &'static str> {
+            Err("unknown on this system")
+        }
+    }
+
+    pub fn can_tell() -> bool {
+        false
+    }
+
+    pub fn is_undisturbed() -> bool {
+        false
+    }
+}
 
 use peekoro_core::usage::{Graphics, Part};
 use peekoro_core::vitals::{Gpu, GpuKind, Steady, Vitals};

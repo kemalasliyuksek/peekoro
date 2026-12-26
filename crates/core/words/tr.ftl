@@ -107,6 +107,9 @@ act-sink =
 act-music =
     .a = La la laaa...
     .b = Oo, sesini aç biraz!
+act-stretch =
+    .a = Geriiin... oh be!
+    .b = Ooh, iyi geldi.
 
 ## What Peeko says about the computer, the weather and the settings. At most 48 characters.
 
@@ -141,6 +144,15 @@ say-busy_gpu =
 say-cooled =
     .a = Ohh. Şimdi oldu.
     .b = Silkelendim, serinledim.
+break-ask =
+    .a = Biraz gerinelim mi?
+    .b = Küçük bir mola versek mi?
+break-again =
+    .a = Hâlâ buradayız. Hadi, benimle gerin.
+    .b = Mola hâlâ bizi bekliyor.
+break-back =
+    .a = Hoş geldin!
+    .b = Geldin demek! Mola iyi geldi mi?
 say-calm =
     .a = Burada her şey sakin.
     .b = Sessiz sakin. Tam sevdiğim gibi.
@@ -355,6 +367,7 @@ set-opens_apps = Uygulama aç ve listele
 set-searches_web = İnternete bak
 set-colour = Renk
 set-shows_music = Çalanı göster
+set-breaks = Mola hatırlat
 
 value-button = düğmeyle
 value-outside = dışarı tıklayarak
@@ -389,6 +402,7 @@ value-ocean = okyanus
 value-coal = kömür
 value-no_limit = sınırsız
 value-budget = { $n } dolar
+value-minutes = { $n } dk
 
 ## Fixed texts of the bubble
 
@@ -518,6 +532,7 @@ page-more_tips = Başka sözüm yokken, en çok iki saatte bir
 page-more_sounds = Alarm ya da geri sayım bitince
 page-more_colour = Ben de değişirim
 page-more_shows_music = Altımdaki kartta. Hiçbir yere yazmam.
+page-more_breaks = Bu kadar süre ara vermezsen
 page-more_opens_apps = Sen isteyince. Claude listeyi görmez.
 page-more_searches_web = Sen isteyince. Bir soru yaklaşık 5 sent tutar.
 page-more_shows_heat = Sınır aşılınca kenardan çıkıp haber veririm

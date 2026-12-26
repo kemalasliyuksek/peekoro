@@ -11,3 +11,8 @@ sysinfo = { version = "0.40.5", default-features = false, features = ["component
 
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]
 nvml-wrapper = "0.13"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
+zbus = "5"

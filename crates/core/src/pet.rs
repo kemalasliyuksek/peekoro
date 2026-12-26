@@ -326,6 +326,8 @@ pub struct Pet {
     topics: Vec<Act>,
     /// Music has started, or it has come out while something plays: puts on the headphones first.
     tuned: bool,
+    /// It is time for a break. True until it has stretched for this one.
+    stretches: Option<bool>,
     /// What it does about the latest news, with the number of the story, and the last one it did.
     news: Option<(u64, Act)>,
     shown_news: u64,
@@ -377,6 +379,7 @@ impl Default for Pet {
             weather: None,
             topics: Vec::new(),
             tuned: false,
+            stretches: None,
             news: None,
             shown_news: 0,
             promised: None,
@@ -426,6 +429,22 @@ impl Pet {
         let plays = topics.contains(&Act::Music);
         self.tuned = plays && (self.tuned || !self.topics.contains(&Act::Music));
         self.topics = topics;
+    }
+
+    /// Whether it stretches with the user when it is outside, once for every time this begins.
+    pub fn stretch_along(&mut self, on: bool) {
+        if !on {
+            self.stretches = None;
+        } else if self.stretches.is_none() {
+            self.stretches = Some(true);
+            if self.is_out() {
+                self.rouse();
+            }
+        }
+    }
+
+    pub fn is_stretching(&self) -> bool {
+        self.is_playing(Sheet::Act(Act::Stretch))
     }
 
     /// The first thing it does outside. Every story is numbered from 1 and acted out once.
@@ -1092,6 +1111,10 @@ impl Pet {
 
     /// What comes to its mind, if it is time.
     fn idea(&mut self) -> Option<Act> {
+        if self.shown != self.mood {
+            // The change of mood comes first, and the idea would be lost
+            return None;
+        }
         let wave = Sheet::Act(Act::Wave);
         if let Some(waves @ 1..) = self.rings
             && !self.asleep
@@ -1110,6 +1133,10 @@ impl Pet {
         let news = self.news.map(|(_, act)| act).or(self.promised);
         if self.mood == Mood::Calm && news.is_some() {
             return news;
+        }
+        if self.mood == Mood::Calm && self.stretches == Some(true) {
+            self.stretches = Some(false);
+            return Some(Act::Stretch);
         }
         if self.mood == Mood::Calm && std::mem::take(&mut self.tuned) {
             return Some(Act::Music);
@@ -2276,6 +2303,50 @@ mod tests {
         pet.feel(Mood::Hot, SECOND);
         run(&mut pet, 20_000);
         assert!(shown(&mut pet).is_empty());
+    }
+
+    #[test]
+    fn stretches_once_for_every_break_after_the_news() {
+        let acts = |pet: &mut Pet, seconds: u32| {
+            let (mut acts, mut before) = (Vec::new(), None);
+            for _ in 0..seconds * 20 {
+                pet.tick(Duration::from_millis(50));
+                let now = acting(pet);
+                acts.extend(now.filter(|_| now != before));
+                before = now;
+            }
+            acts
+        };
+        let mut pet = peeking();
+        pet.configure(Settings::parse("sleep = never"));
+        pet.stretch_along(true);
+        pet.follow(vec![Act::Music]);
+        pet.set_news(Some((1, Act::Ask)));
+        pet.click();
+        let first = acts(&mut pet, 60);
+        assert_eq!(first[..3], [Act::Ask, Act::Stretch, Act::Music]);
+        pet.stretch_along(true);
+        assert!(!acts(&mut pet, 300).contains(&Act::Stretch));
+        pet.stretch_along(false);
+        pet.feel(Mood::Hot, SECOND);
+        pet.stretch_along(true);
+        assert!(!acts(&mut pet, 60).contains(&Act::Stretch));
+        pet.follow(vec![]);
+        pet.follow(vec![Act::Music]);
+        pet.feel(Mood::Calm, SECOND);
+        assert_eq!(acts(&mut pet, 30)[..2], [Act::Stretch, Act::Music]);
+    }
+
+    #[test]
+    fn wakes_up_to_stretch() {
+        let mut pet = asleep();
+        pet.stretch_along(true);
+        let mut stretched = false;
+        for _ in 0..10_000 / 16 {
+            pet.tick(FRAME);
+            stretched |= acting(&pet) == Some(Act::Stretch);
+        }
+        assert!(stretched);
     }
 
     #[test]

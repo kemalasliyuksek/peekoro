@@ -76,6 +76,12 @@ Item {
                 about: App.words.more_sounds
             }
             OptionLine {
+                key: "breaks"
+                kind: "pick"
+                visible: App.pet.breaksKnown
+                about: App.words.more_breaks
+            }
+            OptionLine {
                 key: "shows_music"
                 kind: "toggle"
                 visible: App.pet.musicKnown

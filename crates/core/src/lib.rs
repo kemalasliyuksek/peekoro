@@ -3,6 +3,7 @@
 pub mod acts;
 pub mod agents;
 pub mod apps;
+pub mod breaks;
 pub mod budget;
 pub mod chat;
 pub mod chime;

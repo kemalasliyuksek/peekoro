@@ -120,6 +120,9 @@ act-sink =
 act-music =
     .a = La la laaa...
     .b = Ooh, turn it up!
+act-stretch =
+    .a = Streeetch... ahh!
+    .b = Mmm, that's better.
 
 ## What Peeko says about the computer, the weather and the settings. At most 48 characters.
 
@@ -155,6 +158,15 @@ say-busy_gpu =
 say-cooled =
     .a = Ahh. Much better.
     .b = Shook it off. Cool again.
+break-ask =
+    .a = Shall we stretch a little?
+    .b = How about a little break?
+break-again =
+    .a = Still here? Come on, stretch with me.
+    .b = That break is still waiting.
+break-back =
+    .a = Welcome back!
+    .b = There you are again! Good break?
 say-calm =
     .a = All calm here.
     .b = Nice and quiet. I like it.
@@ -390,6 +402,7 @@ set-opens_apps = Open and list apps
 set-searches_web = Look on the web
 set-colour = Color
 set-shows_music = Show what is playing
+set-breaks = Remind me of breaks
 
 value-button = the button
 value-outside = a click elsewhere
@@ -424,6 +437,7 @@ value-ocean = ocean
 value-coal = coal
 value-no_limit = no limit
 value-budget = { $n } dollars
+value-minutes = { $n } min
 
 ## Fixed texts of the bubble
 
@@ -562,6 +576,7 @@ page-more_tips = When all is calm, every two hours at most
 page-more_sounds = When an alarm or a countdown ends
 page-more_colour = I change too
 page-more_shows_music = On a card below me. I never write it down.
+page-more_breaks = After so long without a pause
 page-more_opens_apps = If you ask. Claude never sees the list.
 page-more_searches_web = If you ask. A question costs about 5 cents.
 page-more_shows_heat = I look out from the edge when a limit is passed

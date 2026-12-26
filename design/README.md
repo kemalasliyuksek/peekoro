@@ -10,6 +10,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `agents.py`: the robot fish that stands for AI agents, and the bowl that stands for their limits
 - `money.py`: the coin that stands for exchange rates, tossed, on a wave or sinking
 - `music.py`: listening with headphones
+- `stretch.py`: stretching before a break
 - `chat.py`: thinking about a question, having an answer or none, and talking
 - `themes.py`: the palettes of the themes, and the colours of the app around them
 - `export_sprites.py`: writes the images of every theme, the click shapes and the colours the app uses
@@ -92,6 +93,10 @@ After such a change Peeko also comes out, once for the rates of one day, with th
 ## Music
 
 While something plays, Peeko puts on headphones, nods, sways, hops and takes them off again (`music`): first when it comes out or the music starts, then about every other time it does something by itself. Not in the heat, and not asleep. Its beat is always the same, since the real one would mean listening to the sound. The notes take no clicks. The left paw lies in front of the tail, which has the same colour, so only the right one keeps the beat.
+
+## Breaks
+
+After a while at the computer Peeko looks around the edge and suggests a break in a few words. Called out within five minutes of that, it stretches with the user once (`stretch`), after the news and before the music. It asks at most twice, 15 minutes apart, never counts out loud how long somebody has worked and claims nothing about health. Whoever comes back from a break it asked for is welcomed the next time it is out.
 
 ## Chat
 

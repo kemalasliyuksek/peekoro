@@ -90,6 +90,8 @@ pub struct Speech {
     told: bool,
     /// For when there is nothing else.
     tip: Option<Text>,
+    /// It is time for a break, or the user is back from one.
+    pause: Option<Text>,
     /// Who uses the most of what the user looks at.
     most: Option<Text>,
     /// It has said who makes the CPU hot.
@@ -126,6 +128,10 @@ impl Speech {
         self.tip = tip;
     }
 
+    pub fn set_pause(&mut self, pause: Option<Text>) {
+        self.pause = pause;
+    }
+
     pub fn set_most(&mut self, most: Option<Text>) {
         self.most = most;
     }
@@ -143,14 +149,24 @@ impl Speech {
         }
     }
 
+    /// Whether there are no news the user has yet to read.
+    pub fn is_told(&self) -> bool {
+        self.news.is_none() || self.told
+    }
+
+    /// Whether it can say something about a break. The weather can wait for that.
+    pub fn has_room(&self) -> bool {
+        self.subject() == Some(Subject::Calm) && self.is_told() && self.most.is_none()
+    }
+
     /// Whether nothing is new, neither about agents or rates nor about the weather.
     pub fn is_quiet(&self) -> bool {
-        (self.news.is_none() || self.told) && self.outlook.is_none()
+        self.is_told() && self.outlook.is_none() && self.pause.is_none()
     }
 
     /// Whether there is nothing to say but how calm it is.
     pub fn is_free(&self) -> bool {
-        self.subject() == Some(Subject::Calm) && self.is_quiet() && self.most.is_none()
+        self.has_room() && self.is_quiet()
     }
 
     /// Whether there is room for news besides the computer's own troubles.
@@ -160,11 +176,14 @@ impl Speech {
 
     /// `aside` is what goes with something Peeko is doing. What is wrong with the computer comes
     /// first, then news about agents, then what the user has clicked on, then how busy the
-    /// computer is, then the weather, and a tip last.
+    /// computer is, then a break, the weather, and a tip last.
     pub fn line<'a>(&'a self, aside: Option<&'a Text>) -> &'a Text {
         let Some((subject, line)) = &self.current else {
             return &LOOKING;
         };
+        if let Some(pause) = self.pause.as_ref().filter(|_| self.has_room()) {
+            return aside.unwrap_or(pause);
+        }
         let news = self.news.as_ref().filter(|_| self.tells_news());
         let tipping = self.tip.is_some() && self.is_free();
         let news = news.filter(|_| !tipping);
@@ -311,6 +330,28 @@ mod tests {
         speech.update(&full, CPU);
         assert!(says(&speech, Subject::HotCpu));
         speech.set_most(None);
+    }
+
+    #[test]
+    fn a_break_comes_after_news_and_before_the_weather() {
+        let mut speech = Speech::default();
+        speech.update(&Vitals::default(), COOL);
+        speech.set_pause(Some(text("break")));
+        speech.set_outlook(Some(text("rain")));
+        assert_eq!(speech.line(None), &text("break"));
+        assert_eq!(
+            speech.line(Some(&text("ahh"))),
+            &text("ahh"),
+            "it stretches"
+        );
+        assert!(!speech.is_free() && !speech.is_quiet(), "no tip meanwhile");
+        speech.set_news(Some(text("news")), false);
+        assert!(!speech.has_room());
+        assert_eq!(speech.line(None), &text("news"));
+        speech.set_news(Some(text("news")), true);
+        assert_eq!(speech.line(None), &text("break"), "that was read");
+        speech.update(&busy(), CPU);
+        assert!(says(&speech, Subject::HotCpu));
     }
 
     #[test]
