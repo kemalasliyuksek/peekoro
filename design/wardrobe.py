@@ -8,6 +8,7 @@ from multiprocessing import get_context
 from pathlib import Path
 from PIL import Image, ImageChops
 import export_sprites
+import items
 import poses
 import themes
 import wear
@@ -231,6 +232,7 @@ def export(found):
             title = f"Sheet::{title}" if kind in export_sprites.SHEET_NAMES else f"Sheet::Act(Act::{title})"
             thing = name.title().replace("_", "")
             rust.append(f"(Wear::{thing}, Mood::{mood.title()}, {title}, {str(left).lower()}) => &{boxes},")
+    items.export()
     rust += ["_ => &[],", "}", "}"]
     out = export_sprites.CRATES / "core" / "src" / "hats.rs"
     out.write_text("\n".join(rust) + "\n")

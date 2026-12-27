@@ -127,6 +127,11 @@ act-music =
 act-stretch =
     .a = Streeetch... ahh!
     .b = Mmm, that's better.
+act-shell =
+    .a = The sea brought this!
+    .b = Ooh, a shell!
+act-shell-listen = Listen, that's the sea!
+act-shell-keep = This one I'm keeping!
 
 ## What Peeko says about the computer, the weather and the settings. At most 48 characters.
 
@@ -456,6 +461,12 @@ value-glasses = glasses
 value-monocle = monocle
 value-scarf = scarf
 value-bow_tie = bow tie
+value-starfish = starfish
+value-sailor_cap = sailor's cap
+value-pirate_hat = pirate hat
+value-goggles = swimming goggles
+value-necklace = shell necklace
+value-garland = garland
 
 ## Fixed texts of the bubble
 
@@ -598,6 +609,15 @@ page-wardrobe = Wardrobe
 page-line_wardrobe = What suits me?
 page-about_wardrobe = One for my head, one for my face, one for my neck. I put on what you pick at once.
 page-more_wardrobe = Sometimes I need the spot myself, for headphones or a warm scarf. Then I take yours off for a while.
+page-showcase = Showcase
+page-try_on = Pick something and I'll try it on.
+page-shall_we = Shall we take it?
+page-too_few = Not enough shells yet: { $n } more to go.
+page-buy = Buy
+page-yours = yours
+page-shells = Shells: { $n }
+page-no_shells = I can't get at my shells right now, so nothing can be bought.
+page-more_showcase = The sea brings me shells the first time I'm out each day. I find more when you see me water my plant, and most when it blooms. Miss a day and I still keep them all.
 page-line_computer = I tell you when something gets hot.
 page-about_computer = I look at the processor, the graphics card, the fans and how much goes over the network, never at what. None of it needs the internet.
 page-line_weather = My umbrella is ready.
@@ -644,7 +664,7 @@ page-more_tells_rates = A rate moved at least 2% in a day
 page-rates_to_show = Rates to show
 page-starts_itself = Start with the computer
 page-reset_all = Reset the settings
-page-reset_about = Your city is deleted too. The key and the notes stay.
+page-reset_about = Your city is deleted too. The key, the notes and the shells stay.
 page-reset = Reset
 page-reset_sure = Yes, reset
 page-delete_sure = Yes, delete

@@ -16,6 +16,8 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `stage.py`: what acts with things in them share: telling them frame by frame, holding, throwing, turning, waving
 - `pastimes.py`: bubbles, a paper plane, a butterfly, a sneeze, a ball, a console game, a book, a somersault and a telescope
 - `hobbies.py`: painting, a magic hat, a kite, a skipping rope, a ukulele, cocoa, a Peeko of snow, tag with the robot fish and the plant
+- `shell.py`: the shell the sea brings, which is also the picture the window counts with
+- `items.py`: the same things without Peeko, as the window shows them
 - `wear.py`: what Peeko can wear, for each of the four ways it is drawn
 - `wardrobe.py`: the things it wears as layers, their check and their GIFs (`show`)
 - `chat.py`: thinking about a question, having an answer or none, and talking
@@ -73,6 +75,7 @@ To add one: put it into `PETS` and `SHADES` in `themes.py`, run `export_sprites.
 
 Peeko can wear one thing on the head, one on the face and one around the neck. `wear.py` draws them wherever Peeko is drawn (from the front, from the side, around the edge, turning), so every act has them without knowing. `wardrobe.py` takes the difference to the bare picture as a layer: one for each thing, for all themes and together with everything in the other places. The app shows them above its own sheets (`Worn.qml`), and a click on a hat is one on Peeko (`hats.rs`).
 
+- What has to be bought is also in `SHOP` (`crates/core/src/shells.rs`) with its price. The window shows it in the showcase, where Peeko tries it on, and among the other things once it was bought. In `Sections.qml` it stands in the order of the choices in `settings.rs`.
 - An act that needs the place itself is in `OFF`: what is there hops off, dissolves, and comes back the same way.
 - What sits on one side stays on that side of Peeko. Walking to the left is a mirrored picture, so it has a layer of its own (`walk_left`).
 - Nothing covers the eyes or the mouth, and nothing red goes around the neck: there it looks like blood.
@@ -172,6 +175,8 @@ To add one:
 What an act can be told with comes from `stage.py`: a `Story` takes poses and what is drawn with them, part by part, and a list or a function of the frame moves anything in them. New ones go into `hobbies.py`. Most need no words.
 
 The plant is one game with five acts (`sprout`, `leaves`, `tall`, `bud`, `bloom`). Peeko waters it once a day at most, and each time the next act comes, also after a restart. One that was broken off comes again. After the flower it sows anew.
+
+The sea brings Peeko shells (`shell`), the first time it is out on a day. It comes after warnings, news and a break, never in the heat, and Peeko does not come out for it. Like the plant it counts only once it was seen to the end. Shells buy things to wear (`SHOP` in `crates/core/src/shells.rs`): they are earned by days with Peeko, never with money, clicks or a series of days, and nothing takes them away.
 
 ## At the edge
 

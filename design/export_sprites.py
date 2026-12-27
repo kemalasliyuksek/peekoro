@@ -14,6 +14,7 @@ import money
 import music
 import pastimes
 import poses
+import shell
 import stretch
 import themes
 import wear
@@ -71,7 +72,7 @@ def in_the_air(name, air=True):
     return [on_ground(frame, ((15 + dx, 38 + dx),)) for frame, dx in frames]
 
 
-SCENES = {**agents.ACTS, **money.ACTS, **pastimes.ACTS, **hobbies.ACTS}
+SCENES = {**agents.ACTS, **money.ACTS, **pastimes.ACTS, **hobbies.ACTS, **shell.ACTS}
 
 
 def on_the_wide_stage(name, alone=False):
@@ -384,6 +385,7 @@ def export():
     out = CRATES / "core" / "src" / "shapes.rs"
     out.write_text("\n".join(rust) + "\n")
     themes.export()
+    shell.picture().save(ASSETS / "shell.png", optimize=True)
     subprocess.run(["rustfmt", "--edition", "2024", out], check=True)
 
 

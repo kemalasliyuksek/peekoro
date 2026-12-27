@@ -7,6 +7,7 @@ Item {
 
     property real pixel: 3
     property bool playing: true
+    property list<string> outfit: App.pet.worn
     property string sheet: "idle"
     property int frame: 0
     /// What comes after the sheet it plays now.
@@ -56,6 +57,7 @@ Item {
         Repeater {
             model: 3
             Worn {
+                outfit: actor.outfit
                 sheet: "calm-" + actor.sheet
                 frame: actor.frame
                 wide: actor.wide * actor.pixel

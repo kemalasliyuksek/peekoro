@@ -18,10 +18,20 @@ GREEN, GREEN_D = (58, 146, 98), (36, 104, 72)
 TIE, TIE_L, TIE_D = (236, 122, 40), (255, 178, 98), (170, 72, 22)  # no theme has this one
 BRASS = (138, 88, 26)
 FRAME, FRAME_L = (24, 18, 34), (172, 204, 238)
+STAR, STAR_L, STAR_D, STAR_DOT = (240, 112, 48), (255, 170, 92), (128, 42, 26), (255, 226, 170)
+SHELL, SHELL_L, SHELL_D = (240, 150, 96), (255, 242, 216), (124, 74, 56)
+CAP_D, NAVY, VISOR, VISOR_L = (120, 134, 172), (38, 56, 112), (24, 24, 36), (104, 116, 150)
+FELT, FELT_L, FELT_D = (92, 56, 46), (128, 84, 64), (58, 34, 34)
+FEATHER, FEATHER_L, FEATHER_D = (38, 176, 178), (150, 232, 222), (20, 108, 122)
+YELLOW, VIOLET = (255, 214, 76), (142, 92, 214)
 INKS = {
     "b": BLUE, "B": BLUE_L, "n": BLUE_D, "w": WOOL, "W": WOOL_D, "s": STRAW, "S": STRAW_L, "z": STRAW_D,
     "g": GOLD, "G": GOLD_L, "o": GOLD_D, "r": RED, "R": RED_L, "d": RED_D, "p": PETAL, "P": PETAL_D,
     "e": GREEN, "D": GREEN_D, "t": TIE, "T": TIE_L, "u": TIE_D,
+    "x": STAR, "X": STAR_L, "v": STAR_D, "l": STAR_DOT, "a": FRAME,
+    "c": SHELL, "C": SHELL_L, "h": SHELL_D, "q": CAP_D, "N": NAVY, "k": VISOR, "K": VISOR_L,
+    "j": FELT, "J": FELT_L, "i": FELT_D, "f": FEATHER, "F": FEATHER_L, "H": FEATHER_D,
+    "Y": YELLOW, "m": VIOLET,
 }  # fmt: skip
 
 
@@ -31,6 +41,19 @@ def both(rows):
     return [row + "".join(dark.get(k, k) for k in row[::-1]) for row in rows]
 
 
+def feathered(rows, feather, x):
+    """The same rows with a feather behind them, which begins at the top in this column"""
+    wide = len(rows[-1])
+    out = []
+    for j in range(max(len(rows), len(feather))):
+        row = list(rows[j]) if j < len(rows) else ["."] * wide
+        for i, k in enumerate(feather[j] if j < len(feather) else ""):
+            if row[x + i] == ".":
+                row[x + i] = k
+        out.append("".join(row))
+    return out
+
+
 # What sits on the head: its rows, and where the left end of the first one is on the head from the front.
 # Those that are the same on both sides are drawn as a half.
 HATS = {
@@ -38,13 +61,29 @@ HATS = {
     "straw_hat": (both([".........SSSss", ".......SSSssss", "......SSssszss", "......Ssszssss", "......bbbbbbbb", "......nnnnnnnn", "..SSSSSssssszs", "SSsssszsssssss", ".zzzzzzzzzzzzz"]), -3, -7),
     "crown": (both(["....r.....r", "....g.....g", "....Gg...gg", "....Ggg.ggg", "....Ggggggg", "....Ggrgggb", "....ooooooo"]), 0, -6),
     "flower": (["..PpP..", ".PpppP.", "PppGppP", "PpGgopP", "PppoppP", ".PpppP.", "eePpPDe"], -1, -5),
+    "starfish": (["....v....", "...vXv...", "...vXv...", "vvvXxxvvv", "vXXxlxxxv", ".vxlxlxv.", "..vxxxv..", ".vXxvxxv.", ".vvv.vvv."], -3, -7),
+    "sailor_cap": (both([".....qqqqqq", "...qqwwwwww", "..qwwwwwwww", "..qwwwwwwww", "...qWWWWWWW", "...NNNNNNNg", "...NNNNNNgG", "...NNNNNNNg", "...kkkkkkkk", "....kKKKkkk"]), 0, -8),
+    "pirate_hat": (feathered(["." * 30] * 5 + both(["...........gggg", ".........ggjjjj", ".......ggJjjjjj", ".....ggJjjjjjjC", "..gggJjjjjjjjCC", "ggJjjjjjjjjjjcC", "gjjjjjjjjjjjjjc", ".iiiiiiiiiiiiii", "....iiiiiiiiiii"]), ["....HHH...", "..HHFFfHH.", ".HFFFffH.H", ".HFfFfHH..", "HFfFfH....", "HFFfHH....", "HFffH.....", "HFfH......", ".HfH......"], 19), -4, -12),
 }  # fmt: skip
 # Not red: around a neck, or on the floor beside a sleeping head, that looks like blood
 SCARF_END = ["Bbn", "wwW", "Bbn", "wwW"]
 SCARF_LIES = ["BwBBwB", "bWbbWb"]
 BOW = ["Tt...tT", "tTtuTtu", "ttTutTu", "tutuutu", "u.....u"]
 BOW_SIDE = ["Tt..", "ttTu", "ttuu", "tu.."]
-ITEMS = {**dict.fromkeys(HATS, "head"), "glasses": "face", "monocle": "face", "scarf": "neck", "bow_tie": "neck"}
+PENDANT = ["..hhh..", ".hcCch.", "hCcCcCh", "hCcCcCh", ".hcCch.", "..h.h.."]
+# One blossom below the mouth and one on each side of it, each with the vine behind it
+BLOSSOMS = {-1: ["DmDe", "mYmD", "DmDe"], 0: ["DxDe", "xpxD", "DxDe"], 1: ["DfDe", "fpfD", "DfDe"]}
+GARLAND_LIES = ["DxDeDmD", "xpxDmYm", "DxDeDmD"]
+LYING = {"scarf": SCARF_LIES, "bow_tie": BOW_SIDE, "necklace": PENDANT, "garland": GARLAND_LIES}
+GOGGLE = ["..HHHHH..", ".HFFfffH.", "HFF...ffH", "HF.....fH", "Hf.....fH", "Hf.....fH", ".Hf...fH.", "..HHHHH.."]
+GOGGLE_NARROW = ["..HHH..", ".HFffH.", "HF...fH", "HF...fH", "Hf...fH", "Hf...fH", ".Hf.fH.", "..HHH.."]
+ON_ONE_SIDE = ("flower", "starfish")
+ARMS = {"goggles": FEATHER_D}
+PAIRS = ("glasses", "goggles")  # for both eyes
+ITEMS = {
+    **dict.fromkeys(HATS, "head"), **dict.fromkeys(("glasses", "monocle", "goggles"), "face"),
+    **dict.fromkeys(("scarf", "bow_tie", "necklace", "garland"), "neck"),
+}  # fmt: skip
 
 
 @contextmanager
@@ -93,11 +132,12 @@ def hat(put, x, y):
 def hat_turning(put, x, y, side, near, front):
     """What sits on one side goes around with the head. side: how far that side is to the right of the middle.
     near: whether it is on our side. front: whether the head is drawn already"""
-    if worn("head") != "flower":
+    name = worn("head")
+    if name not in ON_ONE_SIDE:
         if front:
             hat(put, x, y)
     elif near == front:
-        rows, _, dy = HATS["flower"]
+        rows, _, dy = HATS[name]
         stamp(put, rows, round(x + 10.5 + side - len(rows[0]) / 2), y + dy)
 
 
@@ -117,6 +157,28 @@ def collar(put, x, y, wide, middle, show=1.0):
     elif name == "bow_tie" and show > 0.2:  # one loop and the knot, which is on the side it looks to
         right = middle >= x + wide / 2
         stamp(put, BOW_SIDE if right else [row[::-1] for row in BOW_SIDE], middle - (3 if right else 0), y)
+    elif name == "necklace":
+        for i in range(2, wide - 2):
+            put(x + i, y + sag(x + i, x, wide, middle, 1), INKS["C" if i % 3 == 1 else "h"])
+        if show > 0.3:
+            stamp(put, PENDANT, max(x, min(x + wide - 7, middle - 3)), y + 2)
+    elif name == "garland":
+        for i in range(1, wide - 1):
+            for j, k in enumerate(blossom(x + i - middle, show > 0.3)):
+                if k != ".":  # a whole blossom hangs equally deep
+                    put(x + i, y + j + sag(middle + (x + i - middle + 1) // 4 * 4, x, wide, middle, 2 * show), INKS[k])
+
+
+def blossom(i, sides=True):
+    """A column of the garland, from above. i: how far it is to the right of the mouth"""
+    n = (i + 1) // 4
+    return [row[(i + 1) % 4] for row in BLOSSOMS[n]] if n == 0 or sides and n in BLOSSOMS else ["De"[i % 2], "eD"[i % 2], "."]
+
+
+def sag(i, x, wide, middle, deep):
+    """How far down something hangs in this column: most below the mouth"""
+    far = max(middle - x, x + wide - 1 - middle, 1)
+    return round(deep * (1 - ((i - middle) / far) ** 2))
 
 
 def on_the_floor(put, x, y, out):
@@ -124,12 +186,15 @@ def on_the_floor(put, x, y, out):
     y: the floor. out: how far it is out, 0 to 1"""
     name = worn("neck")
     if name:
-        rows = SCARF_LIES if name == "scarf" else BOW_SIDE
+        rows = LYING[name]
         stamp(put, rows, x - round((len(rows[0]) + 1) * (1 - out)), y - len(rows))
 
 
 def lens(put, x, y, name):
     """A ring around an eye, whose middle is x, y"""
+    if name == "goggles":
+        stamp(put, GOGGLE, x - 4, y - 4)
+        return
     dark, light = (BRASS, GOLD_L) if name == "monocle" else (FRAME, FRAME_L)
     for i in (-1, 0, 1):
         for a, b in ((i, -3), (i, 3), (-3, i), (3, i)):
@@ -142,6 +207,9 @@ def lens(put, x, y, name):
 
 def narrow_lens(put, x, y, name):
     """The same, seen from the side"""
+    if name == "goggles":
+        stamp(put, GOGGLE_NARROW, x - 3, y - 4)
+        return
     dark = BRASS if name == "monocle" else FRAME
     for j in range(-2, 3):
         for a in (-2, 2):
@@ -166,12 +234,12 @@ def spectacles(put, left, right, y, ends=()):
         chain(put, x, y)
     elif name:
         for x in range(left + 4, right - 3):
-            put(x, y - 1, FRAME)
+            put(x, y - 1, ARMS.get(name, FRAME))
         for x in (left, right):
             lens(put, x, y, name)
         for a, b in ends:
             for x in range(a, b):
-                put(x, y - 1, FRAME)
+                put(x, y - 1, ARMS.get(name, FRAME))
 
 
 def spectacles_from_the_side(put, x, y):
@@ -184,11 +252,11 @@ def spectacles_from_the_side(put, x, y):
         chain(put, x + 11, y + 5)
     elif name:
         lens(put, x + 11, y + 5, name)
-        put(x + 15, y + 4, FRAME)  # of the far one only the rim, or it runs into the eye
+        put(x + 15, y + 4, ARMS.get(name, FRAME))  # of the far one only the rim, or it runs into the eye
         for j in range(3, 7):
-            put(x + 19, y + j, FRAME)
+            put(x + 19, y + j, ARMS.get(name, FRAME))
         for i in range(2, 8):
-            put(x + i, y + 4, FRAME)
+            put(x + i, y + 4, ARMS.get(name, FRAME))
 
 
 def spectacles_turning(put, x, y, eyes):
@@ -200,11 +268,11 @@ def spectacles_turning(put, x, y, eyes):
     for a, z, side in seen:
         near = z > 5
         middle = round(x + max(-8, min(8, a)))
-        if name == "glasses" or side == (1 if MIRRORED[0] else -1):
+        if name in PAIRS or side == (1 if MIRRORED[0] else -1):
             (lens if near else narrow_lens)(put, middle, y, name)
-    if name == "glasses" and len(seen) == 2:
+    if name in PAIRS and len(seen) == 2:
         for i in range(round(x + seen[0][0]) + 4, round(x + seen[1][0]) - 3):
-            put(i, y - 1, FRAME)
+            put(i, y - 1, ARMS.get(name, FRAME))
 
 
 def neck_at_the_edge(put, x, y, tilt):
@@ -214,6 +282,17 @@ def neck_at_the_edge(put, x, y, tilt):
     if name == "bow_tie":  # upright, as the eyes are
         a, b = down(-3.5, 8.5)
         stamp(put, BOW, round(a) - 3, round(b) - 2)
+    elif name == "necklace":
+        for i in range(48):
+            put(*down(-6.5 + i / 4, 6.5 + sag(i, 0, 48, 14, 1)), INKS["C" if i // 4 % 3 == 1 else "h"])
+        a, b = down(-3, 8)
+        stamp(put, PENDANT, round(a) - 3, round(b))
+    elif name == "garland":
+        for i in range(48):
+            for j in range(12):
+                u = i // 4 - 3
+                if (k := blossom(u)[j // 4]) != ".":
+                    put(*down(-6.5 + i / 4, 5.5 + j / 4 + sag((u + 1) // 4 * 16 + 14, 0, 48, 14, 2)), INKS[k])
     elif name == "scarf":
         a, b = down(-5, 8)
         stamp(put, SCARF_END, round(a), round(b) + 1)

@@ -27,6 +27,7 @@ use peekoro_core::plant::Plant;
 use peekoro_core::rates::{self, Rates, written_change};
 use peekoro_core::research::Inquiry;
 use peekoro_core::settings::{Closing, Setting, Settings, Theme};
+use peekoro_core::shells::{SHOP, Shells};
 use peekoro_core::speech::Speech;
 use peekoro_core::timers::{self, Button, Timers};
 use peekoro_core::tips::{Scene, Tipster};
@@ -319,6 +320,13 @@ pub mod ffi {
         #[qproperty(QString, colour, READ, NOTIFY)]
         /// What it wears around the neck, on the head and on the face, by the names of the folders.
         #[qproperty(QStringList, worn, READ, NOTIFY)]
+        /// How many shells Peeko has. Below zero if that cannot be read.
+        #[qproperty(i32, shells, READ, NOTIFY)]
+        /// What is in the showcase. For each: its folder, its name, its price, and its place in
+        /// `worn`.
+        #[qproperty(QStringList, wares, READ, NOTIFY)]
+        /// The folders of those that nobody has bought yet.
+        #[qproperty(QStringList, unsold, READ, NOTIFY)]
         /// Height on the screen edge, 0 = top, 1 = bottom.
         #[qproperty(f64, anchor, READ, NOTIFY)]
         #[qproperty(bool, closes_outside, READ, NOTIFY)]
@@ -397,6 +405,10 @@ pub mod ffi {
         /// Everything a setting can be, in the user's language.
         #[qinvokable]
         fn choices(&self, index: i32) -> QStringList;
+
+        /// One of the `wares`, by its folder. Peeko wears it right away.
+        #[qinvokable]
+        fn buy(self: Pin<&mut Self>, name: &QString);
 
         #[qinvokable]
         fn choose_setting(self: Pin<&mut Self>, index: i32, choice: i32);
@@ -622,6 +634,9 @@ pub struct PetViewRust {
     theme: QString,
     colour: QString,
     worn: QStringList,
+    shells: i32,
+    wares: QStringList,
+    unsold: QStringList,
     anchor: f64,
     closes_outside: bool,
     bubble: QRectF,
@@ -694,6 +709,8 @@ pub struct PetViewRust {
     tips: Tipster,
     /// As it is in the file.
     plant: Plant,
+    /// Also as in the file. Nothing if that could not be read, and then it is not written either.
+    purchases: Option<Shells>,
     has_battery: bool,
     heat: HeatWatch,
     hot: Heat,
@@ -777,6 +794,20 @@ impl PetViewRust {
         self.plant = plant;
         if let Err(error) = storage::save_plant(&plant) {
             eprintln!("peekoro: plant not remembered: {error}");
+        }
+    }
+
+    fn remember_shells(&mut self) {
+        let shells = self.pet.shells();
+        if self.purchases.as_ref() == shells {
+            return;
+        }
+        // Peeko still has them after an error, and the next ones write them down too
+        self.purchases = shells.cloned();
+        if let Some(shells) = &self.purchases
+            && let Err(error) = storage::save_shells(shells)
+        {
+            eprintln!("peekoro: shells not remembered: {error}");
         }
     }
 
@@ -1023,6 +1054,28 @@ fn setting_at(index: i32) -> Option<Setting> {
     Setting::ALL.get(index).copied()
 }
 
+fn counted(shells: Option<&Shells>) -> i32 {
+    shells.map_or(-1, |shells| shells.count().try_into().unwrap_or(i32::MAX))
+}
+
+fn wares(words: &Words) -> QStringList {
+    list(SHOP.iter().flat_map(|&(thing, name, price)| {
+        let label = words.say(&thing.label());
+        [
+            name.into(),
+            label,
+            price.to_string(),
+            thing.layer().to_string(),
+        ]
+    }))
+}
+
+fn unsold(shells: Option<&Shells>) -> QStringList {
+    let left = SHOP.iter();
+    let left = left.filter(|(thing, ..)| !shells.is_some_and(|shells| shells.has(*thing)));
+    list(left.map(|(_, name, _)| (*name).to_owned()))
+}
+
 fn list(texts: impl Iterator<Item = String>) -> QStringList {
     let texts: Vec<QString> = texts.map(|text| QString::from(&text)).collect();
     texts.iter().collect()
@@ -1080,16 +1133,24 @@ pub fn open_window() {
 
 impl Default for PetViewRust {
     fn default() -> Self {
-        let (settings, place) = storage::load();
+        let (mut settings, place) = storage::load();
         let memory = storage::load_notes();
         let spoken = settings.language.unwrap_or_else(system_language);
         let language = Words::new(spoken);
         let mut reporter = Reporter::default();
         reporter.remember(storage::load_rate_day());
         let mut pet = Pet::new(random() as u64);
-        pet.configure(settings);
         let plant = storage::load_plant();
         pet.set_plant(plant);
+        let purchases = storage::load_shells().map_err(|error| {
+            eprintln!("peekoro: shells could not be read: {error}");
+        });
+        let purchases = purchases.ok();
+        if let Some(shells) = &purchases {
+            settings.take_off_unless(|thing| shells.has(thing));
+        }
+        pet.set_shells(purchases.clone());
+        pet.configure(settings);
         Self {
             trigger_shown: true,
             pet_shown: false,
@@ -1191,6 +1252,9 @@ impl Default for PetViewRust {
             theme: theme(&settings),
             colour: QString::from(settings.colour.name()),
             worn: list(settings.worn().into_iter().map(str::to_owned)),
+            shells: counted(purchases.as_ref()),
+            wares: wares(&language),
+            unsold: unsold(purchases.as_ref()),
             anchor: settings.anchor(),
             closes_outside: settings.closing == Closing::Outside,
             bubble: QRectF::default(),
@@ -1236,6 +1300,7 @@ impl Default for PetViewRust {
             speech: Speech::default(),
             tips: storage::load_tips(),
             plant,
+            purchases,
             whispering: false,
             whisper: QString::default(),
             tip_section: QString::default(),
@@ -1369,6 +1434,30 @@ impl ffi::PetView {
         let choices = setting_at(index).map(|setting| self.settings.choices(setting));
         let choices = choices.unwrap_or_default();
         list(choices.iter().map(|choice| self.language.say(choice)))
+    }
+
+    fn buy(mut self: Pin<&mut Self>, name: &QString) {
+        let name = name.to_string();
+        let Some(&(thing, ..)) = SHOP.iter().find(|(_, ware, _)| *ware == name) else {
+            return;
+        };
+        let after = self.pet.shells().map(|shells| shells.after_buying(thing));
+        let Some(Ok(after)) = after else {
+            return;
+        };
+        let saved = storage::save_shells(&after);
+        let mut rust = self.as_mut().rust_mut();
+        rust.not_saved = saved.is_err();
+        if let Err(error) = saved {
+            eprintln!("peekoro: not bought, the shells cannot be saved: {error}");
+            return self.publish();
+        }
+        rust.purchases = Some(after.clone());
+        rust.pet.set_shells(Some(after));
+        let mut settings = self.settings;
+        settings.put_on(thing);
+        self.as_mut().apply(settings);
+        self.publish();
     }
 
     fn choose_setting(self: Pin<&mut Self>, index: i32, choice: i32) {
@@ -1863,7 +1952,10 @@ impl ffi::PetView {
         })
     }
 
-    fn apply(mut self: Pin<&mut Self>, settings: Settings) {
+    fn apply(mut self: Pin<&mut Self>, mut settings: Settings) {
+        if let Some(shells) = self.pet.shells() {
+            settings.take_off_unless(|thing| shells.has(thing));
+        }
         if self.settings == settings {
             return;
         }
@@ -1921,8 +2013,10 @@ impl ffi::PetView {
         rust.language = Words::new(wanted);
         rust.words = pages(&rust.language);
         rust.setting_names = names(&rust.language);
+        rust.wares = wares(&rust.language);
         self.as_mut().words_changed();
         self.as_mut().setting_names_changed();
+        self.as_mut().wares_changed();
         self.publish();
     }
 
@@ -2166,6 +2260,7 @@ impl ffi::PetView {
         }
         rust.measure();
         rust.remember_plant();
+        rust.remember_shells();
         let now = now();
         let weather = rust.weather.as_ref();
         let act = weather.and_then(|weather| weather.act(now));
@@ -2381,6 +2476,10 @@ impl ffi::PetView {
             worn_changed,
             list(settings.worn().into_iter().map(str::to_owned))
         );
+        let shells = self.pet.shells();
+        let (count, left) = (counted(shells), unsold(shells));
+        update!(shells, shells_changed, count);
+        update!(unsold, unsold_changed, left);
         update!(anchor, anchor_changed, settings.anchor());
         update!(
             closes_outside,

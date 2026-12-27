@@ -6,6 +6,10 @@ Item {
     id: sections
 
     required property string current
+    /// The wardrobe can be seen.
+    property bool open: false
+    /// What Peeko in the window has on, with what it tries on.
+    readonly property list<string> outfit: showcase.outfit
     signal wanted(string section)
 
     // Not `childrenRect`: it counts the hidden ones too, and each would scroll as far as the tallest
@@ -232,20 +236,17 @@ Item {
             OptionLine {
                 key: "wears_head"
                 kind: "clothes"
-                things: ["", "beanie", "straw_hat", "crown", "flower"]
-                height: 92
+                things: ["", "beanie", "straw_hat", "crown", "flower", "starfish", "sailor_cap", "pirate_hat"]
             }
             OptionLine {
                 key: "wears_face"
                 kind: "clothes"
-                things: ["", "glasses", "monocle"]
-                height: 92
+                things: ["", "glasses", "monocle", "goggles"]
             }
             OptionLine {
                 key: "wears_neck"
                 kind: "clothes"
-                things: ["", "scarf", "bow_tie"]
-                height: 92
+                things: ["", "scarf", "bow_tie", "necklace", "garland"]
                 last: true
             }
         }
@@ -254,6 +255,19 @@ Item {
             width: parent.width - 4
             wrapMode: Text.WordWrap
             text: App.words.more_wardrobe
+            color: App.note
+            font.pixelSize: 12
+        }
+        Showcase {
+            id: showcase
+
+            open: sections.open
+        }
+        Phrase {
+            x: 2
+            width: parent.width - 4
+            wrapMode: Text.WordWrap
+            text: App.words.more_showcase
             color: App.note
             font.pixelSize: 12
         }

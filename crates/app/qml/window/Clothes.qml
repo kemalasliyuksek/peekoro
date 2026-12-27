@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Templates as T
 import dev.peekoro.app
 
-// All things for one place next to each other, each on Peeko.
+// All things for one place next to each other. Peeko above puts on what is chosen.
 Item {
     id: clothes
 
@@ -11,26 +11,40 @@ Item {
     required property list<string> things
     /// The one below the pointer or the keyboard. Its name is shown instead of the chosen one.
     property int near: -1
+    readonly property string said: option.choices[near >= 0 ? near : option.chosen] ?? ""
 
-    implicitWidth: name.width + 12 + row.width
-    implicitHeight: 72
+    /// Those Peeko has, by their places among the choices. The others are in the showcase.
+    readonly property var owned: things.map((thing, index) => index).filter(index => !App.pet.unsold.includes(things[index]))
+    readonly property int across: 5
+    readonly property real step: 82
 
-    Phrase {
-        id: name
+    implicitWidth: Math.min(owned.length, across) * step - 6
+    implicitHeight: Math.ceil(owned.length / across) * 66 - 6
 
-        width: 84
-        height: parent.height
-        horizontalAlignment: Text.AlignRight
-        verticalAlignment: Text.AlignVCenter
-        text: clothes.option.choices[clothes.near >= 0 ? clothes.near : clothes.option.chosen] ?? ""
-        color: App.note
-        font.pixelSize: 13
-        font.weight: Font.DemiBold
+    // It ends on the right, so a new one pushes the others to the left
+    Behavior on implicitWidth {
+        enabled: clothes.visible
+        NumberAnimation {
+            duration: 120
+            easing.type: Easing.InOutQuad
+        }
     }
+
+    function along(spot) {
+        return spot % across * step;
+    }
+
+    function below(spot) {
+        return Math.floor(spot / across) * 66;
+    }
+
     Stepped {
-        x: row.x + clothes.option.chosen * (76 + row.spacing)
+        readonly property int spot: Math.max(0, clothes.owned.indexOf(clothes.option.chosen))
+
+        x: clothes.along(spot)
+        y: clothes.below(spot)
         width: 76
-        height: 72
+        height: 60
         steps: 2
         tint: App.picked
         rim: App.strong
@@ -42,13 +56,15 @@ Item {
                 easing.type: Easing.InOutQuad
             }
         }
+        Behavior on y {
+            enabled: clothes.visible
+            NumberAnimation {
+                duration: 120
+                easing.type: Easing.InOutQuad
+            }
+        }
     }
-    Row {
-        id: row
-
-        x: name.width + 12
-        spacing: 6
-
+    Item {
         Repeater {
             model: clothes.things
             T.AbstractButton {
@@ -56,9 +72,17 @@ Item {
 
                 required property int index
                 required property string modelData
+                readonly property bool has: clothes.owned.includes(index)
+                /// Where it stands, or will once it was bought.
+                readonly property int spot: clothes.owned.filter(other => other < index).length
 
+                x: clothes.along(spot)
+                y: clothes.below(spot)
                 implicitWidth: 76
-                implicitHeight: 72
+                implicitHeight: 60
+                visible: opacity > 0
+                opacity: has ? 1 : 0
+                enabled: has
                 onClicked: clothes.option.choose(index)
                 onHoveredChanged: point(hovered)
                 onVisualFocusChanged: point(visualFocus)
@@ -80,28 +104,35 @@ Item {
                     anchors.margins: 0
                     shown: piece.visualFocus
                 }
-                // The head and the neck of the first picture of the sheet
-                component Cut: Image {
-                    x: 4
-                    y: 4
-                    width: 68
-                    height: 64
-                    sourceClipRect: Qt.rect(9, 8, 34, 32)
-                    smooth: false
+                Thing {
+                    name: piece.modelData
                 }
-                Repeater {
-                    model: 2
-                    Coat {
-                        id: coat
 
-                        Cut {
-                            source: coat.colour ? "../../assets/" + coat.colour + "/calm-idle.png" : ""
-                        }
+                Behavior on x {
+                    enabled: clothes.visible
+                    NumberAnimation {
+                        duration: 120
+                        easing.type: Easing.InOutQuad
                     }
                 }
-                Cut {
-                    z: 2
-                    source: piece.modelData ? "../../assets/worn/" + piece.modelData + "/calm-idle.png" : ""
+                Behavior on y {
+                    enabled: clothes.visible
+                    NumberAnimation {
+                        duration: 120
+                        easing.type: Easing.InOutQuad
+                    }
+                }
+                Behavior on opacity {
+                    enabled: clothes.visible
+                    SequentialAnimation {
+                        // Until there is room for it
+                        PauseAnimation {
+                            duration: 120
+                        }
+                        NumberAnimation {
+                            duration: 160
+                        }
+                    }
                 }
             }
         }

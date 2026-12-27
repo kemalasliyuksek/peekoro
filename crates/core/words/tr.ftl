@@ -114,6 +114,11 @@ act-music =
 act-stretch =
     .a = Geriiin... oh be!
     .b = Ooh, iyi geldi.
+act-shell =
+    .a = Deniz bunu getirmiş!
+    .b = Aa, kabuk!
+act-shell-listen = İçinden deniz geliyor!
+act-shell-keep = Bunu saklıyorum!
 
 ## What Peeko says about the computer, the weather and the settings. At most 48 characters.
 
@@ -421,6 +426,12 @@ value-glasses = gözlük
 value-monocle = tek gözlük
 value-scarf = atkı
 value-bow_tie = papyon
+value-starfish = denizyıldızı
+value-sailor_cap = kaptan şapkası
+value-pirate_hat = korsan şapkası
+value-goggles = yüzücü gözlüğü
+value-necklace = kabuklu kolye
+value-garland = çiçek kolye
 
 ## Fixed texts of the bubble
 
@@ -553,6 +564,15 @@ page-wardrobe = Gardırop
 page-line_wardrobe = Bana ne yakışır?
 page-about_wardrobe = Başıma, yüzüme, boynuma birer tane. Seçtiğini hemen takarım.
 page-more_wardrobe = Bazen oraya başka bir şey takmam gerekir, mesela müzik dinlerken kulaklığımı. O zaman seninkini kısa süreliğine çıkarırım.
+page-showcase = Vitrin
+page-try_on = Birini seç, üstümde dene.
+page-shall_we = Alalım mı?
+page-too_few = Kabuğumuz yetmiyor: { $n } tane daha lazım.
+page-buy = Al
+page-yours = senin
+page-shells = Kabuklar: { $n }
+page-no_shells = Şu an kabuklarıma ulaşamıyorum, o yüzden bir şey alamayız.
+page-more_showcase = Her gün ilk çıkışımda deniz bana kabuk getirir. Çiçeğimi suladığımı görürsen bir tane daha bulurum, en çok da çiçek açınca. Bir gün uğramazsan hiçbiri eksilmez.
 page-line_computer = Bir şey ısınırsa haber veririm.
 page-about_computer = İşlemciye, ekran kartına, fanlara ve ağdan ne kadar veri geçtiğine bakarım, içine bakmam. Bunun için internete çıkmam.
 page-line_weather = Şemsiyem hazır.
@@ -599,7 +619,7 @@ page-more_tells_rates = Bir kur günde en az %2 değişince
 page-rates_to_show = Gösterilecek kurlar
 page-starts_itself = Bilgisayar açılınca başla
 page-reset_all = Ayarları sıfırla
-page-reset_about = Seçtiğin şehir de silinir. Anahtarın ve notların kalır.
+page-reset_about = Seçtiğin şehir de silinir. Anahtarın, notların ve kabukların kalır.
 page-reset = Sıfırla
 page-reset_sure = Evet, sıfırla
 page-delete_sure = Evet, sil

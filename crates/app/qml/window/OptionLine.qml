@@ -15,8 +15,20 @@ Line {
     }
 
     name: option.name
+    about: control.item?.said ?? ""
+    height: kind === "clothes" ? (control.item?.implicitHeight ?? 60) + 20 : about ? 62 : 52
+
+    Behavior on height {
+        enabled: line.visible && line.kind === "clothes"
+        NumberAnimation {
+            duration: 160
+            easing.type: Easing.InOutQuad
+        }
+    }
 
     Loader {
+        id: control
+
         sourceComponent: ({
                 toggle: toggle,
                 pick: pick,

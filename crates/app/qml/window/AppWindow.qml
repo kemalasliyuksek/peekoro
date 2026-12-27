@@ -415,6 +415,7 @@ Window {
             x: speech.x + main.room - width + 4
             y: 12
             playing: window.visible
+            outfit: content.outfit
         }
         Item {
             id: bubble
@@ -555,6 +556,7 @@ Window {
                 x: speech.x
                 width: main.room
                 current: window.current
+                open: window.looking === "wardrobe"
                 onWanted: section => window.turnTo(section)
             }
         }

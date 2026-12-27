@@ -11,7 +11,9 @@ Item {
     required property int frame
     required property real wide
     required property real pixel
-    readonly property string thing: App.pet.worn[index] ?? ""
+    /// Peeko in the window also tries things on.
+    property list<string> outfit: App.pet.worn
+    readonly property string thing: outfit[index] ?? ""
     property string shown: ""
 
     anchors.fill: parent

@@ -22,6 +22,7 @@ pub mod rates;
 pub mod research;
 pub mod settings;
 mod shapes;
+pub mod shells;
 pub mod speech;
 pub mod startup;
 pub mod timers;

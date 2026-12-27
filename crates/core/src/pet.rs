@@ -8,9 +8,11 @@ use crate::corners::{self, Corner};
 use crate::hats::boxes;
 use crate::plant::{Plant, STAGES};
 use crate::presence::{Goal, Presence, Timing};
+use crate::rates::Date;
 use crate::settings::{Energy, Settings};
 pub use crate::shapes::SHEETS;
 use crate::shapes::frames;
+use crate::shells::Shells;
 use crate::trigger::Trigger;
 use crate::vitals::Heat;
 use crate::words::Text;
@@ -237,6 +239,7 @@ impl Sheet {
                 | Act::Tall
                 | Act::Bud
                 | Act::Bloom
+                | Act::Shell
                 | Act::Ponder
                 | Act::Think
                 | Act::Found
@@ -357,6 +360,8 @@ pub struct Pet {
     last_act: Option<Act>,
     games: Games,
     plant: Plant,
+    /// Nothing if it is not known what it has. Then it does not collect any either.
+    shells: Option<Shells>,
     outside: Outside,
     next_game: Duration,
     /// What it says about the act, and for how much longer.
@@ -430,6 +435,7 @@ impl Default for Pet {
             last_act: None,
             games: Games::default(),
             plant: Plant::default(),
+            shells: None,
             outside: Outside::default(),
             next_game: GAME_EVERY.0,
             aside: None,
@@ -504,6 +510,22 @@ impl Pet {
     /// Brings back the plant of last time.
     pub fn set_plant(&mut self, plant: Plant) {
         self.plant = plant;
+    }
+
+    pub fn shells(&self) -> Option<&Shells> {
+        self.shells.as_ref()
+    }
+
+    /// Gives it the shells of last time, or what is left of them after buying something.
+    pub fn set_shells(&mut self, shells: Option<Shells>) {
+        self.shells = shells;
+    }
+
+    /// Whether the sea has some for it. Before it knows which day it is, it does not.
+    fn finds_shells(&self) -> bool {
+        let today = self.outside.today;
+        let due = |shells: &Shells| shells.are_due(today);
+        today != Date::default() && self.shells.as_ref().is_some_and(due)
     }
 
     /// Keeps it up to date about AI agents and exchange rates: everything there is to show.
@@ -1279,7 +1301,17 @@ impl Pet {
                 self.rest();
             }
             Sheet::Act(Act::Ponder) => self.in_thought = true,
-            Sheet::Act(act) if STAGES.contains(&act) => self.plant.grow(self.outside.today),
+            Sheet::Act(act) if STAGES.contains(&act) => {
+                self.plant.grow(self.outside.today);
+                if let Some(shells) = &mut self.shells {
+                    shells.water(act);
+                }
+            }
+            Sheet::Act(Act::Shell) => {
+                if let Some(shells) = &mut self.shells {
+                    shells.bring(self.outside.today);
+                }
+            }
             Sheet::Act(Act::Talk | Act::TalkPaw) if self.chatting == Chatting::Answered(0) => {
                 self.hush();
             }
@@ -1315,6 +1347,9 @@ impl Pet {
         if self.mood == Mood::Calm && self.stretches == Some(true) {
             self.stretches = Some(false);
             return Some(Act::Stretch);
+        }
+        if self.mood == Mood::Calm && self.finds_shells() {
+            return Some(Act::Shell);
         }
         if self.mood == Mood::Calm && std::mem::take(&mut self.tuned) {
             return Some(Act::Music);
@@ -2471,6 +2506,104 @@ mod tests {
         run(&mut pet, 11_000);
         assert_eq!(pet.plant().next(), Act::Leaves);
         assert!(!pet.plant().is_thirsty(Outside::default().today));
+    }
+
+    const TODAY: Date = (2026, 12, 27);
+
+    fn collecting() -> Pet {
+        let mut pet = out();
+        pet.set_shells(Some(Shells::default()));
+        pet.look_outside(Outside {
+            today: TODAY,
+            ..Outside::default()
+        });
+        pet
+    }
+
+    /// It stands still for a moment before it does something by itself.
+    fn begins(pet: &mut Pet, act: Act) {
+        for _ in 0..3000 / 16 {
+            pet.tick(FRAME);
+            if let Some(now) = acting(pet) {
+                return assert_eq!(now, act);
+            }
+        }
+        panic!("{:?} instead of {act:?}", pet.sprite());
+    }
+
+    fn shells(pet: &Pet) -> u32 {
+        pet.shells().unwrap().count()
+    }
+
+    #[test]
+    fn brings_shells_once_a_day_when_it_is_out() {
+        let mut pet = collecting();
+        let first = shells(&pet);
+        for day in [TODAY, (2026, 12, 28)] {
+            pet.look_outside(Outside {
+                today: day,
+                ..Outside::default()
+            });
+            let before = shells(&pet);
+            begins(&mut pet, Act::Shell);
+            assert!(pet.aside().is_some());
+            assert_eq!(shells(&pet), before, "not before it was seen");
+            run(&mut pet, 10_000);
+            assert!(shells(&pet) > before);
+            assert_ne!(acting(&pet), Some(Act::Shell));
+        }
+        assert_eq!(shells(&pet) - first, 6);
+    }
+
+    #[test]
+    fn shells_that_were_not_seen_come_again() {
+        let mut pet = collecting();
+        let before = shells(&pet);
+        begins(&mut pet, Act::Shell);
+        run(&mut pet, 1000);
+        pet.feel(Mood::Hot, SECOND);
+        soon(&mut pet, Sheet::Enter);
+        run(&mut pet, 20_000);
+        assert_eq!(shells(&pet), before, "not in the heat");
+        pet.feel(Mood::Calm, SECOND);
+        run(&mut pet, 15_000);
+        assert!(shells(&pet) > before);
+    }
+
+    #[test]
+    fn news_comes_before_shells() {
+        let mut pet = collecting();
+        pet.set_news(Some((1, Act::Done)));
+        begins(&mut pet, Act::Done);
+        run(&mut pet, 15_000);
+        assert!(shells(&pet) > Shells::default().count());
+    }
+
+    #[test]
+    fn nobody_collects_what_cannot_be_counted_or_dated() {
+        for (shells, today) in [(None, TODAY), (Some(Shells::default()), Date::default())] {
+            let mut pet = out();
+            pet.set_shells(shells.clone());
+            pet.look_outside(Outside {
+                today,
+                ..Outside::default()
+            });
+            for _ in 0..1000 {
+                pet.tick(FRAME);
+                assert_ne!(acting(&pet), Some(Act::Shell));
+            }
+            assert_eq!(pet.shells(), shells.as_ref());
+        }
+    }
+
+    #[test]
+    fn watering_brings_a_shell_too() {
+        let mut pet = collecting();
+        run(&mut pet, 12_000);
+        let before = shells(&pet);
+        pet.act(Act::Sprout);
+        run(&mut pet, 11_000);
+        assert_eq!(shells(&pet), before + 1);
     }
 
     #[test]

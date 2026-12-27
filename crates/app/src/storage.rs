@@ -1,7 +1,7 @@
 //! Keeps the settings in the user's configuration folder, and what Peeko remembers in another one.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
 use peekoro_core::budget::Purse;
@@ -9,6 +9,7 @@ use peekoro_core::memory::Notes;
 use peekoro_core::plant::Plant;
 use peekoro_core::rates::{Date, date, written_day};
 use peekoro_core::settings::Settings;
+use peekoro_core::shells::Shells;
 use peekoro_core::timers::Timers;
 use peekoro_core::tips::Tipster;
 use peekoro_core::weather::Place;
@@ -79,6 +80,39 @@ pub fn save_plant(plant: &Plant) -> io::Result<()> {
     save_private(PLANT, &plant.to_text())
 }
 
+const SHELLS: &str = "shells";
+
+/// The shells Peeko has collected and what was bought with them. After an error nothing may be
+/// saved, or it would replace what is still there.
+pub fn load_shells() -> io::Result<Shells> {
+    read_shells(&memory().ok_or(io::ErrorKind::NotFound)?)
+}
+
+pub fn save_shells(shells: &Shells) -> io::Result<()> {
+    save_private(SHELLS, &shells.to_text())
+}
+
+/// A file that makes no sense is put aside under another name, and the shells begin anew.
+fn read_shells(folder: &Path) -> io::Result<Shells> {
+    let file = folder.join(SHELLS);
+    let text = match fs::read(&file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Shells::default()),
+        Err(error) => return Err(error),
+    };
+    if let Some(shells) = Shells::parse(&String::from_utf8_lossy(&text)) {
+        return Ok(shells);
+    }
+    let mut names = (1..).map(|n| folder.join(format!("{SHELLS}.broken-{n}")));
+    let aside = names.find(|name| !name.exists()).unwrap_or_default();
+    fs::rename(&file, &aside)?;
+    eprintln!(
+        "peekoro: shells could not be read, kept as {}",
+        aside.display()
+    );
+    Ok(Shells::default())
+}
+
 const NOTES: &str = "notes";
 
 pub fn load_notes() -> Notes {
@@ -125,7 +159,10 @@ pub fn save_sound(file: &[u8]) -> io::Result<PathBuf> {
 
 /// Nobody else may read it. Without anything in it there is no file.
 fn save_private(name: &str, text: &str) -> io::Result<()> {
-    let folder = memory().ok_or(io::ErrorKind::NotFound)?;
+    write_private(&memory().ok_or(io::ErrorKind::NotFound)?, name, text)
+}
+
+fn write_private(folder: &Path, name: &str, text: &str) -> io::Result<()> {
     let remove = |file: &PathBuf| match fs::remove_file(file) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
@@ -136,7 +173,7 @@ fn save_private(name: &str, text: &str) -> io::Result<()> {
     if text.is_empty() {
         return remove(&file);
     }
-    fs::create_dir_all(&folder)?;
+    fs::create_dir_all(folder)?;
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -160,4 +197,63 @@ pub fn save(settings: &Settings, place: Option<&Place>) -> io::Result<()> {
     let place = place.map(Place::to_text).unwrap_or_default();
     fs::write(&draft, settings.to_text() + &place)?;
     fs::rename(draft, folder.join("settings.toml"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder of its own for each test, gone afterwards
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let folder = env::temp_dir().join(format!("peekoro-{}-{name}", std::process::id()));
+            fs::create_dir_all(&folder).unwrap();
+            Self(folder)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn shells_come_back_and_nobody_else_reads_them() {
+        let folder = Folder::new("shells-back");
+        assert_eq!(read_shells(&folder.0).unwrap(), Shells::default());
+        let mut shells = Shells::default();
+        shells.bring((2026, 12, 27));
+        write_private(&folder.0, SHELLS, &shells.to_text()).unwrap();
+        assert_eq!(read_shells(&folder.0).unwrap(), shells);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(folder.0.join(SHELLS)).unwrap().permissions();
+            assert_eq!(mode.mode() & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn damaged_shells_are_kept_each_time() {
+        let folder = Folder::new("shells-damaged");
+        for (n, text) in ["shells 5\nbought", ""].into_iter().enumerate() {
+            fs::write(folder.0.join(SHELLS), text).unwrap();
+            assert_eq!(read_shells(&folder.0).unwrap(), Shells::default());
+            let aside = folder.0.join(format!("shells.broken-{}", n + 1));
+            assert_eq!(fs::read_to_string(aside).unwrap(), text);
+            assert!(!folder.0.join(SHELLS).exists());
+        }
+    }
+
+    #[test]
+    fn shells_that_cannot_be_opened_are_an_error() {
+        let folder = Folder::new("shells-closed");
+        // A folder in its place cannot be read as a file
+        fs::create_dir(folder.0.join(SHELLS)).unwrap();
+        assert!(read_shells(&folder.0).is_err());
+        assert!(folder.0.join(SHELLS).exists());
+    }
 }

@@ -56,6 +56,8 @@ pub enum Act {
     Tall,
     Bud,
     Bloom,
+    /// The sea brings it shells, the first time it is out on a day. See `Shells`.
+    Shell,
     Yawn,
     /// Falling asleep. Sleep follows.
     Doze,
@@ -140,6 +142,7 @@ impl Act {
             Act::Tall => "tall",
             Act::Bud => "bud",
             Act::Bloom => "bloom",
+            Act::Shell => "shell",
             Act::Yawn => "yawn",
             Act::Doze => "doze",
             Act::Dream => "dream",
@@ -196,6 +199,7 @@ impl Act {
             Act::Sink => "act-sink",
             Act::Music => "act-music",
             Act::Stretch => "act-stretch",
+            Act::Shell => "act-shell",
             Act::BlocksFall | Act::BlocksStand => "act-blocks",
             // The heat has the word
             Act::Puff => return None,
@@ -239,6 +243,7 @@ impl Act {
                 (80, "act-blocks-falls"),
                 (101, "act-blocks-fell"),
             ],
+            Act::Shell => &[(49, "act-shell-listen"), (69, "act-shell-keep")],
             Act::BlocksStand => &[(68, "act-blocks-steady"), (86, "act-blocks-stands")],
             _ => &[],
         }

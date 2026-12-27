@@ -79,6 +79,31 @@ pub enum Wear {
     Monocle,
     Scarf,
     BowTie,
+    // These have to be bought, see `SHOP` in `shells.rs`
+    Starfish,
+    SailorCap,
+    PirateHat,
+    Goggles,
+    Necklace,
+    Garland,
+}
+
+impl Wear {
+    /// Everything there is for the place it belongs to, and which place that is in `worn`.
+    fn place(self) -> (usize, &'static Choices<Option<Wear>>) {
+        let places = [NECK, HEAD, FACE].into_iter().enumerate();
+        let mut places = places.filter(|(_, things)| things.iter().any(|c| c.0 == Some(self)));
+        places.next().expect("everything has a place")
+    }
+
+    pub fn layer(self) -> usize {
+        self.place().0
+    }
+
+    pub fn label(self) -> Text {
+        let (_, things) = self.place();
+        Text::new(things[find(things, Some(self))].2)
+    }
 }
 
 /// When it has a tip if there is nothing else to say.
@@ -183,16 +208,22 @@ const HEAD: &Choices<Option<Wear>> = &[
     (Some(Wear::StrawHat), "straw_hat", "value-straw_hat"),
     (Some(Wear::Crown), "crown", "value-crown"),
     (Some(Wear::Flower), "flower", "value-flower"),
+    (Some(Wear::Starfish), "starfish", "value-starfish"),
+    (Some(Wear::SailorCap), "sailor_cap", "value-sailor_cap"),
+    (Some(Wear::PirateHat), "pirate_hat", "value-pirate_hat"),
 ];
 const FACE: &Choices<Option<Wear>> = &[
     (None, "none", "value-nothing"),
     (Some(Wear::Glasses), "glasses", "value-glasses"),
     (Some(Wear::Monocle), "monocle", "value-monocle"),
+    (Some(Wear::Goggles), "goggles", "value-goggles"),
 ];
 const NECK: &Choices<Option<Wear>> = &[
     (None, "none", "value-nothing"),
     (Some(Wear::Scarf), "scarf", "value-scarf"),
     (Some(Wear::BowTie), "bow_tie", "value-bow_tie"),
+    (Some(Wear::Necklace), "necklace", "value-necklace"),
+    (Some(Wear::Garland), "garland", "value-garland"),
 ];
 const TIPS: &Choices<Tips> = &[
     (Tips::Never, "never", "value-off"),
@@ -644,6 +675,18 @@ impl Settings {
             .map(|(choices, thing)| thing.map_or("", |_| choices[find(choices, thing)].1))
     }
 
+    /// In place of what it wears there.
+    pub fn put_on(&mut self, thing: Wear) {
+        *[&mut self.neck, &mut self.head, &mut self.face][thing.layer()] = Some(thing);
+    }
+
+    /// Somebody may have written something into the file that was never bought.
+    pub fn take_off_unless(&mut self, owned: impl Fn(Wear) -> bool) {
+        for place in [&mut self.neck, &mut self.head, &mut self.face] {
+            *place = place.filter(|&thing| owned(thing));
+        }
+    }
+
     pub fn cpu_limit(&self) -> f32 {
         f32::from(self.cpu_limit)
     }
@@ -890,6 +933,7 @@ mod tests {
     use crate::layout::Piece;
     use crate::pet::Sheet;
     use crate::shapes::SHEETS;
+    use crate::shells::{SHOP, Shells};
     use crate::words::Words;
 
     #[test]
@@ -986,6 +1030,7 @@ mod tests {
                     let file = format!("{app}/assets/worn/{thing}/{sheet}.png");
                     assert!(std::path::Path::new(&file).exists(), "{file}");
                 };
+                has("item");
                 for (mood, sheet) in SHEETS {
                     has(&format!("{}-{}", mood.name(), sheet.name()));
                     if sheet == Sheet::Walk {
@@ -999,6 +1044,26 @@ mod tests {
         settings.choose(Setting::WearsFace, 2);
         settings.choose(Setting::WearsNeck, 1);
         assert_eq!(settings.worn(), ["scarf", "", "monocle"]);
+    }
+
+    #[test]
+    fn only_wears_what_was_bought() {
+        let mut settings = Settings::parse(
+            "wears_head = \"pirate_hat\"\nwears_face = \"monocle\"\nwears_neck = \"garland\"",
+        );
+        assert_eq!(settings.worn(), ["garland", "pirate_hat", "monocle"]);
+        settings.take_off_unless(|thing| Shells::default().has(thing));
+        assert_eq!(settings.worn(), ["", "", "monocle"]);
+    }
+
+    #[test]
+    fn everything_in_the_shop_has_a_place_and_the_same_name_there() {
+        for &(thing, name, _) in SHOP {
+            let mut settings = Settings::default();
+            settings.put_on(thing);
+            assert_eq!(settings.worn()[thing.layer()], name);
+            assert_eq!(settings.worn().concat(), name);
+        }
     }
 
     #[test]
