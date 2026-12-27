@@ -33,7 +33,7 @@ mod nowhere {
             Vec::new()
         }
 
-        pub fn press(&self, _player: &str, _press: Press) {}
+        pub fn press(&self, _player: &Player, _press: Press) {}
 
         pub fn close(self) {}
     }

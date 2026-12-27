@@ -1,7 +1,9 @@
+#[cfg(target_os = "linux")]
 use std::collections::HashMap;
 
 use nvml_wrapper::Nvml;
 use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
+#[cfg(target_os = "linux")]
 use nvml_wrapper::enums::device::UsedGpuMemory;
 use peekoro_core::vitals::{Gpu, GpuKind};
 
@@ -27,6 +29,7 @@ impl Nvidia {
     }
 
     /// Bytes of the card's memory by process.
+    #[cfg(target_os = "linux")]
     pub fn users(&self) -> Option<Vec<(u32, u64)>> {
         let device = self.0.device_by_index(0).ok()?;
         let drawing = device.running_graphics_processes().ok()?;
