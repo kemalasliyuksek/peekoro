@@ -1038,7 +1038,8 @@ Item {
             height: current === "weather" ? weather.height : current === "agents" ? others.height : current === "rates" ? money.height : computer.height
 
             Item {
-                width: parent.width
+                // On a scale like 1.25 the last letter of a row reaches a pixel further
+                width: parent.width + 2 * panel.p
                 // The panel is still growing or shrinking around the pages
                 height: Math.max(0, panel.height - content.y - pages.y - 3 * panel.p)
                 clip: true
