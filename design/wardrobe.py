@@ -224,7 +224,7 @@ def export(found):
             mood, _, kind = sheet.partition("-")
             boxes = [box(frame) for frame in frames]
             # What Peeko does at the edge while it hides never takes a click
-            if wear.ITEMS[name] != "head" or kind.startswith("corner_") or not any(map(any, boxes)):
+            if wear.ITEMS[name] != "head" or kind.startswith(("corner_", "read_")) or not any(map(any, boxes)):
                 continue
             left = kind.endswith("walk_left")
             kind = kind.removesuffix("_left") if left else kind

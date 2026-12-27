@@ -9,8 +9,8 @@ OUT=[0]*9+[.18,.45,.75,.98,1.1,1.04]+[1]*21+[1.04,.8,.45,.12]+[0]*6
 PAW=[".llll","lllll","llllc",".cccc"]
 CUR=["k.....","kk....","kwk...","kwwk..","kwwwk.","kwwwwk","kwwkkk","kk.kwk","....kk"]
 def ease(t): t=max(0,min(1,t)); return t*t*(3-2*t)
-def edge(q,f,bg=BG,scene=True,e=None,hot=False,heat=None,shake=0,shut=False,gaze=(0,0),mouth=None):
-    # e: how far out it is, 0 to 1; hot: the face; heat: the colour, 0 to 1; shake: head to the side, eyes shut
+def edge(q,f,bg=BG,scene=True,e=None,hot=False,heat=None,shake=0,shut=False,gaze=(0,0),mouth=None,paws=True,tail=True):
+    # e: how far out it is, 0 to 1; hot: the face; heat: the colour, 0 to 1; shake: head to the side, eyes shut; paws: whether they hold on to the edge; tail: whether it shows
     im=Image.new("RGB",(EW,EH),bg)
     def p(x,y,c,lim=E):
         x,y=int(round(x)),int(round(y))
@@ -35,7 +35,7 @@ def edge(q,f,bg=BG,scene=True,e=None,hot=False,heat=None,shake=0,shut=False,gaze
                 for yy in range(int(y-w)-1,int(y+w)+2):
                     for xx in range(int(x-w)-1,int(x+w)+2):
                         if (xx-x)**2+(yy-y-dy)**2<=w*w: p(xx,yy,c)
-        disc(.5,.6,q["g"]); disc(.6,-.7,q["g2"]); disc(0,0,tc)
+        if tail: disc(.5,.6,q["g"]); disc(.6,-.7,q["g2"]); disc(0,0,tc)
         def rot(ox,oy,t,u,v): return ox+u*math.cos(t)+v*math.sin(t), oy-u*math.sin(t)+v*math.cos(t)
         def sprite(m,ox,oy,t,sp):   # inverse mapping, so a tilted sprite never gets holes
             hh=len(m)/2
@@ -128,7 +128,7 @@ def edge(q,f,bg=BG,scene=True,e=None,hot=False,heat=None,shake=0,shut=False,gaze
         else:
             for u,v in((-2,0),(-1,1),(0,1),(1,1),(2,0)): p(x+u,y+v,q["m"])
     # the app draws its own paws until the body follows them, see export_sprites.py
-    for k,y in enumerate((38,45) if scene or e>.3 else ()):   # paws curl in from behind the edge, first in and last out
+    for k,y in enumerate((38,45) if paws and (scene or e>.3) else ()):   # paws curl in from behind the edge, first in and last out
         w=round(5*min(ease((f-5-k)/2.5),ease((42-k-f)/2.5)))
         for j,row in enumerate(PAW):
             for i in range(w):

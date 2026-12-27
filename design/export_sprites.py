@@ -8,6 +8,7 @@ import agents
 import blocks
 import chat
 import corners
+import focus
 import held
 import hobbies
 import money
@@ -189,6 +190,10 @@ def tapping(f):
     return paws(Image.new("RGBA", (4, EH)), 3 + upper, 3 + lower)
 
 
+def reading(name):
+    return [cut_out(frame, (0, 0, E, EH)) for frame in focus.SHEETS[name](MORPHS[0], KEY)]
+
+
 def at_the_corner(name):
     return [cut_out(frame, (0, 0, E, EH)) for frame in corners.ACTS[name](MORPHS[0], KEY)]
 
@@ -256,7 +261,7 @@ SHEET_NAMES = (
     "hint", "peek", "walk", "idle", "sleep", "turn", "arrive", "pick_up", "held", "put_down",
     "enter", "leave", "peek_enter", "peek_leave", "hint_enter", "hint_leave",
     "peek_rain", "peek_snow", "peek_ask", "peek_done", "peek_hungry", "peek_fed",
-    "peek_rise", "peek_sink", "peek_talk",
+    "peek_rise", "peek_sink", "peek_talk", *(f"read_{name}" for name in focus.SHEETS),
 )  # fmt: skip
 
 
@@ -294,6 +299,7 @@ def moods():
             **{name: on_the_wide_stage(name) for name in SCENES},
             **{name: chatting(name) for name in chat.ACTS},
             **{f"corner_{name}": at_the_corner(name) for name in corners.ACTS},
+            **{f"read_{name}": reading(name) for name in focus.SHEETS},
             "peek_talk": peek_talk(),
             **{f"peek_{kind}": weather.clouded(looking(), kind) for kind in ("rain", "snow")},
             **{f"peek_{kind}": agents.heralded(looking(agents.HERALDS[kind], True), kind) for kind in agents.HERALDS},
@@ -327,6 +333,7 @@ def shapes():
         **{(mood, name): chatting(name, mood == "hot", alone=True) for mood in ("calm", "hot") for name in chat.ACTS},
         # It is over soon once somebody comes to the edge, so only the paws count
         **{("calm", f"corner_{name}"): [paws(Image.new("RGBA", (E, EH)), 3, 3) for _ in at_the_corner(name)] for name in corners.ACTS},
+        **{("calm", f"read_{name}"): [paws(Image.new("RGBA", (E, EH)), 3, 3) for _ in reading(name)] for name in focus.SHEETS},
         **{("calm", f"peek_{kind}"): looking() for kind in ("rain", "snow", *agents.HERALDS, *money.HERALDS)},
     }
 

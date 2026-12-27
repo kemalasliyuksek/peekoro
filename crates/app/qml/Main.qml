@@ -104,6 +104,9 @@ QtObject {
         // Starts anew with the mood, which decides how often
         readonly property string mood: root.pet.mood
         onMoodChanged: rest()
+        // With a book it moves more often
+        readonly property bool reads: root.pet.sheet.startsWith("calm-read")
+        onReadsChanged: rest()
         Component.onCompleted: rest()
         repeat: true
         running: !root.pet.petShown

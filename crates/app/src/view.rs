@@ -2583,8 +2583,10 @@ impl ffi::PetView {
         let ringing = self.timers.line(&offset);
         let called = ringing.as_ref().map(|(_, line)| line.clone());
         let at_edge = self.timers.is_at_edge();
+        let focused = self.timers.is_focused();
         let mut rust = self.as_mut().rust_mut();
         rust.pet.set_tagged(at_edge);
+        rust.pet.set_accompanying(focused);
         if ringing.is_none() {
             rust.pet.stop_ringing();
         }

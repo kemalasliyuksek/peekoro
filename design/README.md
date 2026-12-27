@@ -13,6 +13,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `stretch.py`: stretching before a break
 - `held.py`: hanging in the user's hand
 - `corners.py`: little things at the edge while it hides
+- `focus.py`: reading there while the user focuses
 - `stage.py`: what acts with things in them share: telling them frame by frame, holding, throwing, turning, waving
 - `pastimes.py`: bubbles, a paper plane, a butterfly, a sneeze, a ball, a console game, a book, a somersault and a telescope
 - `hobbies.py`: painting, a magic hat, a kite, a skipping rope, a ukulele, cocoa, a Peeko of snow, tag with the robot fish and the plant
@@ -184,6 +185,8 @@ The sea brings Peeko shells (`shell`), the first time it is out on a day. It com
 While Peeko hides it does something small in place of a tap of its paws now and then (`corners.py`, `Corner` in `crates/core/src/corners.rs`): about every seven minutes, less often or more with its energy. It is silent, says nothing, takes no clicks and is over within half a second when somebody comes to the edge. Never in the heat, while a time stands at the edge, or while the desktop is set to Do Not Disturb. The user can turn it off.
 
 To add one: draw it in `corners.py`, starting and ending with the paws at rest, with everything coming from behind the edge, since the left side of the picture is in the middle of the screen. Then run the export and add it to `Corner`.
+
+While the user focuses it reads there instead (`focus.py`, the `Read…` sheets in `pet.rs`), above the time that is left. That may last for an hour and a half, so it hardly moves: every 12 to 22 seconds it reads two lines, where nothing but the eye moves, every third time it turns the page, and once in a few minutes something is funny. In between it stands quite still and costs nothing. It takes the book away when somebody comes, in the heat, and when the focus is over or paused. The page that turns stays below the eye, and the fish on the cover is small, or the paw would hide its tail.
 
 ## Design rules
 

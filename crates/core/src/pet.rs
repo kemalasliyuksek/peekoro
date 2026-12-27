@@ -36,6 +36,8 @@ const PEEK_LOOP: usize = 26;
 const HINT_WIDTH: i32 = 4;
 const FRAME_TIME: Duration = Duration::from_millis(100);
 const TURN_TIME: Duration = Duration::from_millis(50);
+/// Reading, only its eye moves from time to time.
+const LINE_TIME: Duration = Duration::from_millis(400);
 /// Of the frames of its sleep only every so many are shown while nobody is there: each one costs
 /// something, and it may sleep there all night.
 const SKIP: usize = 2;
@@ -58,6 +60,11 @@ const GAME_EVERY: (Duration, Duration) = (Duration::from_secs(40), Duration::fro
 /// It starts to yawn this long before it falls asleep.
 const SLEEPY_FOR: Duration = Duration::from_secs(60);
 const DREAM_EVERY: (Duration, Duration) = (Duration::from_secs(20), Duration::from_secs(45));
+/// With a book at the edge it is quite still for so long between two times it reads on.
+const READ_EVERY: (Duration, Duration) = (Duration::from_secs(12), Duration::from_secs(22));
+/// It turns the page every so many times, and otherwise finds something funny one time in so many.
+const PAGE_EVERY: usize = 3;
+const FUNNY: usize = 10;
 static SNORE: Text = Text::new("act-snore");
 /// This many clicks, each soon after the one before, make it dizzy.
 const DIZZY_CLICKS: u8 = 6;
@@ -152,6 +159,13 @@ pub enum Sheet {
     PeekTalk,
     /// Something small while it hides.
     Corner(Corner),
+    /// Reads at the edge while the user focuses: fetches the book, reads two lines, turns the page,
+    /// finds something funny and takes the book away. In between it rests in the first frame of the lines.
+    ReadBegin,
+    ReadLines,
+    ReadPage,
+    ReadGiggle,
+    ReadEnd,
     Act(Act),
 }
 
@@ -184,6 +198,11 @@ impl Sheet {
             Sheet::PeekSink => "peek_sink",
             Sheet::PeekTalk => "peek_talk",
             Sheet::Corner(corner) => corner.sheet(),
+            Sheet::ReadBegin => "read_begin",
+            Sheet::ReadLines => "read_lines",
+            Sheet::ReadPage => "read_page",
+            Sheet::ReadGiggle => "read_giggle",
+            Sheet::ReadEnd => "read_end",
             Sheet::Act(act) => act.name(),
         }
     }
@@ -203,7 +222,12 @@ impl Sheet {
             | Sheet::PeekRise
             | Sheet::PeekSink
             | Sheet::PeekTalk
-            | Sheet::Corner(_) => (PEEK_WIDTH, STAGE_HEIGHT),
+            | Sheet::Corner(_)
+            | Sheet::ReadBegin
+            | Sheet::ReadLines
+            | Sheet::ReadPage
+            | Sheet::ReadGiggle
+            | Sheet::ReadEnd => (PEEK_WIDTH, STAGE_HEIGHT),
             // What enters and leaves here is not cut off before the edge
             Sheet::PickUp
             | Sheet::Held
@@ -251,6 +275,17 @@ impl Sheet {
         }
     }
 
+    fn is_reading(self) -> bool {
+        matches!(
+            self,
+            Sheet::ReadBegin
+                | Sheet::ReadLines
+                | Sheet::ReadPage
+                | Sheet::ReadGiggle
+                | Sheet::ReadEnd
+        )
+    }
+
     fn position(self) -> (i32, i32) {
         match self.size() {
             (HINT_WIDTH, _) => (STAGE_WIDTH - HINT_WIDTH, 0),
@@ -262,6 +297,7 @@ impl Sheet {
     fn frame_time(self) -> Duration {
         match self {
             Sheet::Turn | Sheet::Arrive => TURN_TIME,
+            Sheet::ReadLines => LINE_TIME,
             _ => FRAME_TIME,
         }
     }
@@ -419,6 +455,12 @@ pub struct Pet {
     /// So many more taps until it does something else instead, and what that was last time.
     taps_left: usize,
     last_corner: Option<Corner>,
+    /// The user focuses, so it reads while it hides.
+    accompanies: bool,
+    /// It holds the book. Follows that through an animation, never by itself.
+    reading: bool,
+    /// How often it has read on.
+    reads: usize,
 }
 
 impl Default for Pet {
@@ -471,6 +513,9 @@ impl Default for Pet {
             carry: Carry::default(),
             taps_left: 2,
             last_corner: None,
+            accompanies: false,
+            reading: false,
+            reads: 0,
         }
     }
 }
@@ -845,7 +890,11 @@ impl Pet {
 
     /// How long to rest until the next tap, given a random number from 0 to 1.
     pub fn next_tap(&self, random: f32) -> Duration {
-        let (shortest, longest) = self.mood.tap_every();
+        let (shortest, longest) = if self.may_read() {
+            READ_EVERY
+        } else {
+            self.mood.tap_every()
+        };
         shortest + (longest - shortest).mul_f32(random.clamp(0.0, 1.0))
     }
 
@@ -973,12 +1022,41 @@ impl Pet {
         if self.is_visible() || self.playing.is_some() || self.shown != self.mood {
             return false;
         }
+        if self.reading {
+            self.read_on();
+            return false;
+        }
         self.taps_left = self.taps_left.saturating_sub(1);
         if self.taps_left == 0 && self.may_play_hidden() {
             return true;
         }
         self.tapping = Some(Duration::ZERO);
         false
+    }
+
+    /// Whether the user focuses now.
+    pub fn set_accompanying(&mut self, accompanies: bool) {
+        self.accompanies = accompanies;
+    }
+
+    fn may_read(&self) -> bool {
+        self.accompanies
+            && self.settings.plays_hidden
+            && (self.mood, self.shown) == (Mood::Calm, Mood::Calm)
+            && !self.is_visible()
+            && self.rings.is_none()
+    }
+
+    fn read_on(&mut self) {
+        self.reads += 1;
+        let sheet = if self.reads.is_multiple_of(PAGE_EVERY) {
+            Sheet::ReadPage
+        } else if self.dice.any().is_multiple_of(FUNNY) {
+            Sheet::ReadGiggle
+        } else {
+            Sheet::ReadLines
+        };
+        self.playing = Some(Playing::new(self.shown, sheet));
     }
 
     fn may_play_hidden(&self) -> bool {
@@ -1087,6 +1165,16 @@ impl Pet {
             return true;
         }
         let changing = self.shown != self.mood;
+        if place == Place::Hidden && self.reading != self.may_read() {
+            self.tapping = None;
+            let sheet = if self.reading {
+                Sheet::ReadEnd
+            } else {
+                Sheet::ReadBegin
+            };
+            self.playing = Some(Playing::new(self.shown, sheet));
+            return true;
+        }
         if place == Place::Hidden {
             // On the way out already, it shows the change where it can be seen
             if changing && !self.is_visible() {
@@ -1245,6 +1333,12 @@ impl Pet {
                 (leaving || wrong || self.held, wrong)
             }
             Sheet::Turn | Sheet::Arrive => (false, false),
+            Sheet::ReadBegin => (!self.may_read(), true),
+            Sheet::ReadLines | Sheet::ReadPage | Sheet::ReadGiggle => {
+                (!self.may_read(), playing.time < length / 2)
+            }
+            // At its leisure if nobody is there
+            Sheet::ReadEnd => (self.is_visible() || changing, false),
             Sheet::PickUp => (!self.held || leaving || changing, playing.time < length / 2),
             Sheet::PutDown => {
                 let again = self.held && !leaving && !changing;
@@ -1321,6 +1415,8 @@ impl Pet {
             Sheet::Enter | Sheet::PeekEnter | Sheet::HintEnter => self.shown = playing.mood,
             Sheet::Leave | Sheet::PeekLeave | Sheet::HintLeave => self.shown = Mood::Calm,
             Sheet::Turn => self.turned = true,
+            Sheet::ReadBegin => self.reading = true,
+            Sheet::ReadEnd => self.reading = false,
             Sheet::PickUp => self.aloft = true,
             Sheet::PutDown => {
                 self.aloft = false;
@@ -1424,7 +1520,7 @@ impl Pet {
         let plays_hidden = !self.is_visible()
             && self
                 .playing
-                .is_some_and(|p| matches!(p.sheet, Sheet::Corner(_)));
+                .is_some_and(|p| matches!(p.sheet, Sheet::Corner(_)) || p.sheet.is_reading());
         if plays_hidden && self.shown == self.mood {
             return false;
         }
@@ -1457,6 +1553,7 @@ impl Pet {
             || self.tapping.is_some()
             || self.playing.is_some()
             || self.shown != self.mood
+            || self.reading != self.may_read()
     }
 
     pub fn sprite(&self) -> Sprite {
@@ -1488,6 +1585,18 @@ impl Pet {
             peek((first + (amount * count) as usize).min(PEEK_LOOP - 1))
         };
 
+        if self.reading {
+            let sheet = Sheet::ReadLines;
+            let (x, y) = sheet.position();
+            return Sprite {
+                mood,
+                sheet,
+                frame: 0,
+                x,
+                y,
+                mirrored: false,
+            };
+        }
         if !self.is_visible() {
             return Sprite {
                 mood,
@@ -2046,6 +2155,106 @@ mod tests {
                 run(&mut pet, 700);
                 assert_eq!(pet.sprite().sheet, Sheet::Peek, "{corner:?} {after}");
             }
+        }
+    }
+
+    fn reading() -> Pet {
+        let mut pet = Pet::new(5);
+        pet.set_tagged(true);
+        pet.set_accompanying(true);
+        assert!(pet.needs_ticks());
+        while pet.needs_ticks() {
+            pet.tick(FRAME);
+            assert!(!pet.is_lively() || !pet.needs_ticks());
+        }
+        assert_eq!(pet.sprite().sheet, Sheet::ReadLines);
+        pet
+    }
+
+    #[test]
+    fn reads_at_the_edge_while_the_user_focuses() {
+        let mut pet = reading();
+        let mut seen = Vec::new();
+        for _ in 0..300 {
+            assert!(pet.next_tap(0.0) >= READ_EVERY.0 && pet.next_tap(1.0) <= READ_EVERY.1);
+            assert!(!pet.tap(), "it has something to do already");
+            seen.push(pet.sprite().sheet);
+            while pet.needs_ticks() {
+                assert!(pet.shape().is_empty() && !pet.is_visible());
+                valid(&pet);
+                pet.tick(FRAME);
+            }
+            assert_eq!(
+                (pet.sprite().sheet, pet.sprite().frame),
+                (Sheet::ReadLines, 0)
+            );
+        }
+        let count = |sheet| seen.iter().filter(|s| **s == sheet).count();
+        assert_eq!(count(Sheet::ReadPage), 100);
+        assert!((8..40).contains(&count(Sheet::ReadGiggle)), "{seen:?}");
+        // Over, or a pause
+        pet.set_accompanying(false);
+        assert_eq!(sheets(&mut pet, 3000).last(), Some(&Sheet::Hint));
+        assert!(!pet.needs_ticks() && pet.next_tap(0.0) > READ_EVERY.1);
+    }
+
+    #[test]
+    fn takes_the_book_away_before_anything_else() {
+        type Change = fn(&mut Pet);
+        let changes: [(Change, Sheet); 5] = [
+            (Pet::invite, Sheet::Peek),
+            (Pet::ring, Sheet::Peek),
+            (|pet| pet.feel(Mood::Hot, SECOND), Sheet::HintEnter),
+            (|pet| pet.settings.plays_hidden = false, Sheet::Hint),
+            (|pet| pet.set_accompanying(false), Sheet::Hint),
+        ];
+        for (change, then) in changes {
+            for after in (0..5000).step_by(300) {
+                let mut pet = reading();
+                pet.settings.shows_heat = false;
+                pet.tap();
+                run(&mut pet, after);
+                change(&mut pet);
+                let seen = sheets(&mut pet, 4000);
+                let end = seen.iter().position(|s| *s == Sheet::ReadEnd).unwrap();
+                let rest = &seen[end + 1..];
+                assert!(rest.contains(&then), "{after} {seen:?}");
+                assert!(!rest.iter().any(|s| s.is_reading()), "{after} {seen:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn puts_the_book_away_soon_when_somebody_comes_and_reads_on_afterwards() {
+        for after in (0..5000).step_by(300) {
+            let mut pet = reading();
+            pet.tap();
+            run(&mut pet, after);
+            pet.invite();
+            let mut waits = 0;
+            while pet.sprite().sheet != Sheet::Peek {
+                pet.tick(FRAME);
+                waits += 16;
+            }
+            assert!(waits <= 1100, "{after}: {waits}");
+            run(&mut pet, 3000);
+            assert!(pet.is_out());
+            pet.close();
+            run(&mut pet, 9000);
+            assert!(pet.reading && !pet.is_visible());
+        }
+        // Somebody comes while it still fetches the book
+        for after in (0..2700).step_by(300) {
+            let mut pet = Pet::default();
+            pet.set_accompanying(true);
+            run(&mut pet, after);
+            pet.invite();
+            let mut waits = 0;
+            while pet.sprite().sheet != Sheet::Peek {
+                pet.tick(FRAME);
+                waits += 16;
+            }
+            assert!(waits <= 1100, "{after}: {waits}");
         }
     }
 
