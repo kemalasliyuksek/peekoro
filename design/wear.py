@@ -16,7 +16,7 @@ RED, RED_L, RED_D = (206, 58, 62), (240, 112, 104), (150, 36, 50)
 PETAL, PETAL_D = (253, 253, 250), (158, 168, 208)
 GREEN, GREEN_D = (58, 146, 98), (36, 104, 72)
 TIE, TIE_L, TIE_D = (236, 122, 40), (255, 178, 98), (170, 72, 22)  # no theme has this one
-BRASS = (138, 88, 26)
+BRASS = (92, 48, 22)
 FRAME, FRAME_L = (24, 18, 34), (172, 204, 238)
 STAR, STAR_L, STAR_D, STAR_DOT = (240, 112, 48), (255, 170, 92), (128, 42, 26), (255, 226, 170)
 SHELL, SHELL_L, SHELL_D = (240, 150, 96), (255, 242, 216), (124, 74, 56)
@@ -31,7 +31,7 @@ INKS = {
     "x": STAR, "X": STAR_L, "v": STAR_D, "l": STAR_DOT, "a": FRAME,
     "c": SHELL, "C": SHELL_L, "h": SHELL_D, "q": CAP_D, "N": NAVY, "k": VISOR, "K": VISOR_L,
     "j": FELT, "J": FELT_L, "i": FELT_D, "f": FEATHER, "F": FEATHER_L, "H": FEATHER_D,
-    "Y": YELLOW, "m": VIOLET,
+    "Y": YELLOW, "m": VIOLET, "O": BRASS,
 }  # fmt: skip
 
 
@@ -68,15 +68,19 @@ HATS = {
 # Not red: around a neck, or on the floor beside a sleeping head, that looks like blood
 SCARF_END = ["Bbn", "wwW", "Bbn", "wwW"]
 SCARF_LIES = ["BwBBwB", "bWbbWb"]
-BOW = ["Tt...tT", "tTtuTtu", "ttTutTu", "tutuutu", "u.....u"]
-BOW_SIDE = ["Tt..", "ttTu", "ttuu", "tu.."]
+BOW = ["uu.....uu", "uTtuuuTtu", "uTttTtttu", "uttuuuttu", "uu.....uu"]
+BOW_SIDE = ["uu.....", "uTtu.uu", "uTtuTtu", "uttu.uu", "uu....."]  # the far loop is narrow
 PENDANT = ["..hhh..", ".hcCch.", "hCcCcCh", "hCcCcCh", ".hcCch.", "..h.h.."]
 # One blossom below the mouth and one on each side of it, each with the vine behind it
 BLOSSOMS = {-1: ["DmDe", "mYmD", "DmDe"], 0: ["DxDe", "xpxD", "DxDe"], 1: ["DfDe", "fpfD", "DfDe"]}
 GARLAND_LIES = ["DxDeDmD", "xpxDmYm", "DxDeDmD"]
-LYING = {"scarf": SCARF_LIES, "bow_tie": BOW_SIDE, "necklace": PENDANT, "garland": GARLAND_LIES}
+LYING = {"scarf": SCARF_LIES, "bow_tie": BOW, "necklace": PENDANT, "garland": GARLAND_LIES}
 GOGGLE = ["..HHHHH..", ".HFFfffH.", "HFF...ffH", "HF.....fH", "Hf.....fH", "Hf.....fH", ".Hf...fH.", "..HHHHH.."]
 GOGGLE_NARROW = ["..HHH..", ".HFffH.", "HF...fH", "HF...fH", "Hf...fH", "Hf...fH", ".Hf.fH.", "..HHH.."]
+# Bright inside and dark outside, so that one of them stands out in every theme. The side to the mouth has
+# only one line, or it would cover it
+MONOCLE = ["..OOOO..", ".OGGGgO.", "OGG...gO", "OG.....o", "OG.....o", "Og.....o", "Ogg...oO", ".OgggoO.", "..OOOO.."]
+MONOCLE_NARROW = ["..OO..", ".OGgO.", "OG...o", "OG...o", "OG...o", "Og...o", "Og...o", ".OgoO.", "..OO.."]
 ON_ONE_SIDE = ("flower", "starfish")
 ARMS = {"goggles": FEATHER_D}
 PAIRS = ("glasses", "goggles")  # for both eyes
@@ -153,10 +157,10 @@ def collar(put, x, y, wide, middle, show=1.0):
             end = middle - 6 if MIRRORED[0] else middle + 3
             stamp(put, SCARF_END, max(x + 1, min(x + wide - 4, end)), y + 3)
     elif name == "bow_tie" and show > 0.8:
-        stamp(put, BOW, middle - 3, y)
-    elif name == "bow_tie" and show > 0.2:  # one loop and the knot, which is on the side it looks to
+        stamp(put, BOW, middle - 4, y)
+    elif name == "bow_tie" and show > 0.2:  # the far loop is on the side it looks to
         right = middle >= x + wide / 2
-        stamp(put, BOW_SIDE if right else [row[::-1] for row in BOW_SIDE], middle - (3 if right else 0), y)
+        stamp(put, BOW_SIDE if right else [row[::-1] for row in BOW_SIDE], middle - (4 if right else 2), y)
     elif name == "necklace":
         for i in range(2, wide - 2):
             put(x + i, y + sag(x + i, x, wide, middle, 1), INKS["C" if i % 3 == 1 else "h"])
@@ -190,12 +194,24 @@ def on_the_floor(put, x, y, out):
         stamp(put, rows, x - round((len(rows[0]) + 1) * (1 - out)), y - len(rows))
 
 
+def monocle(put, rows, x, y):
+    """x, y: the middle of the eye"""
+    wide = len(rows[0])
+    if MIRRORED[0]:
+        stamp(put, [row[::-1] for row in rows], x - wide // 2 + 1, y - 4)
+    else:
+        stamp(put, rows, x - wide // 2, y - 4)
+
+
 def lens(put, x, y, name):
     """A ring around an eye, whose middle is x, y"""
     if name == "goggles":
         stamp(put, GOGGLE, x - 4, y - 4)
         return
-    dark, light = (BRASS, GOLD_L) if name == "monocle" else (FRAME, FRAME_L)
+    if name == "monocle":
+        monocle(put, MONOCLE, x, y)
+        return
+    dark, light = FRAME, FRAME_L
     for i in (-1, 0, 1):
         for a, b in ((i, -3), (i, 3), (-3, i), (3, i)):
             put(x + a, y + b, dark)
@@ -210,7 +226,10 @@ def narrow_lens(put, x, y, name):
     if name == "goggles":
         stamp(put, GOGGLE_NARROW, x - 3, y - 4)
         return
-    dark = BRASS if name == "monocle" else FRAME
+    if name == "monocle":
+        monocle(put, MONOCLE_NARROW, x, y)
+        return
+    dark = FRAME
     for j in range(-2, 3):
         for a in (-2, 2):
             put(x + a, y + j, dark)
@@ -221,8 +240,8 @@ def narrow_lens(put, x, y, name):
 
 def chain(put, x, y):
     """Hangs from the outer side of the monocle"""
-    for n, (a, b) in enumerate(((3, 3), (4, 4), (4, 5), (5, 6), (5, 7))):
-        put(x + (a if MIRRORED[0] else -a), y + b, (GOLD, BRASS)[n % 2])
+    for n, (a, b) in enumerate(((4, 3), (4, 4), (5, 5), (5, 6), (4, 7), (4, 8))):
+        put(x + (a if MIRRORED[0] else -a), y + b, (BRASS, GOLD_L)[n % 2])
 
 
 def spectacles(put, left, right, y, ends=()):
@@ -267,7 +286,8 @@ def spectacles_turning(put, x, y, eyes):
     seen = [(a, z, side) for (a, z), side in zip(eyes, (-1, 1)) if z > 1]
     for a, z, side in seen:
         near = z > 5
-        middle = round(x + max(-8, min(8, a)))
+        most = 8 if name in PAIRS else 10  # a single one follows the eye to the edge of the head
+        middle = round(x + max(-most, min(most, a)))
         if name in PAIRS or side == (1 if MIRRORED[0] else -1):
             (lens if near else narrow_lens)(put, middle, y, name)
     if name in PAIRS and len(seen) == 2:
@@ -281,7 +301,7 @@ def neck_at_the_edge(put, x, y, tilt):
     down = lambda u, v: (x + u * math.cos(tilt) + v * math.sin(tilt), y - u * math.sin(tilt) + v * math.cos(tilt))  # noqa: E731
     if name == "bow_tie":  # upright, as the eyes are
         a, b = down(-3.5, 8.5)
-        stamp(put, BOW, round(a) - 3, round(b) - 2)
+        stamp(put, BOW, round(a) - 4, round(b) - 2)
     elif name == "necklace":
         for i in range(48):
             put(*down(-6.5 + i / 4, 6.5 + sag(i, 0, 48, 14, 1)), INKS["C" if i // 4 % 3 == 1 else "h"])
