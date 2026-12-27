@@ -286,6 +286,8 @@ say-timer-full = En çok { $n } tane tutabiliyorum. Birini silsek?
 say-timer-past = O saat çoktan geçti.
 say-timer-long = O çok uzun. En çok 24 saat sayarım.
 say-timer-far = O çok uzak. En çok bir yıl sonrası olur.
+say-timer-long_focus = Odak en çok { $hours } saat sürer.
+say-timer-focusing = Zaten odaktayız.
 say-timer-unknown = Hmm, bu olmadı. Başka türlü söyler misin?
 
 # Ayarlarda, bütçenin altında

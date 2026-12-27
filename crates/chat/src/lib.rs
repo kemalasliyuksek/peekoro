@@ -317,6 +317,7 @@ fn schema(remembers: bool) -> Value {
             &[("date", &text), ("time", &text), ("name", &text)],
         ),
         action("stopwatch", &[("name", &text)]),
+        action("focus", &[("minutes", &number)]),
         action("extend", &[("timer", &number), ("seconds", &number)]),
         action("pause", &[("timer", &number)]),
         action("resume", &[("timer", &number)]),
@@ -394,6 +395,9 @@ enum Action {
     Stopwatch {
         name: String,
     },
+    Focus {
+        minutes: i64,
+    },
     Extend {
         timer: i64,
         seconds: i64,
@@ -467,6 +471,7 @@ impl Action {
             Action::Countdown { seconds, name } => Wish::Countdown { seconds, name },
             Action::Alarm { date, time, name } => Wish::Alarm { date, time, name },
             Action::Stopwatch { name } => Wish::Stopwatch { name },
+            Action::Focus { minutes } => Wish::Focus { minutes },
             Action::Extend { timer, seconds } => Wish::Extend { timer, seconds },
             Action::Pause { timer } => Wish::Pause(timer),
             Action::Resume { timer } => Wish::Resume(timer),

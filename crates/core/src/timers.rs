@@ -24,6 +24,8 @@ const LATE: u64 = MINUTE;
 /// How long a deleted one can be brought back.
 const UNDO_FOR: u64 = 6 * SECOND;
 const SNOOZE: u64 = 5 * MINUTE;
+/// Nobody can keep it up for longer, and an AI may have misheard.
+const LONGEST_FOCUS: i64 = 180;
 /// The longest pause between two looks at the clock. After the computer has slept, it takes that
 /// long to notice.
 const LOOK_EVERY: u64 = 5 * SECOND;
@@ -66,6 +68,9 @@ pub enum Wish {
     Stopwatch {
         name: String,
     },
+    Focus {
+        minutes: i64,
+    },
     Extend {
         timer: i64,
         seconds: i64,
@@ -83,6 +88,9 @@ pub enum Problem {
     Past,
     TooLong,
     TooFar,
+    LongFocus,
+    /// There can be only one.
+    Focusing,
     /// There is no such timer, or it cannot do that.
     Unknown,
 }
@@ -94,6 +102,10 @@ impl Problem {
             Problem::Past => Text::new("say-timer-past"),
             Problem::TooLong => Text::new("say-timer-long"),
             Problem::TooFar => Text::new("say-timer-far"),
+            Problem::LongFocus => {
+                Text::new("say-timer-long_focus").count("hours", LONGEST_FOCUS as u64 / 60)
+            }
+            Problem::Focusing => Text::new("say-timer-focusing"),
             Problem::Unknown => Text::new("say-timer-unknown"),
         }
     }
@@ -444,6 +456,7 @@ impl Timers {
                 self.add(Timer::new(Kind::Alarm, name, at))
             }
             Wish::Stopwatch { name } => self.add(Timer::new(Kind::Stopwatch, name, now)),
+            Wish::Focus { minutes } => self.focus(*minutes, now),
             Wish::Extend { timer, seconds } => {
                 let more = millis(*seconds)?;
                 self.change(*timer, |timer| timer.extend(more, now))
@@ -459,13 +472,16 @@ impl Timers {
     }
 
     /// Begins to focus. The one before has to be over.
-    pub fn focus(&mut self, minutes: u8, now: u64) -> Result<(), Problem> {
-        if self.focusing().is_some() {
-            return Err(Problem::Unknown);
+    pub fn focus(&mut self, minutes: i64, now: u64) -> Result<(), Problem> {
+        if self.focusing().is_some() && !self.is_focus_over() {
+            return Err(Problem::Focusing);
         }
-        let length = millis(i64::from(minutes) * 60)?;
+        if minutes > LONGEST_FOCUS {
+            return Err(Problem::LongFocus);
+        }
+        let length = millis(minutes.saturating_mul(60))?;
         let mut next = self.clone();
-        // Otherwise there could be two after an undo
+        // Otherwise there could be two after an undo. One that rings is answered by this
         next.list.retain(|timer| timer.kind != Kind::Focus);
         let mut timer = Timer::new(Kind::Focus, "", now + length);
         timer.total = length;
@@ -893,13 +909,13 @@ mod tests {
         assert!(!timers.end_focus(NOW));
         timers.focus(25, NOW).unwrap();
         assert!(timers.is_focused() && timers.is_at_edge());
-        assert_eq!(timers.focus(50, NOW), Err(Problem::Unknown));
+        assert_eq!(timers.focus(50, NOW), Err(Problem::Focusing));
         assert!(timers.press(1, Button::More, NOW));
         assert_eq!(clock(&timers, NOW), "30:00");
         assert!(timers.press(1, Button::Hold, NOW));
         assert!(!timers.is_focused(), "a pause is a pause");
         assert_eq!(timers.focus_button(), "end");
-        assert_eq!(timers.focus(50, NOW), Err(Problem::Unknown));
+        assert_eq!(timers.focus(50, NOW), Err(Problem::Focusing));
         assert!(timers.press(1, Button::Hold, NOW));
 
         assert!(timers.update(NOW + 30 * MINUTE));
@@ -909,6 +925,39 @@ mod tests {
         assert!(timers.update(NOW + 35 * MINUTE));
         assert!(timers.end_focus(NOW + 35 * MINUTE));
         assert!(timers.is_empty(), "nothing to bring back");
+    }
+
+    #[test]
+    fn an_ai_can_begin_a_focus() {
+        let focus = |minutes| Wish::Focus { minutes };
+        let ask = |timers: &mut Timers, wishes: &[Wish], now| timers.fulfil(wishes, now, &istanbul);
+        let mut timers = set(&[focus(50)]);
+        assert!(timers.is_focused());
+        assert_eq!(clock(&timers, NOW), "50:00");
+        assert_eq!(
+            timers.describe(NOW, &istanbul),
+            ["timer 1, focus: 50:00 left"]
+        );
+        let before = timers.clone();
+        assert_eq!(ask(&mut timers, &[focus(25)], NOW), Err(Problem::Focusing));
+        assert_eq!(timers, before);
+        // Another length: the old one goes first
+        ask(&mut timers, &[Wish::Remove(1), focus(90)], NOW).unwrap();
+        assert_eq!(timers.cards(NOW, &istanbul).len(), 1);
+        assert_eq!(clock(&timers, NOW), "1:30:00");
+        // One more round while the end of the last one still rings
+        let end = NOW + 90 * MINUTE;
+        assert!(timers.update(end) && timers.is_focus_over());
+        ask(&mut timers, &[focus(25)], end).unwrap();
+        assert!(timers.is_focused() && timers.ringing().is_none());
+        assert_eq!(timers.cards(end, &istanbul).len(), 1);
+
+        let refused = |minutes| ask(&mut Timers::default(), &[focus(minutes)], NOW).unwrap_err();
+        assert_eq!(refused(181), Problem::LongFocus);
+        assert_eq!(refused(i64::MAX), Problem::LongFocus);
+        for minutes in [0, -25, i64::MIN] {
+            assert_eq!(refused(minutes), Problem::Unknown);
+        }
     }
 
     #[test]

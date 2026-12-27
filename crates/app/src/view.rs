@@ -1847,8 +1847,8 @@ impl ffi::PetView {
     }
 
     fn begin_focus(mut self: Pin<&mut Self>, minutes: i32) {
-        let minutes = u8::try_from(minutes).unwrap_or(0);
-        let begun = self.as_mut().rust_mut().timers.focus(minutes, now_millis());
+        let mut rust = self.as_mut().rust_mut();
+        let begun = rust.timers.focus(minutes.into(), now_millis());
         if begun.is_ok() {
             self.save_timers();
             self.close();

@@ -306,6 +306,8 @@ say-timer-full = I can only hold { $n } at once. Delete one?
 say-timer-past = That time is already over.
 say-timer-long = That's too long. I count up to 24 hours.
 say-timer-far = That's too far away. A year at most.
+say-timer-long_focus = A focus lasts { $hours } hours at most.
+say-timer-focusing = We are focusing already.
 say-timer-unknown = Hm, that doesn't work. Say it another way?
 
 # In the settings, below the budget

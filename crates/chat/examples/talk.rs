@@ -16,8 +16,12 @@ use peekoro_core::rates::Money;
 use peekoro_core::research::Inquiry;
 use peekoro_core::settings::Settings;
 use peekoro_core::shells::Shells;
+use peekoro_core::timers::Timers;
 use peekoro_core::words::{Language, Words};
 use peekoro_system::Sampler;
+
+/// The clock stands still, at the time Peeko is told below.
+const NOW: u64 = 1_798_146_000_000;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     match env::args().nth(1).as_deref() {
@@ -53,6 +57,7 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
     let mut sampler = Sampler::default();
     sampler.look_closely();
     let mut talk = Talk::default();
+    let mut timers = Timers::default();
     let looks = Settings::default().looks(|thing| Shells::default().has(thing));
     loop {
         print!("You: ");
@@ -64,7 +69,9 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
         // The load is a difference between two readings
         sampler.sample();
         thread::sleep(Duration::from_millis(400));
+        let running = timers.describe(NOW, &|_| 0);
         let sight = Sight {
+            timers: &running,
             vitals: sampler.sample(),
             exchange: Money::from_code("TRY").map(|own| ((2026, 12, 24), own)),
             clock: "Thursday, 2026-12-24, 21:00",
@@ -102,6 +109,9 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
                 }
                 if !(wishes.is_empty() && conversions.is_empty() && apps.is_empty()) {
                     println!("{wishes:?} {conversions:?} {apps:?}");
+                }
+                if let Err(problem) = timers.fulfil(wishes, NOW, &|_| 0) {
+                    println!("Not done: {}", words.say(&problem.text()));
                 }
                 let inquiry = reply.search.as_deref();
                 if let Some(inquiry) = inquiry.and_then(|q| Inquiry::new(q, sight.clock)) {
