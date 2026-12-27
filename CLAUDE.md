@@ -41,6 +41,17 @@ In Claude's sandbox set `CARGO_HOME=~/.cache/peekoro/cargo` (once `cargo fetch -
 
 One cargo command at a time, always with `CARGO_BUILD_JOBS=8`, also for throwaway copies: each starts as many C++ compilers as there are cores, and two at once have filled 30 GB of memory and stopped the whole computer. Build into `target/` or `~/.cache/peekoro/`, never into `$TMPDIR` or `/tmp`: they are in memory too.
 
+GitHub builds only Linux on a push; Windows and macOS only when started by hand (`gh workflow run build.yml --ref main`) or for a pull request, because they cost more of the monthly minutes. Ask Kemal before starting that, and have it done before a release. What stands in for Linux code elsewhere (`nowhere` in `music`, for example) is not even compiled here, so after changing a function that has such a twin, or anything behind `cfg(target_os = "linux")`, check it in a throwaway copy where no code is for Linux:
+
+```bash
+T=~/.cache/peekoro/nowhere; mkdir "$T" && cp -r crates Cargo.toml Cargo.lock rust-toolchain.toml packaging design "$T"
+grep -rl 'target_os = "linux"' "$T/crates" --include=*.rs | xargs sed -i 's/target_os = "linux"/target_os = "haiku"/g'
+(cd "$T" && CARGO_TARGET_DIR="$T/target" cargo check --offline -p peekoro)   # a good minute; no error and no unused code
+rm -r "$T"
+```
+
+It does not see what is only for Windows or macOS (`cfg(windows)`), nor whether the app starts there.
+
 ## Seeing it run
 
 Only one copy runs per user: starting another one opens the window of the first and ends. With `--background` it stays quiet, which is how the computer starts it. Quit the running copy before trying a new build.
