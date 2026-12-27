@@ -232,6 +232,7 @@ pub struct Card {
     pub rest: u64,
     pub note: Option<Text>,
     pub state: State,
+    pub offers_break: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,6 +321,10 @@ impl Timer {
         }
     }
 
+    fn offers_break(&self) -> bool {
+        self.kind == Kind::Focus && self.state() == State::Ringing && !self.missed
+    }
+
     fn card(&self, now: u64, offset: Offset) -> Card {
         let tenths = self.kind == Kind::Stopwatch && self.length(now) < HOUR;
         Card {
@@ -344,6 +349,7 @@ impl Timer {
             rest: (self.length(now) * 10).div_ceil(self.total.max(1)).min(10),
             note: self.note(now, offset),
             state: self.state(),
+            offers_break: self.offers_break(),
         }
     }
 
@@ -478,6 +484,18 @@ impl Timers {
             .is_some_and(|timer| timer.state() == State::Running)
     }
 
+    /// Whether the time is over and the user has not answered yet.
+    pub fn is_focus_over(&self) -> bool {
+        self.focusing()
+            .is_some_and(|timer| timer.state() == State::Ringing)
+    }
+
+    /// Whether the answer to this one can be a break. Not if it ended while nobody was there.
+    pub fn offers_break(&self, id: u64) -> bool {
+        self.focusing()
+            .is_some_and(|timer| timer.id == id && timer.offers_break())
+    }
+
     /// What the button for it can do.
     pub fn focus_button(&self) -> &'static str {
         if self.focusing().is_some() {
@@ -594,7 +612,12 @@ impl Timers {
     pub fn chime(&mut self, now: u64) -> bool {
         let heard = |timer: &Timer| {
             let rang = timer.rang.filter(|_| !timer.missed);
-            rang.is_some_and(|rang| now.abs_diff(rang) < HEARD_FOR)
+            // Once is enough for whoever has been told to leave the user alone
+            let heard_for = match timer.kind {
+                Kind::Focus => CHIME_EVERY,
+                _ => HEARD_FOR,
+            };
+            rang.is_some_and(|rang| now.abs_diff(rang) < heard_for)
         };
         if !self.there().any(heard) {
             self.chimed = None;
@@ -886,6 +909,23 @@ mod tests {
         assert!(timers.update(NOW + 35 * MINUTE));
         assert!(timers.end_focus(NOW + 35 * MINUTE));
         assert!(timers.is_empty(), "nothing to bring back");
+    }
+
+    #[test]
+    fn a_focus_ends_with_one_sound_and_offers_a_break() {
+        let mut timers = Timers::default();
+        timers.focus(25, NOW).unwrap();
+        assert!(!timers.is_focus_over() && !timers.offers_break(1));
+        let end = NOW + 25 * MINUTE;
+        timers.update(end);
+        assert!(timers.is_focus_over() && timers.offers_break(1));
+        let sounds = (0..240).filter(|i| timers.chime(end + i * 250)).count();
+        assert_eq!(sounds, 1);
+
+        let mut timers = Timers::default();
+        timers.focus(25, NOW).unwrap();
+        timers.update(NOW + DAY);
+        assert!(timers.is_focus_over() && !timers.offers_break(1), "missed");
     }
 
     #[test]

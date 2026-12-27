@@ -98,6 +98,12 @@ Item {
                 about: App.words.more_focus_quiet
             }
             OptionLine {
+                key: "focus_waiting"
+                kind: "toggle"
+                live: App.pet.agentsShown
+                about: App.words.more_focus_waiting
+            }
+            OptionLine {
                 key: "shows_music"
                 kind: "toggle"
                 visible: App.pet.musicKnown

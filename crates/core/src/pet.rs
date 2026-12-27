@@ -550,6 +550,11 @@ impl Pet {
         }
     }
 
+    /// Whether it is about to stretch with the user, but has not begun yet.
+    pub fn has_to_stretch(&self) -> bool {
+        self.stretches == Some(true)
+    }
+
     pub fn is_stretching(&self) -> bool {
         self.is_playing(Sheet::Act(Act::Stretch))
     }

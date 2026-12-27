@@ -22,7 +22,7 @@ use peekoro_core::disk::Disk;
 use peekoro_core::layout::{Page, Piece};
 use peekoro_core::memory::{Change, Notes};
 use peekoro_core::music::{Music, Player, Press as MusicPress, State};
-use peekoro_core::news::Reporter;
+use peekoro_core::news::{Hold, Reporter};
 use peekoro_core::pet::{GROUND, Mood, Pet, STAGE_HEIGHT, STAGE_WIDTH, Sheet, peek_reach};
 use peekoro_core::placement::{anchor_at, top_margin};
 use peekoro_core::plant::Plant;
@@ -69,6 +69,10 @@ const HANDOVER_FRAMES: u8 = 2;
 
 /// Seconds for which it counts whether the user may be disturbed.
 const ASK_AGAIN: u64 = 60;
+/// How long Peeko is ready to stretch after a focus,
+const STRETCHES_FOR: u64 = 5 * 60;
+/// and how long the news waits for that at most. In the heat it does not stretch.
+const STRETCHES_FIRST: u64 = 30;
 
 #[cxx_qt::bridge]
 pub mod ffi {
@@ -295,6 +299,8 @@ pub mod ffi {
         #[qproperty(bool, notes_used, READ, NOTIFY)]
         /// Says what the chat has cost this month.
         #[qproperty(QString, spent, READ, NOTIFY)]
+        /// Whether the answer to what rings can be a break.
+        #[qproperty(bool, calling_break, READ, NOTIFY)]
         /// What the button to focus can do: begin, end, or nothing because it is full.
         #[qproperty(QString, focus_button, READ, NOTIFY)]
         /// Whether there is any countdown, alarm or stopwatch.
@@ -642,6 +648,7 @@ pub struct PetViewRust {
     notes_used: bool,
     spent: QString,
     timing: bool,
+    calling_break: bool,
     focus_button: QString,
     timer_cards: QStringList,
     app_card: QStringList,
@@ -710,6 +717,8 @@ pub struct PetViewRust {
     breaks: Breaks,
     /// When it was asked last whether the user may be disturbed, and the answer.
     disturbs: Option<(u64, Option<bool>)>,
+    /// When the user wanted a break after a focus.
+    rested: Option<u64>,
     music: Music,
     exchange: Option<Exchange>,
     rates: Rates,
@@ -770,17 +779,21 @@ impl PetViewRust {
 
     /// Reminds the user of a break when it is time. Returns whether it has to be found out first if
     /// they may be disturbed. `usual` is whether the bubble has no other use.
-    fn think_of_break(&mut self, usual: bool, now: u64) -> bool {
+    fn think_of_break(&mut self, usual: bool, held: bool, now: u64) -> bool {
+        let rested = |at: u64| now.abs_diff(at) < STRETCHES_FOR;
+        let rested = self.rested.is_some_and(rested);
         let Some(every) = self.settings.break_every().filter(|_| self.breaks_known) else {
             self.speech.set_pause(None);
-            self.pet.stretch_along(false);
+            self.pet.stretch_along(rested);
             return false;
         };
         self.breaks.watch(self.here, now);
         let out = self.pet.is_out();
         let room = out && usual && self.speech.has_room();
         let mut asks = false;
-        if room && self.breaks.is_back() {
+        if held {
+            // Until the focus is over
+        } else if room && self.breaks.is_back() {
             self.pet.rouse();
             self.breaks.welcome();
         } else if self.breaks.is_due(every) && (room || !out && self.speech.is_told()) {
@@ -802,8 +815,35 @@ impl PetViewRust {
         }
         let line = self.breaks.line().filter(|_| usual).cloned();
         self.speech.set_pause(line);
-        self.pet.stretch_along(self.breaks.invites());
+        self.pet.stretch_along(rested || self.breaks.invites());
         asks
+    }
+
+    /// What is not told now, because the user focuses or stretches first.
+    fn hold(&self, now: u64) -> Hold {
+        let rested = |at: u64| now.abs_diff(at) < STRETCHES_FIRST;
+        let stretches = self.rested.is_some_and(rested) && self.pet.has_to_stretch();
+        if stretches || self.timers.is_focus_over() {
+            Hold::All
+        } else if !self.timers.is_focused() {
+            Hold::Nothing
+        } else if self.settings.focus_waiting {
+            Hold::News
+        } else {
+            Hold::All
+        }
+    }
+
+    /// Peeko comes out and stretches with the user.
+    fn take_break(&mut self) {
+        self.rested = Some(now());
+        // The reminders begin anew, and what the desktop said was about our own quiet
+        self.breaks.forget();
+        self.disturbs = None;
+        self.pet.stop_ringing();
+        self.pet.invite();
+        self.pet.stretch_along(false);
+        self.pet.stretch_along(true);
     }
 
     fn remember_tips(&self) {
@@ -1324,6 +1364,7 @@ impl Default for PetViewRust {
             notes_used: settings.chats && settings.remembers,
             spent: QString::default(),
             timing: false,
+            calling_break: false,
             focus_button: QString::default(),
             timer_cards: QStringList::default(),
             app_card: QStringList::default(),
@@ -1339,6 +1380,7 @@ impl Default for PetViewRust {
             here: true,
             breaks: Breaks::default(),
             disturbs: None,
+            rested: None,
             music: Music::default(),
             watched: QString::default(),
             tag_shown: false,
@@ -1790,13 +1832,15 @@ impl ffi::PetView {
 
     fn press_timer(mut self: Pin<&mut Self>, id: &QString, button: &QString) {
         let button = Button::from_name(&button.to_string());
-        if let Some((id, button)) = id.to_string().parse().ok().zip(button)
-            && self
-                .as_mut()
-                .rust_mut()
-                .timers
-                .press(id, button, now_millis())
-        {
+        let Some((id, button)) = id.to_string().parse().ok().zip(button) else {
+            return;
+        };
+        let rests = button == Button::Done && self.timers.offers_break(id);
+        let mut rust = self.as_mut().rust_mut();
+        if rust.timers.press(id, button, now_millis()) {
+            if rests {
+                rust.take_break();
+            }
             self.save_timers();
             self.publish();
         }
@@ -2441,12 +2485,19 @@ impl ffi::PetView {
         let out = rust.pet.is_out();
         let usual = !rust.settings_open && !rust.chatting;
         let heard = out && usual && rust.speech.tells_news();
+        let hold = rust.hold(now);
+        let held = hold != Hold::Nothing;
+        rust.reporter.hold(hold);
+        let weather = weather.filter(|_| !held);
         let outlook = weather.and_then(|weather| weather.news(now));
         rust.reporter.let_weather_first(outlook.is_some());
-        let jump = settings.rates_in;
-        let jump = jump.and_then(|home| rust.rates.jump(home, &settings.rates, now));
-        rust.reporter.trade(jump, now);
-        if let Some(disk) = reading.vitals.disk {
+        if !held {
+            let jump = settings.rates_in;
+            let jump = jump.and_then(|home| rust.rates.jump(home, &settings.rates, now));
+            rust.reporter.trade(jump, now);
+        }
+        // Both can wait to be looked at: what is still so afterwards is news then
+        if let Some(disk) = reading.vitals.disk.filter(|_| !held) {
             let before = rust.reporter.is_short();
             rust.reporter.stock(disk, now);
             let short = rust.reporter.is_short();
@@ -2468,26 +2519,28 @@ impl ffi::PetView {
         {
             rust.pet.announce(act);
         }
+        let traded = rust.reporter.has_called_rates();
         if let Some(act) = rust.reporter.call() {
             rust.pet.call(act);
-            if matches!(act, Act::Rise | Act::Sink)
+            if !traded
+                && rust.reporter.has_called_rates()
                 && let Some(day) = rust.reporter.rate_day()
                 && let Err(error) = storage::save_rate_day(day)
             {
                 eprintln!("peekoro: news not remembered: {error}");
             }
         }
-        let wants_answer = rust.think_of_break(usual, now);
+        let wants_answer = rust.think_of_break(usual, held, now);
         rust.has_battery |= reading.vitals.battery.is_some();
         if rust.tips.watch(&reading.vitals, hot, now) {
             rust.remember_tips();
         }
-        let free = out && usual && rust.speech.is_free();
+        let free = out && usual && !held && rust.speech.is_free();
         if rust.tips.is_due(&settings, free, now) && rust.pet.muse() {
             rust.think_of_tip();
         }
         let visit = rust.tips.is_visit_due(&settings, now, random());
-        if visit && !out && rust.speech.is_quiet() && rust.pet.whisper() {
+        if visit && !held && !out && rust.speech.is_quiet() && rust.pet.whisper() {
             rust.think_of_tip();
             rust.tips.tell(now);
             rust.remember_tips();
@@ -2551,6 +2604,7 @@ impl ffi::PetView {
                 &card.tenths,
                 &card.rest.to_string(),
                 &note.unwrap_or_default(),
+                if card.offers_break { "break" } else { "" },
             ]
             .join("\t")
         });
@@ -2854,6 +2908,8 @@ impl ffi::PetView {
         let whispering = self.pet.is_whispering();
         let calling = self.pet.is_calling() && whispering;
         let id = self.timers.ringing().filter(|_| calling);
+        let rests = id.is_some_and(|id| self.timers.offers_break(id));
+        update!(calling_break, calling_break_changed, rests);
         let id = id.map_or_else(String::new, |id| id.to_string());
         update!(calling, calling_changed, QString::from(&id));
         if calling {

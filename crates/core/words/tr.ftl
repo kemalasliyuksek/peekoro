@@ -400,6 +400,7 @@ set-colour = Renk
 set-shows_music = Çalanı göster
 set-breaks = Mola hatırlat
 set-focus_quiet = Odakta sessizlik
+set-focus_waiting = Bekleyen agent bölebilir
 set-plays_hidden = Kenarda oyna
 set-opens_with = Açılış sekmesi
 set-wears_head = Başımda
@@ -544,6 +545,9 @@ page-focus = Odaklan (dk)
 page-focus_on = Odak sürüyor
 page-focus_end = Bitir
 page-focus_full = Kartlarda yer yok
+# When it is over
+page-focus_more = 5 dk daha
+page-focus_break = Mola
 
 page-computer = Bilgisayar
 page-agents = Agent'lar
@@ -633,6 +637,7 @@ page-more_colour = Ben de değişirim
 page-more_shows_music = Altımdaki kartta. Hiçbir yere yazmam.
 page-more_breaks = Bu kadar süre ara vermezsen
 page-more_focus_quiet = Süre bitene kadar Rahatsız Etmeyin açık kalır
+page-more_focus_waiting = Odaktayken de haber veririm, gerisi bitişi bekler
 page-more_plays_hidden = Saklanırken ara sıra küçük bir şey yaparım
 page-more_opens_apps = Sen isteyince. Claude listeyi görmez.
 page-more_searches_web = Sen isteyince. Bir soru yaklaşık 5 sent tutar.

@@ -17,6 +17,8 @@ Item {
     property string section: ""
     /// Has buttons.
     property bool asks: false
+    /// One of them is for a break.
+    property bool pauses: false
     readonly property bool shown: App.pet.whispering
     readonly property bool hovered: visible && pointer.hovered
     signal wanted(string section)
@@ -33,6 +35,7 @@ Item {
         said = App.pet.whisper;
         section = App.pet.tipSection;
         asks = App.pet.calling !== "";
+        pauses = App.pet.callingBreak;
     }
 
     Connections {
@@ -155,11 +158,11 @@ Item {
             spacing: 6
 
             Pill {
-                text: App.words.snooze
+                text: whisper.pauses ? App.words.focus_more : App.words.snooze
                 onPushed: App.pet.pressTimer(App.pet.calling, "snooze")
             }
             Pill {
-                text: App.words.done
+                text: whisper.pauses ? App.words.focus_break : App.words.done
                 strong: true
                 onPushed: App.pet.pressTimer(App.pet.calling, "done")
             }

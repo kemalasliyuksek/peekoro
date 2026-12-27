@@ -437,6 +437,7 @@ set-colour = Color
 set-shows_music = Show what is playing
 set-breaks = Remind me of breaks
 set-focus_quiet = Quiet while I focus
+set-focus_waiting = An agent may interrupt
 set-plays_hidden = Play at the edge
 set-opens_with = Open the panel with
 set-wears_head = On my head
@@ -589,6 +590,9 @@ page-focus = Focus (min)
 page-focus_on = Focusing
 page-focus_end = End it
 page-focus_full = No room for a card
+# When it is over
+page-focus_more = 5 more min
+page-focus_break = Break
 
 # Tabs
 page-computer = Computer
@@ -680,6 +684,7 @@ page-more_colour = I change too
 page-more_shows_music = On a card below me. I never write it down.
 page-more_breaks = After so long without a pause
 page-more_focus_quiet = Do Not Disturb is on until the time is over
+page-more_focus_waiting = Even while you focus. The rest waits for the end
 page-more_plays_hidden = Something small now and then while I hide
 page-more_opens_apps = If you ask. Claude never sees the list.
 page-more_searches_web = If you ask. A question costs about 5 cents.

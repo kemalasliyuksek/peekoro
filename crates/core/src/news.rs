@@ -41,6 +41,16 @@ enum Topic {
     Rate,
 }
 
+/// What waits until the user has time for it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    #[default]
+    Nothing,
+    /// Everything but an agent that waits.
+    News,
+    All,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Story {
     id: u64,
@@ -94,6 +104,11 @@ pub struct Reporter {
     short: bool,
     /// The weather has something to say.
     weather: bool,
+    hold: Hold,
+    /// Something was held back until now.
+    released: bool,
+    /// When it was looked at last.
+    seen: Option<u64>,
 }
 
 fn stage(percent: u8) -> usize {
@@ -237,6 +252,20 @@ impl Reporter {
         self.weather = weather;
     }
 
+    /// What is held back does not grow old meanwhile. Later on Peeko comes out once for all of it.
+    pub fn hold(&mut self, hold: Hold) {
+        self.released = hold == Hold::Nothing && (self.released || self.hold != Hold::Nothing);
+        self.hold = hold;
+    }
+
+    fn is_held(&self, topic: Topic) -> bool {
+        match self.hold {
+            Hold::Nothing => false,
+            Hold::News => topic != Topic::Waits,
+            Hold::All => true,
+        }
+    }
+
     pub fn forget_agents(&mut self) {
         self.jobs.clear();
         self.limits.clear();
@@ -245,11 +274,17 @@ impl Reporter {
     }
 
     fn has_turn(&self, story: &Story) -> bool {
-        story.topic != Topic::Rate || !self.weather
+        !self.is_held(story.topic) && (story.topic != Topic::Rate || !self.weather)
     }
 
     /// `heard` is whether the user can read the news right now, `out` whether Peeko is there.
     pub fn update(&mut self, settings: &Settings, out: bool, heard: bool, now: u64) {
+        let passed = now.saturating_sub(self.seen.replace(now).unwrap_or(now));
+        let mut stories = mem::take(&mut self.stories);
+        for story in stories.iter_mut().filter(|s| self.is_held(s.topic)) {
+            story.born = (story.born + passed).min(now);
+        }
+        self.stories = stories;
         let done_after = settings.tells_done.after().map(|least| least.as_secs());
         let mut fresh = Vec::new();
         for job in &mut self.jobs {
@@ -323,12 +358,23 @@ impl Reporter {
 
     /// Something to come out for, once for every story.
     pub fn call(&mut self) -> Option<Act> {
-        let weather = self.weather;
-        let new = self.stories.iter_mut();
-        let new = new.filter(|story| !story.called && (story.topic != Topic::Rate || !weather));
-        let story = new.min_by_key(|story| (story.topic, story.id))?;
-        story.called = true;
-        Some(story.act)
+        let at_once = mem::take(&mut self.released);
+        let new = self.stories.iter().enumerate();
+        let new = new.filter(|(_, story)| !story.called && self.has_turn(story));
+        let mut new: Vec<_> = new.map(|(i, s)| ((s.topic, s.id), i)).collect();
+        new.sort_unstable();
+        let (_, first) = *new.first()?;
+        new.truncate(if at_once { new.len() } else { 1 });
+        for (_, i) in new {
+            self.stories[i].called = true;
+        }
+        Some(self.stories[first].act)
+    }
+
+    /// Whether Peeko came out for the rates, so that they need not be told again after a restart.
+    pub fn has_called_rates(&self) -> bool {
+        let mut stories = self.stories.iter();
+        stories.any(|story| story.topic == Topic::Rate && story.called)
     }
 
     fn add(&mut self, topic: Topic, about: &str, act: Act, line: Text, now: u64) {
@@ -468,6 +514,68 @@ mod tests {
         }
         reporter.meet(&[session("a", Working)], NOW + 5001);
         assert_eq!(line(&reporter, NOW + 5001), "");
+    }
+
+    #[test]
+    fn news_waits_for_the_end_of_a_focus_and_comes_at_once() {
+        let settings = Settings::default();
+        let mut reporter = Reporter::default();
+        reporter.meet(&[session("a", Working), session("b", Working)], NOW);
+        reporter.measure(&[limit(70)], NOW);
+        reporter.hold(Hold::News);
+        reporter.meet(&[session("a", Idle), session("b", Idle)], NOW + 60);
+        reporter.measure(&[limit(85)], NOW + 60);
+        let end = NOW + 3 * OLD;
+        for now in (NOW + 60..end).step_by(5) {
+            reporter.update(&settings, false, false, now);
+            assert_eq!((reporter.call(), line(&reporter, now)), (None, "".into()));
+        }
+        reporter.hold(Hold::Nothing);
+        reporter.update(&settings, false, false, end);
+        assert_eq!(reporter.call(), Some(Act::Hungry));
+        assert_eq!(reporter.call(), None, "once for all of them");
+        // All of them can still be read, one after the other
+        let mut lines = Vec::new();
+        for now in end..end + 3 * TELL_FOR {
+            reporter.update(&settings, true, true, now);
+            lines.push(line(&reporter, now));
+        }
+        lines.dedup();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        reporter.meet(&[session("a", Working)], end + 200);
+        reporter.meet(&[session("a", Idle)], end + 300);
+        reporter.update(&settings, false, false, end + 310);
+        assert_eq!(reporter.call(), Some(Act::Done), "as ever");
+    }
+
+    #[test]
+    fn held_news_grows_old_only_afterwards() {
+        let settings = Settings::default();
+        let mut reporter = Reporter::default();
+        reporter.meet(&[session("a", Working)], NOW);
+        reporter.meet(&[session("a", Idle)], NOW + 60);
+        reporter.update(&settings, false, false, NOW + 64);
+        reporter.hold(Hold::All);
+        reporter.update(&settings, false, false, NOW + 2 * OLD);
+        reporter.hold(Hold::Nothing);
+        reporter.update(&settings, false, false, NOW + 3 * OLD - 10);
+        assert!(reporter.current(NOW + 3 * OLD - 10).is_some());
+        reporter.update(&settings, false, false, NOW + 3 * OLD + 10);
+        assert!(reporter.current(NOW + 3 * OLD + 10).is_none());
+    }
+
+    #[test]
+    fn an_agent_that_waits_may_interrupt_a_focus() {
+        for (hold, act) in [(Hold::News, Some(Act::Ask)), (Hold::All, None)] {
+            let mut reporter = Reporter::default();
+            reporter.hold(hold);
+            reporter.meet(&[session("a", Waiting)], NOW);
+            reporter.update(&Settings::default(), false, false, NOW + 5);
+            assert_eq!(reporter.call(), act);
+            assert_eq!(reporter.current(NOW + 5).is_some(), act.is_some());
+            reporter.hold(Hold::Nothing);
+            assert_eq!(reporter.call().is_some(), act.is_none(), "but only once");
+        }
     }
 
     #[test]

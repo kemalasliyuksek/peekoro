@@ -56,7 +56,7 @@ Item {
     }
 
     readonly property var timers: pet.timerCards.map(line => {
-        const [id, kind, state, title, clock, tenths, rest, note] = line.split("\t");
+        const [id, kind, state, title, clock, tenths, rest, note, offers] = line.split("\t");
         return {
             id,
             kind,
@@ -65,7 +65,8 @@ Item {
             clock,
             tenths,
             rest: Number(rest),
-            note
+            note,
+            pauses: offers === "break"
         };
     })
     readonly property var apps: {
@@ -1280,12 +1281,12 @@ Item {
                             }
                             Pill {
                                 visible: one.ringing
-                                text: App.words.snooze
+                                text: one.now.kind === "focus" ? App.words.focus_more : App.words.snooze
                                 onPushed: one.press("snooze")
                             }
                             Pill {
                                 visible: one.ringing
-                                text: App.words.done
+                                text: one.now.pauses ? App.words.focus_break : App.words.done
                                 strong: true
                                 onPushed: one.press("done")
                             }
