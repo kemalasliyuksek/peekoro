@@ -13,6 +13,8 @@ number = { $n }
 unit-kb = KB/sn
 unit-mb = MB/sn
 unit-gb = GB/sn
+size-gb = { $n } GB
+size-tb = { $n } TB
 date = { $month ->
     [1] { $day } Oca
     [2] { $day } Şub
@@ -196,6 +198,8 @@ say-limit-anew = { $limit ->
     [week] Afiyet olsun, haftalık limit yenilendi!
    *[other] Afiyet olsun, { $name } limiti yenilendi!
 }
+
+say-disk = Disk dolmak üzere, yalnızca { $room } kaldı.
 
 ## News about exchange rates. Two lines of at most 26 characters each. They are daily reference
 ## rates, not live ones: only what happened, never what to do about it.
@@ -452,6 +456,7 @@ value-garland = çiçek kolye
 page-locale = tr_TR
 page-percent = %{ $n }
 page-battery = Pil
+page-disk = Disk
 page-network = Ağ
 page-fans = Fanlar
 page-rpm = dev/dk
@@ -561,6 +566,7 @@ page-piece_cpu = İşlemci (CPU)
 page-piece_igpu = Tümleşik grafik (iGPU)
 page-piece_gpu = Ekran kartı (GPU)
 page-piece_ram = Bellek (RAM)
+page-piece_disk = Disk ve boş alan
 page-piece_network = Ağ
 page-piece_sessions = Oturumlar
 page-piece_limits = Limitler
@@ -587,7 +593,7 @@ page-shells = Kabuklar: { $n }
 page-no_shells = Şu an kabuklarıma ulaşamıyorum, o yüzden bir şey alamayız.
 page-more_showcase = Her gün ilk çıkışımda deniz bana kabuk getirir. Çiçeğimi suladığımı görürsen bir tane daha bulurum, en çok da çiçek açınca. Bir gün uğramazsan hiçbiri eksilmez.
 page-line_computer = Bir şey ısınırsa haber veririm.
-page-about_computer = İşlemciye, ekran kartına, fanlara ve ağdan ne kadar veri geçtiğine bakarım, içine bakmam. Bunun için internete çıkmam.
+page-about_computer = İşlemciye, ekran kartına, fanlara, diskin ne kadar dolduğuna ve ağdan ne kadar veri geçtiğine bakarım, içine bakmam. Bunun için internete çıkmam.
 page-line_weather = Şemsiyem hazır.
 page-about_weather = Havayı internetten sorarım. Bunun için yalnızca yazdığın şehri ve yerini gönderirim. Sohbette önümüzdeki iki haftayı da sorabilirsin.
 page-line_agents = Onlar çalışır, ben gözlerim.

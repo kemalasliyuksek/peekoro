@@ -54,6 +54,22 @@ pub fn save_rate_day(day: Date) -> io::Result<()> {
     fs::write(folder.join(RATE_DAY), written_day(day))
 }
 
+const DISK_SHORT: &str = "disk-short";
+
+/// Whether Peeko has told that there is little room on the disk.
+pub fn load_disk_short() -> bool {
+    memory().is_some_and(|folder| folder.join(DISK_SHORT).exists())
+}
+
+pub fn save_disk_short(short: bool) -> io::Result<()> {
+    let folder = memory().ok_or(io::ErrorKind::NotFound)?;
+    if !short {
+        return fs::remove_file(folder.join(DISK_SHORT));
+    }
+    fs::create_dir_all(&folder)?;
+    fs::write(folder.join(DISK_SHORT), "")
+}
+
 const TIPS: &str = "tips";
 
 /// Which tips were told, and on which days the computer had trouble.

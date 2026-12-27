@@ -1,5 +1,5 @@
 //! Takes readings in the background: temperatures all the time, everything while Peeko talks, and
-//! in between a look at the memory and the battery. Who uses the most only when somebody asks.
+//! in between a look at the memory, the disk and the battery. Who uses the most only when somebody asks.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -22,7 +22,7 @@ const TALKING: Duration = Duration::from_secs(1);
 const RESTING: Duration = Duration::from_secs(5);
 const WATCHING: Duration = Duration::from_secs(if cfg!(target_os = "linux") { 2 } else { 5 });
 
-/// Between two looks at the memory and the battery while nobody watches.
+/// Between two looks at the memory, the disk and the battery while nobody watches.
 const SUPPLIES: Duration = Duration::from_secs(60);
 
 pub struct Reading {
@@ -72,9 +72,12 @@ impl Readings {
                     sampler.sample()
                 } else if supplies.is_none_or(|looked| looked.elapsed() >= SUPPLIES) {
                     supplies = Some(Instant::now());
-                    let Vitals { ram, battery, .. } = sampler.supplies();
+                    let Vitals {
+                        ram, disk, battery, ..
+                    } = sampler.supplies();
                     Vitals {
                         ram,
+                        disk,
                         battery,
                         ..sampler.temperatures()
                     }

@@ -117,6 +117,8 @@ Item {
         property string instead: ""
         /// Stands where the temperature would.
         property string note: temperature >= 0 ? temperature + "°C" : ""
+        /// Longer ones than a temperature need smaller letters.
+        property int noteSize: 13
         /// What a click shows who uses the most of. Nothing if there is nothing to show.
         property string part: ""
         readonly property bool pressable: part !== "" && panel.pet.measures
@@ -187,6 +189,7 @@ Item {
             width: 38
             horizontalAlignment: Text.AlignRight
             text: reading.note
+            font.pixelSize: reading.noteSize
             color: reading.alarming ? panel.alarm : panel.soft
             font.weight: reading.alarming ? Font.DemiBold : Font.Normal
             anchors.verticalCenter: parent.verticalCenter
@@ -1089,6 +1092,17 @@ Item {
                                 name: "RAM"
                                 part: "ram"
                                 value: panel.pet.ram
+                            }
+                        }
+                        Piece {
+                            name: "disk"
+
+                            Reading {
+                                name: panel.words.disk
+                                value: panel.pet.disk
+                                alarming: panel.pet.diskShort
+                                note: panel.pet.diskRoom
+                                noteSize: 11
                             }
                         }
                         Piece {

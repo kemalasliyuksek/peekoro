@@ -18,6 +18,7 @@ use peekoro_core::breaks::Breaks;
 use peekoro_core::budget::{Month, Purse};
 use peekoro_core::chat::{Access, Chat, Offer, Reply, Sight, Trouble};
 use peekoro_core::control::{self, Deed, Refusal};
+use peekoro_core::disk::Disk;
 use peekoro_core::layout::{Page, Piece};
 use peekoro_core::memory::{Change, Notes};
 use peekoro_core::music::{Music, Player, Press as MusicPress, State};
@@ -216,6 +217,10 @@ pub mod ffi {
         #[qproperty(i32, integrated, READ, NOTIFY)]
         #[qproperty(i32, integrated_temp, READ, NOTIFY)]
         #[qproperty(i32, ram, READ, NOTIFY)]
+        #[qproperty(i32, disk, READ, NOTIFY)]
+        /// What is free on it.
+        #[qproperty(QString, disk_room, READ, NOTIFY)]
+        #[qproperty(bool, disk_short, READ, NOTIFY)]
         #[qproperty(i32, battery, READ, NOTIFY)]
         /// Down and up: the graph of the last seconds, the speed and its unit, with tabs in
         /// between. Empty when unknown.
@@ -580,6 +585,9 @@ pub struct PetViewRust {
     integrated: i32,
     integrated_temp: i32,
     ram: i32,
+    disk: i32,
+    disk_room: QString,
+    disk_short: bool,
     battery: i32,
     network: QStringList,
     fans: QStringList,
@@ -1205,6 +1213,7 @@ impl Default for PetViewRust {
         let language = Words::new(spoken);
         let mut reporter = Reporter::default();
         reporter.remember(storage::load_rate_day());
+        reporter.remember_short(storage::load_disk_short());
         let mut pet = Pet::new(random() as u64);
         let plant = storage::load_plant();
         pet.set_plant(plant);
@@ -1253,6 +1262,9 @@ impl Default for PetViewRust {
             integrated: -1,
             integrated_temp: -1,
             ram: -1,
+            disk: -1,
+            disk_room: QString::default(),
+            disk_short: false,
             battery: -1,
             network: QStringList::default(),
             trace: Trace::default(),
@@ -2390,6 +2402,16 @@ impl ffi::PetView {
         let jump = settings.rates_in;
         let jump = jump.and_then(|home| rust.rates.jump(home, &settings.rates, now));
         rust.reporter.trade(jump, now);
+        if let Some(disk) = reading.vitals.disk {
+            let before = rust.reporter.is_short();
+            rust.reporter.stock(disk, now);
+            let short = rust.reporter.is_short();
+            if short != before
+                && let Err(error) = storage::save_disk_short(short)
+            {
+                eprintln!("peekoro: news not remembered: {error}");
+            }
+        }
         rust.reporter.update(&settings, out, heard, now);
         let story = rust.reporter.current(now);
         let told = rust.reporter.is_told(out, now);
@@ -2759,6 +2781,12 @@ impl ffi::PetView {
             let temp = whole(integrated.and_then(Gpu::temp));
             update!(integrated_temp, integrated_temp_changed, temp);
             update!(ram, ram_changed, whole(vitals.ram));
+            let disk = vitals.disk;
+            let room = self.said(disk.map(Disk::room).as_ref());
+            update!(disk, disk_changed, whole(disk.map(Disk::percent)));
+            update!(disk_room, disk_room_changed, room);
+            let short = disk.is_some_and(Disk::is_short);
+            update!(disk_short, disk_short_changed, short);
             update!(
                 battery,
                 battery_changed,

@@ -43,6 +43,7 @@ pub enum Piece {
     Integrated,
     Gpu,
     Ram,
+    Disk,
     Battery,
     Network,
     Fans,
@@ -60,11 +61,12 @@ const HIDDEN: char = '-';
 
 impl Piece {
     /// As they are without any changes, page by page.
-    const ALL: [Piece; 14] = [
+    const ALL: [Piece; 15] = [
         Piece::Cpu,
         Piece::Integrated,
         Piece::Gpu,
         Piece::Ram,
+        Piece::Disk,
         Piece::Battery,
         Piece::Network,
         Piece::Fans,
@@ -83,6 +85,7 @@ impl Piece {
             | Piece::Integrated
             | Piece::Gpu
             | Piece::Ram
+            | Piece::Disk
             | Piece::Battery
             | Piece::Network
             | Piece::Fans => Page::Computer,
@@ -99,6 +102,7 @@ impl Piece {
             Piece::Integrated => "igpu",
             Piece::Gpu => "gpu",
             Piece::Ram => "ram",
+            Piece::Disk => "disk",
             Piece::Battery => "battery",
             Piece::Network => "network",
             Piece::Fans => "fans",
@@ -263,7 +267,7 @@ mod tests {
 
     #[test]
     fn a_page_keeps_its_order_and_what_is_hidden() {
-        let own = "fans, -cpu, igpu, gpu, ram, -battery, network";
+        let own = "fans, -cpu, igpu, gpu, ram, disk, -battery, network";
         assert_eq!(read(Page::Computer, own), own);
         assert_eq!(
             read(Page::Weather, "days, -hours, facts"),
@@ -286,7 +290,7 @@ mod tests {
     fn what_is_new_comes_behind_the_one_it_usually_follows() {
         assert_eq!(
             read(Page::Computer, "battery, -ram, gpu, igpu, cpu"),
-            "battery, network, fans, -ram, gpu, igpu, cpu"
+            "battery, network, fans, -ram, disk, gpu, igpu, cpu"
         );
         assert_eq!(read(Page::Weather, "days, facts"), "hours, days, facts");
     }
@@ -333,7 +337,7 @@ mod tests {
         }
         let names: Vec<_> = layout.names().collect();
         assert_eq!(names[..3], ["fans", "cpu", "igpu"]);
-        assert_eq!(names[7], "sessions");
+        assert_eq!(names[8], "sessions");
         layout.shift(Piece::Fans, false);
         layout.show(Piece::Fans, false);
         assert!(!layout.shows(Piece::Fans) && layout.shows(Piece::Cpu));

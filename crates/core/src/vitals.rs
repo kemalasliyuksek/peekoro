@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
+use crate::disk::Disk;
 use crate::settings::Settings;
 use crate::words::Text;
 
@@ -26,6 +27,8 @@ pub struct Vitals {
     /// The one in the processor, if there is a graphics card too.
     pub integrated: Option<Gpu>,
     pub ram: Option<f32>,
+    /// That of the system or of the user's files, whichever is fuller.
+    pub disk: Option<Disk>,
     pub battery: Option<Battery>,
     pub network: Option<Flow>,
     /// Turns per minute. One that stands still has 0.

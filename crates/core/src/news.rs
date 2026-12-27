@@ -1,10 +1,11 @@
 //! What is new and worth coming out for: an AI agent waits, a limit runs low or starts anew, a long
-//! job is done, an exchange rate changed a lot.
+//! job is done, the disk is nearly full, an exchange rate changed a lot.
 
 use std::mem;
 
 use crate::acts::Act;
 use crate::agents::{Limit, SESSION, Session, State, WEEK};
+use crate::disk::Disk;
 use crate::rates::{Date, Jump};
 use crate::settings::Settings;
 use crate::words::Text;
@@ -19,8 +20,9 @@ const TALK: u64 = 20;
 const TELL_FOR: u64 = 30;
 /// After this long, nobody wants to hear about it any more.
 const OLD: u64 = 60 * 60;
-/// The rates come once a day, and the weather may have the word for hours.
-const OLD_RATE: u64 = 12 * 60 * 60;
+/// Peeko tells these once, and somebody may be away for a while. The rates come once a day, and the
+/// weather may have the word for hours.
+const OLD_ONCE: u64 = 12 * 60 * 60;
 /// Percent of a limit worth a warning.
 const STAGES: [u8; 2] = [80, 95];
 /// Longer names of folders are cut,
@@ -31,6 +33,7 @@ const LIMIT_NAME: usize = 14;
 /// The most important first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Topic {
+    Disk,
     Waits,
     Limit,
     Done,
@@ -87,6 +90,8 @@ pub struct Reporter {
     count: u64,
     /// The last day whose rates were news.
     rate_day: Option<Date>,
+    /// There is little room on the disk, and that was news.
+    short: bool,
     /// The weather has something to say.
     weather: bool,
 }
@@ -149,7 +154,8 @@ impl Reporter {
             .collect();
         // Whoever answered it or gave it new work knows
         self.stories.retain(|story| {
-            matches!(story.topic, Topic::Limit | Topic::Rate) || same.contains(&story.about)
+            matches!(story.topic, Topic::Disk | Topic::Limit | Topic::Rate)
+                || same.contains(&story.about)
         });
     }
 
@@ -176,6 +182,27 @@ impl Reporter {
                 self.add(Topic::Limit, &limit.name, Act::Fed, line, now);
             }
         }
+    }
+
+    /// That there is little room is news once, until the user has made some.
+    pub fn stock(&mut self, disk: Disk, now: u64) {
+        if self.short && disk.has_room() {
+            self.short = false;
+            self.stories.retain(|story| story.topic != Topic::Disk);
+        } else if !self.short && disk.is_short() {
+            self.short = true;
+            let line = Text::new("say-disk").text("room", disk.room());
+            self.add(Topic::Disk, "", Act::Surprise, line, now);
+        }
+    }
+
+    /// Whether little room was news, also before the last start.
+    pub fn is_short(&self) -> bool {
+        self.short
+    }
+
+    pub fn remember_short(&mut self, short: bool) {
+        self.short = short;
     }
 
     /// The rates of a day are news once. Later on they may still be corrected.
@@ -213,7 +240,8 @@ impl Reporter {
     pub fn forget_agents(&mut self) {
         self.jobs.clear();
         self.limits.clear();
-        self.stories.retain(|story| story.topic == Topic::Rate);
+        self.stories
+            .retain(|story| matches!(story.topic, Topic::Disk | Topic::Rate));
     }
 
     fn has_turn(&self, story: &Story) -> bool {
@@ -256,15 +284,15 @@ impl Reporter {
         }
         self.stories.retain(|story| {
             let wanted = match story.topic {
+                Topic::Disk => true,
                 Topic::Waits => settings.tells_waiting,
                 Topic::Limit => settings.tells_limits,
                 Topic::Done => done_after.is_some(),
                 Topic::Rate => settings.tells_rates,
             };
-            let old = if story.topic == Topic::Rate {
-                OLD_RATE
-            } else {
-                OLD
+            let old = match story.topic {
+                Topic::Disk | Topic::Rate => OLD_ONCE,
+                _ => OLD,
             };
             // Someone who waits stays worth a word
             let over = story.is_over(now) || story.told.is_some() && !out;
@@ -621,6 +649,47 @@ mod tests {
         restarted.remember(reporter.rate_day());
         restarted.trade(jump(24, Act::Sink), NOW);
         assert_eq!(restarted.call(), None);
+    }
+
+    #[test]
+    fn little_room_is_news_once_until_there_is_some_again() {
+        const GIB: u64 = 1 << 30;
+        let disk = |free: u64| Disk {
+            used: (952 - free) * GIB,
+            free: free * GIB,
+        };
+        let settings = Settings::default();
+        let mut reporter = Reporter::default();
+        reporter.stock(disk(143), NOW);
+        assert_eq!((reporter.call(), reporter.is_short()), (None, false));
+        reporter.stock(disk(18), NOW);
+        reporter.meet(&[session("a", Waiting)], NOW);
+        reporter.forget_agents();
+        assert_eq!(
+            (reporter.call(), reporter.is_short()),
+            (Some(Act::Surprise), true)
+        );
+        assert_eq!(
+            line(&reporter, NOW),
+            "The disk is almost full, only 18 GB left."
+        );
+        reporter.update(&settings, true, true, NOW + 1);
+        reporter.update(&settings, true, true, NOW + 1 + TELL_FOR);
+        assert_eq!(line(&reporter, NOW + 1 + TELL_FOR), "", "read");
+        for free in [17, 21, 18] {
+            reporter.stock(disk(free), NOW + 100);
+            assert_eq!(reporter.call(), None, "{free}");
+        }
+
+        let mut restarted = Reporter::default();
+        restarted.remember_short(reporter.is_short());
+        restarted.stock(disk(10), NOW);
+        assert_eq!(restarted.call(), None);
+        restarted.stock(disk(30), NOW);
+        restarted.stock(disk(10), NOW);
+        assert_eq!(restarted.call(), Some(Act::Surprise));
+        restarted.stock(disk(30), NOW);
+        assert_eq!(line(&restarted, NOW), "", "there is room again");
     }
 
     #[test]

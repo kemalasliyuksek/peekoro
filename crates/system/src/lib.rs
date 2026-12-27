@@ -67,13 +67,18 @@ pub mod user {
     }
 }
 
-use std::time::Instant;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
+use peekoro_core::disk::Disk;
 use peekoro_core::usage::{Graphics, Part};
 #[cfg(not(target_os = "linux"))]
 use peekoro_core::vitals::Counted;
 use peekoro_core::vitals::{FANS, Flow, Gpu, GpuKind, Steady, Traffic, Vitals};
 use sysinfo::{MemoryRefreshKind, System};
+
+/// A disk fills up slowly.
+const STOCK: Duration = Duration::from_secs(60);
 
 pub struct Sampler {
     system: Option<System>,
@@ -82,6 +87,8 @@ pub struct Sampler {
     integrated_load: Steady,
     /// Since when it has counted.
     traffic: Option<(Traffic, Instant)>,
+    /// When it was looked at.
+    disk: Option<(Option<Disk>, Instant)>,
     #[cfg(target_os = "linux")]
     fans: linux::Fans,
 }
@@ -94,6 +101,7 @@ impl Default for Sampler {
             nvidia: (!nvidia_may_sleep()).then(nvidia::Nvidia::open).flatten(),
             integrated_load: Steady::default(),
             traffic: None,
+            disk: None,
             #[cfg(target_os = "linux")]
             fans: linux::Fans::default(),
         }
@@ -141,10 +149,11 @@ impl Sampler {
         }
     }
 
-    /// How full the memory and the battery are, for a look now and then.
-    pub fn supplies(&self) -> Vitals {
+    /// How full the memory, the disk and the battery are, for a look now and then.
+    pub fn supplies(&mut self) -> Vitals {
         Vitals {
             ram: System::new().ok().as_mut().and_then(ram),
+            disk: self.disk(),
             battery: self.battery(),
             ..Vitals::default()
         }
@@ -176,6 +185,7 @@ impl Sampler {
             gpu,
             integrated: self.integrated(gpu),
             ram,
+            disk: self.disk(),
             battery: self.battery(),
             network: self.network(),
             fans: self.fans(),
@@ -199,6 +209,17 @@ impl Sampler {
     #[cfg(not(target_os = "linux"))]
     pub fn graphics(&self, _: Part) -> Option<Graphics> {
         None
+    }
+
+    fn disk(&mut self) -> Option<Disk> {
+        if let Some((disk, looked)) = self.disk
+            && looked.elapsed() < STOCK
+        {
+            return disk;
+        }
+        let disk = Disk::fullest(disks());
+        self.disk = Some((disk, Instant::now()));
+        disk
     }
 
     fn network(&mut self) -> Option<Flow> {
@@ -291,6 +312,42 @@ use linux::counted;
 #[cfg(not(target_os = "linux"))]
 fn counted() -> Counted {
     Counted::new()
+}
+
+/// That of the system and that of the user's files, which are often the same. Not all there are:
+/// one in the network that is gone would let us wait forever.
+#[cfg(unix)]
+fn disks() -> Vec<Disk> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let folders = [Some(PathBuf::from("/")), home];
+    let disk = |folder: PathBuf| {
+        let disk = rustix::fs::statvfs(&folder).ok()?;
+        let bytes = |blocks: u64| blocks.saturating_mul(disk.f_frsize);
+        Some(Disk {
+            used: bytes(disk.f_blocks.saturating_sub(disk.f_bfree)),
+            free: bytes(disk.f_bavail),
+        })
+    };
+    folders.into_iter().flatten().filter_map(disk).collect()
+}
+
+#[cfg(windows)]
+fn disks() -> Vec<Disk> {
+    let own = ["SystemDrive", "USERPROFILE"].map(|name| std::env::var_os(name).map(PathBuf::from));
+    let Ok(all) = sysinfo::Disks::new_with_refreshed_list() else {
+        return Vec::new();
+    };
+    let is_own = |disk: &&sysinfo::Disk| {
+        let drive = disk.mount_point().components().next();
+        own.iter()
+            .flatten()
+            .any(|folder| folder.components().next() == drive)
+    };
+    let disk = |disk: &sysinfo::Disk| Disk {
+        used: disk.total_space().saturating_sub(disk.available_space()),
+        free: disk.available_space(),
+    };
+    all.iter().filter(is_own).map(disk).collect()
 }
 
 fn cpu_and_ram(system: &mut System) -> (Option<f32>, Option<f32>) {

@@ -160,6 +160,13 @@ impl Sight<'_> {
         }
         let ram = vitals.ram.map(|ram| format!("{ram:.0}% used"));
         add("RAM", ram.into_iter().collect());
+        if let Some(disk) = vitals.disk {
+            let used = format!("{:.0}% used", disk.percent());
+            add(
+                "Disk",
+                vec![used, format!("{} free", words.say(&disk.room()))],
+            );
+        }
         if let Some(battery) = vitals.battery {
             let state = if battery.draining {
                 "not charging"

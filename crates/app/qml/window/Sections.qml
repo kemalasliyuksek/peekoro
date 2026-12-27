@@ -181,6 +181,7 @@ Item {
                     igpu: App.words.piece_igpu,
                     gpu: App.words.piece_gpu,
                     ram: App.words.piece_ram,
+                    disk: App.words.piece_disk,
                     battery: App.words.battery,
                     network: App.words.piece_network,
                     fans: App.words.fans

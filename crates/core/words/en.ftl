@@ -18,6 +18,8 @@ number = { $n }
 unit-kb = KB/s
 unit-mb = MB/s
 unit-gb = GB/s
+size-gb = { $n } GB
+size-tb = { $n } TB
 date = { $month ->
     [1] { $day } Jan
     [2] { $day } Feb
@@ -212,6 +214,9 @@ say-limit-anew = { $limit ->
     [week] Dig in, the weekly limit starts anew!
    *[other] Dig in, the { $name } limit starts anew!
 }
+
+# News about the disk. At most 48 characters.
+say-disk = The disk is almost full, only { $room } left.
 
 ## News about exchange rates. Two lines of at most 26 characters each. They are daily reference
 ## rates, not live ones: only what happened, never what to do about it.
@@ -489,6 +494,7 @@ value-garland = garland
 page-locale = en_GB
 page-percent = { $n }%
 page-battery = Battery
+page-disk = Disk
 # The panel has room for about 7 letters here
 page-network = Net
 page-fans = Fans
@@ -607,6 +613,7 @@ page-piece_cpu = Processor (CPU)
 page-piece_igpu = Integrated graphics (iGPU)
 page-piece_gpu = Graphics card (GPU)
 page-piece_ram = Memory (RAM)
+page-piece_disk = Disk, with what is free
 page-piece_network = Network
 page-piece_sessions = Sessions
 page-piece_limits = Limits
@@ -633,7 +640,7 @@ page-shells = Shells: { $n }
 page-no_shells = I can't get at my shells right now, so nothing can be bought.
 page-more_showcase = The sea brings me shells the first time I'm out each day. I find more when you see me water my plant, and most when it blooms. Miss a day and I still keep them all.
 page-line_computer = I tell you when something gets hot.
-page-about_computer = I look at the processor, the graphics card, the fans and how much goes over the network, never at what. None of it needs the internet.
+page-about_computer = I look at the processor, the graphics card, the fans, how full the disk is and how much goes over the network, never at what. None of it needs the internet.
 page-line_weather = My umbrella is ready.
 page-about_weather = I ask for the weather on the internet. All I send is the city you write and where it is. In a chat you can ask me about the next two weeks.
 page-line_agents = They work, I watch.
