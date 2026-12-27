@@ -2,6 +2,7 @@
 //! when its time is over.
 
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -12,6 +13,40 @@ use peekoro_system::control::{self, Quiet};
 const READ: Duration = Duration::from_secs(2);
 /// The clock goes on while the computer sleeps, and waiting does not.
 const LOOKS: Duration = Duration::from_secs(30);
+
+type Slot = Arc<Mutex<Option<Quiet>>>;
+
+/// Do Not Disturb while the user focuses. It is apart from the one that was asked for in a chat,
+/// which stays on when the focus is over.
+#[derive(Default)]
+pub struct Hush {
+    held: Slot,
+    wishes: Option<Sender<Option<String>>>,
+}
+
+impl Hush {
+    /// Begins with a reason for the desktop, and ends without one.
+    pub fn set(&mut self, reason: Option<String>) {
+        let held = &self.held;
+        let wishes = self.wishes.get_or_insert_with(|| {
+            let (wishes, inbox) = mpsc::channel::<Option<String>>();
+            let held = Arc::clone(held);
+            thread::spawn(move || {
+                for reason in inbox {
+                    let quiet = reason.map(|reason| Quiet::begin(&reason)).transpose();
+                    let quiet = quiet.unwrap_or_else(|refusal| {
+                        eprintln!("peekoro: no quiet to focus: {refusal:?}");
+                        None
+                    });
+                    *held.lock().unwrap_or_else(PoisonError::into_inner) = quiet;
+                }
+            });
+            wishes
+        });
+        // Fails only when the thread is gone
+        let _ = wishes.send(reason);
+    }
+}
 
 struct Job {
     number: u64,
@@ -25,7 +60,8 @@ pub struct Steward(Sender<Job>);
 
 impl Steward {
     /// Reports what was not done, with the number of the question.
-    pub fn start(report: impl Fn(u64, Refusal) + Send + 'static) -> Self {
+    pub fn start(hush: &Hush, report: impl Fn(u64, Refusal) + Send + 'static) -> Self {
+        let focus = Arc::clone(&hush.held);
         let (jobs, inbox) = mpsc::channel::<Job>();
         thread::spawn(move || {
             let mut quiet: Option<Quiet> = None;
@@ -68,7 +104,9 @@ impl Steward {
                         }),
                         Deed::EndQuiet => {
                             until = None;
-                            Quiet::end(quiet.take())
+                            // Whoever asks for the end means both
+                            let mut focus = focus.lock().unwrap_or_else(PoisonError::into_inner);
+                            Quiet::end(quiet.take().or(focus.take()))
                         }
                     };
                     if let Err(refusal) = done {

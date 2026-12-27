@@ -648,6 +648,7 @@ Item {
             readonly property bool ringing: now.state === "ringing"
             readonly property bool removed: now.state === "removed"
             readonly property bool paused: now.state === "paused"
+            readonly property bool counts: ["countdown", "focus"].includes(now.kind) && !ringing && !removed
             readonly property bool usable: !over && hang > 0.9 && cards.open
             /// The first of a column beside the panel hangs on its side, all others on what is above.
             readonly property bool sideways: cards.beside && (apps ? !cards.fitsBelow(room) : index % 2 === 0)
@@ -957,6 +958,7 @@ Item {
                             cell: cards.fine
                             picture: ({
                                     "countdown": ["#########", ".#.....#.", ".#ooooo#.", "..#ooo#..", "...#o#...", "..#.o.#..", ".#..o..#.", ".#.ooo.#.", "#########"],
+                                    "focus": [".........", "###...###", "#..#.#..#", "#oo.#.oo#", "#...#...#", "#oo.#.oo#", "#...#...#", "###.#.###", "...###..."],
                                     "alarm": ["....#....", "..#####..", ".#######.", ".#######.", ".#######.", ".#######.", "#########", "....o....", "....o...."],
                                     "open": ["#########", "#.......#", "#########", "#.......#", "#.......#", "#.......#", "#.......#", "#.......#", "#########"],
                                     "which": ["#########", "#.......#", "#########", "#.......#", "#.......#", "#.......#", "#.......#", "#.......#", "#########"],
@@ -1231,7 +1233,7 @@ Item {
                             // An hour or more needs their place
                             readonly property real from: Math.max(29 * cards.p, clock.x + clock.width + 4 * cards.p)
 
-                            visible: one.now.kind === "countdown" && !one.ringing && !one.removed && from + width < buttons.x
+                            visible: one.counts && from + width < buttons.x
                             x: from
                             y: 13 * cards.p
                             spacing: 3
@@ -1267,8 +1269,8 @@ Item {
                                 onPushed: one.press("undo")
                             }
                             Pill {
-                                visible: one.now.kind === "countdown" && !one.ringing && !one.removed
-                                text: App.words.add_minute
+                                visible: one.counts
+                                text: one.now.kind === "focus" ? App.words.snooze : App.words.add_minute
                                 onPushed: one.press("more")
                             }
                             Pill {

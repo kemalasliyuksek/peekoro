@@ -46,7 +46,7 @@ use crate::exchange::Exchange;
 use crate::forecasts::{Forecasts, Report};
 use crate::music::Listening;
 use crate::readings::{Reading, Readings};
-use crate::steward::Steward;
+use crate::steward::{Hush, Steward};
 use crate::{sound, startup, storage};
 
 /// Size of one sprite pixel, before rounding it to whole screen pixels.
@@ -295,6 +295,8 @@ pub mod ffi {
         #[qproperty(bool, notes_used, READ, NOTIFY)]
         /// Says what the chat has cost this month.
         #[qproperty(QString, spent, READ, NOTIFY)]
+        /// What the button to focus can do: begin, end, or nothing because it is full.
+        #[qproperty(QString, focus_button, READ, NOTIFY)]
         /// Whether there is any countdown, alarm or stopwatch.
         #[qproperty(bool, timing, READ, NOTIFY)]
         /// Their cards. Each line has, with tabs in between: number, kind, state, title, clock, tenths
@@ -490,6 +492,13 @@ pub mod ffi {
         #[qinvokable]
         fn press_timer(self: Pin<&mut Self>, id: &QString, button: &QString);
 
+        /// Goes in and leaves the user alone for so many minutes.
+        #[qinvokable]
+        fn begin_focus(self: Pin<&mut Self>, minutes: i32);
+
+        #[qinvokable]
+        fn end_focus(self: Pin<&mut Self>);
+
         /// Shows who uses the most of this, cpu or ram. The same once more takes it away.
         #[qinvokable]
         fn watch(self: Pin<&mut Self>, part: &QString);
@@ -633,6 +642,7 @@ pub struct PetViewRust {
     notes_used: bool,
     spent: QString,
     timing: bool,
+    focus_button: QString,
     timer_cards: QStringList,
     app_card: QStringList,
     measures: bool,
@@ -691,6 +701,9 @@ pub struct PetViewRust {
     claude_missing: bool,
     listening: Option<Listening>,
     steward: Option<Steward>,
+    hush: Hush,
+    /// Whether it is wanted now.
+    hushed: bool,
     /// Only while it reminds the user of breaks.
     attendance: Option<Attendance>,
     here: bool,
@@ -1311,6 +1324,7 @@ impl Default for PetViewRust {
             notes_used: settings.chats && settings.remembers,
             spent: QString::default(),
             timing: false,
+            focus_button: QString::default(),
             timer_cards: QStringList::default(),
             app_card: QStringList::default(),
             measures: peekoro_apps::measures(),
@@ -1319,6 +1333,8 @@ impl Default for PetViewRust {
             music_card: QStringList::default(),
             listening: None,
             steward: None,
+            hush: Hush::default(),
+            hushed: false,
             attendance: None,
             here: true,
             breaks: Breaks::default(),
@@ -1783,6 +1799,34 @@ impl ffi::PetView {
         {
             self.save_timers();
             self.publish();
+        }
+    }
+
+    fn begin_focus(mut self: Pin<&mut Self>, minutes: i32) {
+        let minutes = u8::try_from(minutes).unwrap_or(0);
+        let begun = self.as_mut().rust_mut().timers.focus(minutes, now_millis());
+        if begun.is_ok() {
+            self.save_timers();
+            self.close();
+        }
+    }
+
+    fn end_focus(mut self: Pin<&mut Self>) {
+        if self.as_mut().rust_mut().timers.end_focus(now_millis()) {
+            self.save_timers();
+            self.publish();
+        }
+    }
+
+    /// Do Not Disturb follows the time to focus.
+    fn keep_quiet(mut self: Pin<&mut Self>) {
+        let wanted =
+            peekoro_system::CONTROLS && self.settings.focus_quiet && self.timers.is_focused();
+        if self.hushed != wanted {
+            let reason = self.language.say(&Text::new("computer-focus"));
+            let mut rust = self.as_mut().rust_mut();
+            rust.hushed = wanted;
+            rust.hush.set(wanted.then_some(reason));
         }
     }
 
@@ -2300,7 +2344,7 @@ impl ffi::PetView {
         let controls = self.settings.controls_computer && self.settings.chats;
         if self.steward.is_none() && controls && peekoro_system::CONTROLS {
             let thread = self.qt_thread();
-            let steward = Steward::start(move |number, refusal| {
+            let steward = Steward::start(&self.hush, move |number, refusal| {
                 let _ = thread.queue(move |view| view.leave_undone(number, &refusal));
             });
             self.as_mut().rust_mut().steward = Some(steward);
@@ -2472,6 +2516,7 @@ impl ffi::PetView {
 
     fn publish(mut self: Pin<&mut Self>) {
         self.as_mut().converse();
+        self.as_mut().keep_quiet();
         macro_rules! update {
             ($field:ident, $changed:ident, $value:expr) => {
                 let value = $value;
@@ -2491,6 +2536,8 @@ impl ffi::PetView {
             rust.pet.stop_ringing();
         }
         update!(tag_shown, tag_shown_changed, self.pet.is_tag_shown());
+        let button = QString::from(self.timers.focus_button());
+        update!(focus_button, focus_button_changed, button);
         update!(timing, timing_changed, !self.timers.is_empty());
         let cards = self.timers.cards(millis, &offset);
         let cards = cards.iter().map(|card| {

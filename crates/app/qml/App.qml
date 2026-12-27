@@ -9,6 +9,8 @@ QtObject {
     readonly property PetView pet: PetView {}
     /// All fixed texts, in the user's language.
     readonly property var words: pet.words
+    /// Minutes to choose from for a focus.
+    readonly property var focusTimes: [25, 50, 90]
     readonly property bool dark: pet.theme === "dark" || pet.theme === "system" && Application.styleHints.colorScheme === Qt.ColorScheme.Dark
     /// 0 by day, 1 by night, and in between while the colours change.
     property real night: dark ? 1 : 0

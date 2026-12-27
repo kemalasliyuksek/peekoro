@@ -276,6 +276,7 @@ say-computer-off = Your computer is off limits in my settings.
 say-computer-cannot = I can't do that on this computer.
 say-computer-not_mine = I didn't turn on Do Not Disturb.
 computer-quiet = You asked Peeko for it
+computer-focus = You focus with Peeko
 
 say-chat-hello = I'm here. What's up?
 say-chat-thinking = Let me think...
@@ -295,9 +296,11 @@ say-rings-countdown = Time's up after { $length }!
 say-rings-countdown_named = Time's up! { $name }, please.
 say-rings-alarm = It's { $time }! Your alarm rings.
 say-rings-alarm_named = It's { $time }! { $name }.
+say-rings-focus = The focus is over. Well done!
 # While Peekoro was closed or the computer asleep
 say-rings-countdown_missed = The countdown ended at { $time }. I was away.
 say-rings-alarm_missed = I missed the alarm at { $time }. I was away.
+say-rings-focus_missed = The focus ended at { $time }. I was away.
 # When one cannot be set
 say-timer-full = I can only hold { $n } at once. Delete one?
 say-timer-past = That time is already over.
@@ -312,6 +315,7 @@ note-spent = About { $dollars } dollars so far this month
 note-countdown = Countdown
 note-alarm = Alarm
 note-stopwatch = Stopwatch
+note-focus = Focus
 note-paused = paused
 note-lap = lap { $lap } · { $time }
 note-alarm_today = today, { $left }
@@ -432,6 +436,7 @@ set-controls_computer = Control the computer
 set-colour = Color
 set-shows_music = Show what is playing
 set-breaks = Remind me of breaks
+set-focus_quiet = Quiet while I focus
 set-plays_hidden = Play at the edge
 set-opens_with = Open the panel with
 set-wears_head = On my head
@@ -579,6 +584,11 @@ page-track_place = Place in the track
 page-live = Live
 page-resume = Go on
 page-delete = Delete
+# In the settings of the panel, before the numbers to choose from
+page-focus = Focus (min)
+page-focus_on = Focusing
+page-focus_end = End it
+page-focus_full = No room for a card
 
 # Tabs
 page-computer = Computer
@@ -669,6 +679,7 @@ page-more_sounds = When an alarm or a countdown ends
 page-more_colour = I change too
 page-more_shows_music = On a card below me. I never write it down.
 page-more_breaks = After so long without a pause
+page-more_focus_quiet = Do Not Disturb is on until the time is over
 page-more_plays_hidden = Something small now and then while I hide
 page-more_opens_apps = If you ask. Claude never sees the list.
 page-more_searches_web = If you ask. A question costs about 5 cents.
@@ -719,6 +730,9 @@ page-and = and
 page-tray_open = Open settings
 page-tray_call = Call Peeko
 page-tray_hide = Hide Peeko
+page-tray_focus = Focus
+page-tray_minutes = min
+page-tray_focus_end = End the focus
 page-tray_quit = Quit Peekoro
 
 ## Tips, for when there is nothing else to say. At most 48 characters.

@@ -33,6 +33,31 @@ P.SystemTrayIcon {
             }
         }
         P.MenuSeparator {}
+        // Not in a menu of their own: Qt leaves that one empty in the tray.
+        P.MenuItem {
+            text: App.words.tray_focus + " · " + App.focusTimes[0] + " " + App.words.tray_minutes
+            visible: App.pet.focusButton !== "end"
+            enabled: App.pet.focusButton === "begin"
+            onTriggered: App.pet.beginFocus(App.focusTimes[0])
+        }
+        P.MenuItem {
+            text: App.words.tray_focus + " · " + App.focusTimes[1] + " " + App.words.tray_minutes
+            visible: App.pet.focusButton !== "end"
+            enabled: App.pet.focusButton === "begin"
+            onTriggered: App.pet.beginFocus(App.focusTimes[1])
+        }
+        P.MenuItem {
+            text: App.words.tray_focus + " · " + App.focusTimes[2] + " " + App.words.tray_minutes
+            visible: App.pet.focusButton !== "end"
+            enabled: App.pet.focusButton === "begin"
+            onTriggered: App.pet.beginFocus(App.focusTimes[2])
+        }
+        P.MenuItem {
+            text: App.words.tray_focus_end
+            visible: App.pet.focusButton === "end"
+            onTriggered: App.pet.endFocus()
+        }
+        P.MenuSeparator {}
         P.MenuItem {
             text: App.words.tray_quit
             onTriggered: tray.left()

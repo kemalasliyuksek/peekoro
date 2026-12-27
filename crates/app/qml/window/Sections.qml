@@ -92,6 +92,12 @@ Item {
                 about: App.words.more_breaks
             }
             OptionLine {
+                key: "focus_quiet"
+                kind: "toggle"
+                visible: App.pet.controlsKnown
+                about: App.words.more_focus_quiet
+            }
+            OptionLine {
                 key: "shows_music"
                 kind: "toggle"
                 visible: App.pet.musicKnown

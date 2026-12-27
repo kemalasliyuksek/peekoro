@@ -1334,6 +1334,51 @@ Item {
             visible: panel.settingsShown
             spacing: parent.spacing + 2
 
+            Row {
+                height: 21
+
+                Label {
+                    width: 140
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: panel.pet.focusButton === "end" ? panel.words.focus_on : panel.words.focus
+                    color: panel.soft
+                    font.weight: Font.DemiBold
+                }
+                Item {
+                    width: 159
+                    height: parent.height
+
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 6
+                        visible: panel.pet.focusButton === "begin"
+
+                        Repeater {
+                            model: App.focusTimes
+                            Pill {
+                                required property int modelData
+
+                                text: modelData
+                                enabled: panel.pet.talking
+                                onPushed: panel.pet.beginFocus(modelData)
+                            }
+                        }
+                    }
+                    Pill {
+                        anchors.centerIn: parent
+                        visible: panel.pet.focusButton === "end"
+                        text: panel.words.focus_end
+                        enabled: panel.pet.talking
+                        onPushed: panel.pet.endFocus()
+                    }
+                    Label {
+                        anchors.centerIn: parent
+                        visible: panel.pet.focusButton === "full"
+                        text: panel.words.focus_full
+                        color: panel.soft
+                    }
+                }
+            }
             Quick {
                 key: "position"
             }

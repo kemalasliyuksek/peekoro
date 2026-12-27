@@ -1,4 +1,4 @@
-//! Countdowns, alarms and stopwatches. All of them go by the clock on the wall, so they stay right
+//! Countdowns, alarms, stopwatches and the time to focus. All of them go by the clock on the wall, so they stay right
 //! while the computer sleeps and after Peekoro was closed. Every moment is in milliseconds since
 //! 1970.
 
@@ -33,16 +33,19 @@ pub enum Kind {
     Countdown,
     Alarm,
     Stopwatch,
+    /// A countdown during which the user wants to be left alone. There is one at most.
+    Focus,
 }
 
 impl Kind {
-    const ALL: [Kind; 3] = [Kind::Countdown, Kind::Alarm, Kind::Stopwatch];
+    const ALL: [Kind; 4] = [Kind::Countdown, Kind::Alarm, Kind::Stopwatch, Kind::Focus];
 
     pub fn name(self) -> &'static str {
         match self {
             Kind::Countdown => "countdown",
             Kind::Alarm => "alarm",
             Kind::Stopwatch => "stopwatch",
+            Kind::Focus => "focus",
         }
     }
 }
@@ -291,7 +294,7 @@ impl Timer {
     fn clock(&self, now: u64, offset: Offset) -> String {
         match self.kind {
             Kind::Alarm => written_minutes(local(self.mark, offset).1),
-            Kind::Countdown => written_seconds(self.length(now).div_ceil(SECOND)),
+            Kind::Countdown | Kind::Focus => written_seconds(self.length(now).div_ceil(SECOND)),
             Kind::Stopwatch => written_seconds(self.length(now) / SECOND),
         }
     }
@@ -327,6 +330,7 @@ impl Timer {
                     Kind::Countdown => "note-countdown",
                     Kind::Alarm => "note-alarm",
                     Kind::Stopwatch => "note-stopwatch",
+                    Kind::Focus => "note-focus",
                 })
             } else {
                 Text::Exactly(self.name.clone())
@@ -351,6 +355,8 @@ impl Timer {
                 .name("time", at())
                 .name("name", &self.name),
             (Kind::Alarm, true, _) => Text::new("say-rings-alarm_missed").name("time", at()),
+            (Kind::Focus, false, _) => Text::new("say-rings-focus"),
+            (Kind::Focus, true, _) => Text::new("say-rings-focus_missed").name("time", at()),
             (_, false, true) => {
                 Text::new("say-rings-countdown").text("length", whole_length(self.total))
             }
@@ -370,8 +376,8 @@ impl Timer {
             (Kind::Alarm, State::Ringing) => format!("for {clock}, ringing now"),
             (Kind::Alarm, _) => format!("rings on {}", written_moment(self.mark, offset)),
             (_, State::Ringing) => "over, ringing now".into(),
-            (Kind::Countdown, State::Paused) => format!("{clock} left, paused"),
-            (Kind::Countdown, _) => format!("{clock} left"),
+            (Kind::Countdown | Kind::Focus, State::Paused) => format!("{clock} left, paused"),
+            (Kind::Countdown | Kind::Focus, _) => format!("{clock} left"),
             (Kind::Stopwatch, State::Paused) => format!("at {clock}, paused"),
             (Kind::Stopwatch, _) => format!("at {clock}, {} laps", self.laps.0),
         };
@@ -446,6 +452,56 @@ impl Timers {
         }
     }
 
+    /// Begins to focus. The one before has to be over.
+    pub fn focus(&mut self, minutes: u8, now: u64) -> Result<(), Problem> {
+        if self.focusing().is_some() {
+            return Err(Problem::Unknown);
+        }
+        let length = millis(i64::from(minutes) * 60)?;
+        let mut next = self.clone();
+        // Otherwise there could be two after an undo
+        next.list.retain(|timer| timer.kind != Kind::Focus);
+        let mut timer = Timer::new(Kind::Focus, "", now + length);
+        timer.total = length;
+        next.add(timer)?;
+        *self = next;
+        Ok(())
+    }
+
+    fn focusing(&self) -> Option<&Timer> {
+        self.there().find(|timer| timer.kind == Kind::Focus)
+    }
+
+    /// Whether the user wants to be left alone now. Not during a pause.
+    pub fn is_focused(&self) -> bool {
+        self.focusing()
+            .is_some_and(|timer| timer.state() == State::Running)
+    }
+
+    /// What the button for it can do.
+    pub fn focus_button(&self) -> &'static str {
+        if self.focusing().is_some() {
+            "end"
+        } else if self.there().count() >= MOST {
+            "full"
+        } else {
+            "begin"
+        }
+    }
+
+    /// Returns whether there was one. It can be brought back like any other.
+    pub fn end_focus(&mut self, now: u64) -> bool {
+        let Some(timer) = self.focusing() else {
+            return false;
+        };
+        let button = match timer.state() {
+            State::Ringing => Button::Done,
+            _ => Button::Remove,
+        };
+        let id = timer.id;
+        self.press(id, button, now)
+    }
+
     fn add(&mut self, mut timer: Timer) -> Result<(), Problem> {
         if self.there().count() >= MOST {
             return Err(Problem::Full);
@@ -495,7 +551,10 @@ impl Timers {
             (_, State::Ringing) => Err(Problem::Unknown),
             (Button::Hold, State::Paused) => timer.resume(now),
             (Button::Hold, _) => timer.pause(now),
-            (Button::More, _) => timer.extend(MINUTE, now),
+            (Button::More, _) => {
+                let focus = timer.kind == Kind::Focus;
+                timer.extend(if focus { SNOOZE } else { MINUTE }, now)
+            }
             (Button::Lap, _) => timer.lap(now),
             (Button::Remove, _) => {
                 timer.removed = Some(now);
@@ -571,7 +630,7 @@ impl Timers {
             .map(|timer| match (timer.kind, timer.state()) {
                 (_, State::Ringing | State::Removed) => SECOND,
                 (_, State::Paused) => LOOK_EVERY,
-                (Kind::Countdown, _) => (timer.length(now).max(1) - 1) % SECOND + 1,
+                (Kind::Countdown | Kind::Focus, _) => (timer.length(now).max(1) - 1) % SECOND + 1,
                 (Kind::Alarm, _) => timer.length(now).max(1),
                 (Kind::Stopwatch, _) => SECOND - timer.length(now) % SECOND,
             });
@@ -679,7 +738,7 @@ impl Timer {
 
     /// Also one that has just ended.
     fn extend(&mut self, more: u64, now: u64) -> Result<(), Problem> {
-        if self.kind != Kind::Countdown {
+        if !matches!(self.kind, Kind::Countdown | Kind::Focus) {
             return Err(Problem::Unknown);
         }
         let left = self.length(now) + more;
@@ -716,7 +775,7 @@ pub enum Button {
     Hold,
     Remove,
     Undo,
-    /// One more minute.
+    /// One more minute, or five to focus.
     More,
     Lap,
     /// Ring again in five minutes.
@@ -803,6 +862,61 @@ mod tests {
         assert_eq!(said(&line), "Time's up after 5 minutes!");
         assert!(timers.press(1, Button::Done, NOW + 302_000));
         assert!(timers.is_empty());
+    }
+
+    #[test]
+    fn one_can_focus_once_at_a_time() {
+        let mut timers = Timers::default();
+        assert!(!timers.end_focus(NOW));
+        timers.focus(25, NOW).unwrap();
+        assert!(timers.is_focused() && timers.is_at_edge());
+        assert_eq!(timers.focus(50, NOW), Err(Problem::Unknown));
+        assert!(timers.press(1, Button::More, NOW));
+        assert_eq!(clock(&timers, NOW), "30:00");
+        assert!(timers.press(1, Button::Hold, NOW));
+        assert!(!timers.is_focused(), "a pause is a pause");
+        assert_eq!(timers.focus_button(), "end");
+        assert_eq!(timers.focus(50, NOW), Err(Problem::Unknown));
+        assert!(timers.press(1, Button::Hold, NOW));
+
+        assert!(timers.update(NOW + 30 * MINUTE));
+        assert!(!timers.is_focused());
+        assert!(timers.press(1, Button::Snooze, NOW + 30 * MINUTE));
+        assert!(timers.is_focused(), "goes on for a while");
+        assert!(timers.update(NOW + 35 * MINUTE));
+        assert!(timers.end_focus(NOW + 35 * MINUTE));
+        assert!(timers.is_empty(), "nothing to bring back");
+    }
+
+    #[test]
+    fn a_focus_that_was_ended_does_not_come_back_beside_a_new_one() {
+        let mut timers = Timers::default();
+        timers.focus(25, NOW).unwrap();
+        assert!(timers.end_focus(NOW) && !timers.is_focused());
+        assert!(timers.press(1, Button::Undo, NOW) && timers.is_focused());
+        assert!(timers.end_focus(NOW));
+        timers.focus(50, NOW).unwrap();
+        assert!(!timers.press(1, Button::Undo, NOW));
+        assert_eq!(timers.cards(NOW, &istanbul).len(), 1);
+    }
+
+    #[test]
+    fn a_focus_needs_a_card_and_outlives_a_restart() {
+        let mut timers = set(&[const {
+            Wish::Stopwatch {
+                name: String::new(),
+            }
+        }; MOST]);
+        assert_eq!(timers.focus_button(), "full");
+        assert_eq!(timers.focus(25, NOW), Err(Problem::Full));
+        timers.press(1, Button::Remove, NOW);
+        assert_eq!(timers.focus_button(), "begin");
+        timers.focus(25, NOW).unwrap();
+        let mut again = Timers::parse(&timers.to_text());
+        assert!(again.is_focused());
+        assert!(again.update(NOW + HOUR));
+        let (_, line) = again.line(&istanbul).unwrap();
+        assert_eq!(said(&line), "The focus ended at 11:06. I was away.");
     }
 
     #[test]

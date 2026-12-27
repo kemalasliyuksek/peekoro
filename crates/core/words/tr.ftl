@@ -258,6 +258,7 @@ say-computer-off = Bilgisayarı yönetmem ayarlarımda kapalı.
 say-computer-cannot = Bu bilgisayarda bunu yapamıyorum.
 say-computer-not_mine = Rahatsız Etmeyin'i ben açmadım ki.
 computer-quiet = Peeko'dan sen istedin
+computer-focus = Peeko ile odaklanıyorsun
 
 say-chat-hello = Buradayım. Ne var ne yok?
 say-chat-thinking = Düşünüyorum...
@@ -275,9 +276,11 @@ say-rings-countdown = Süre doldu! { $length } bitti.
 say-rings-countdown_named = Süre doldu! { $name } seni bekliyor.
 say-rings-alarm = Saat { $time }! Alarmın çalıyor.
 say-rings-alarm_named = Saat { $time }! { $name }.
+say-rings-focus = Odak süren bitti. Eline sağlık!
 # Peekoro kapalıyken ya da bilgisayar uykudayken
 say-rings-countdown_missed = Geri sayım { $time } gibi bitti. Ben yoktum.
 say-rings-alarm_missed = { $time } alarmını kaçırdım. Ben yoktum.
+say-rings-focus_missed = Odak { $time } gibi bitti. Ben yoktum.
 # Kurulamayınca
 say-timer-full = En çok { $n } tane tutabiliyorum. Birini silsek?
 say-timer-past = O saat çoktan geçti.
@@ -292,6 +295,7 @@ note-spent = Bu ay şimdiye kadar yaklaşık { $dollars } dolar
 note-countdown = Geri sayım
 note-alarm = Alarm
 note-stopwatch = Kronometre
+note-focus = Odak
 note-paused = durdu
 note-lap = tur { $lap } · { $time }
 note-alarm_today = bugün, { $left }
@@ -395,6 +399,7 @@ set-controls_computer = Bilgisayarı yönet
 set-colour = Renk
 set-shows_music = Çalanı göster
 set-breaks = Mola hatırlat
+set-focus_quiet = Odakta sessizlik
 set-plays_hidden = Kenarda oyna
 set-opens_with = Açılış sekmesi
 set-wears_head = Başımda
@@ -534,6 +539,11 @@ page-track_place = Parçadaki yer
 page-live = Canlı
 page-resume = Devam et
 page-delete = Sil
+# In the settings of the panel, before the numbers to choose from
+page-focus = Odaklan (dk)
+page-focus_on = Odak sürüyor
+page-focus_end = Bitir
+page-focus_full = Kartlarda yer yok
 
 page-computer = Bilgisayar
 page-agents = Agent'lar
@@ -622,6 +632,7 @@ page-more_sounds = Alarm ya da geri sayım bitince
 page-more_colour = Ben de değişirim
 page-more_shows_music = Altımdaki kartta. Hiçbir yere yazmam.
 page-more_breaks = Bu kadar süre ara vermezsen
+page-more_focus_quiet = Süre bitene kadar Rahatsız Etmeyin açık kalır
 page-more_plays_hidden = Saklanırken ara sıra küçük bir şey yaparım
 page-more_opens_apps = Sen isteyince. Claude listeyi görmez.
 page-more_searches_web = Sen isteyince. Bir soru yaklaşık 5 sent tutar.
@@ -672,6 +683,9 @@ page-and = ve
 page-tray_open = Ayarları aç
 page-tray_call = Peeko'yu çağır
 page-tray_hide = Peeko'yu gizle
+page-tray_focus = Odaklan
+page-tray_minutes = dk
+page-tray_focus_end = Odağı bitir
 page-tray_quit = Peekoro'yu kapat
 
 ## Tips, for when there is nothing else to say. At most 48 characters.

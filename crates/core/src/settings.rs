@@ -448,10 +448,11 @@ pub enum Setting {
     ControlsComputer,
     FourthRate,
     FifthRate,
+    FocusQuiet,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 42] = [
+    pub const ALL: [Setting; 43] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -494,6 +495,7 @@ impl Setting {
         Setting::ControlsComputer,
         Setting::FourthRate,
         Setting::FifthRate,
+        Setting::FocusQuiet,
     ];
 
     /// Its name in the file.
@@ -533,6 +535,7 @@ impl Setting {
             Setting::Colour => "colour",
             Setting::ShowsMusic => "shows_music",
             Setting::Breaks => "breaks",
+            Setting::FocusQuiet => "focus_quiet",
             Setting::PlaysHidden => "plays_hidden",
             Setting::OpensWith => "opens_with",
             Setting::WearsHead => "wears_head",
@@ -580,6 +583,7 @@ impl Setting {
             Setting::Colour => "set-colour",
             Setting::ShowsMusic => "set-shows_music",
             Setting::Breaks => "set-breaks",
+            Setting::FocusQuiet => "set-focus_quiet",
             Setting::PlaysHidden => "set-plays_hidden",
             Setting::OpensWith => "set-opens_with",
             Setting::WearsHead => "set-wears_head",
@@ -636,7 +640,8 @@ impl Setting {
             | Setting::SearchesWeb
             | Setting::ShowsMusic
             | Setting::PlaysHidden
-            | Setting::ControlsComputer => names(SWITCH),
+            | Setting::ControlsComputer
+            | Setting::FocusQuiet => names(SWITCH),
             Setting::OpensWith => names(OPENS),
             Setting::WearsHead => names(HEAD),
             Setting::WearsFace => names(FACE),
@@ -702,6 +707,8 @@ pub struct Settings {
     neck: Option<Wear>,
     /// Whether it locks the screen, changes the volume and the like when it is asked in a chat.
     pub controls_computer: bool,
+    /// Whether Do Not Disturb is on while the user focuses.
+    pub focus_quiet: bool,
     /// What the panel shows. Not a [`Setting`], since it has no list of choices.
     pub layout: Layout,
 }
@@ -739,6 +746,7 @@ impl Default for Settings {
             colour: Colour::Rose,
             shows_music: false,
             breaks: None,
+            focus_quiet: true,
             plays_hidden: true,
             opens_with: None,
             head: None,
@@ -882,6 +890,7 @@ impl Settings {
             Setting::WearsFace => Text::new(FACE[find(FACE, self.face)].2),
             Setting::WearsNeck => Text::new(NECK[find(NECK, self.neck)].2),
             Setting::ControlsComputer => Text::new(SWITCH[find(SWITCH, self.controls_computer)].2),
+            Setting::FocusQuiet => Text::new(SWITCH[find(SWITCH, self.focus_quiet)].2),
             Setting::Breaks => {
                 let words = Text::new(BREAKS[find(BREAKS, self.breaks)].2);
                 self.breaks.into_iter().fold(words, |w, n| w.number("n", n))
@@ -1007,6 +1016,7 @@ impl Settings {
             Setting::WearsFace => put(&mut self.face, read(FACE, value)),
             Setting::WearsNeck => put(&mut self.neck, read(NECK, value)),
             Setting::ControlsComputer => put(&mut self.controls_computer, read(SWITCH, value)),
+            Setting::FocusQuiet => put(&mut self.focus_quiet, read(SWITCH, value)),
         }
     }
 
@@ -1067,6 +1077,7 @@ impl Settings {
             Setting::WearsFace => format!("\"{}\"", FACE[find(FACE, self.face)].1),
             Setting::WearsNeck => format!("\"{}\"", NECK[find(NECK, self.neck)].1),
             Setting::ControlsComputer => self.controls_computer.to_string(),
+            Setting::FocusQuiet => self.focus_quiet.to_string(),
             Setting::Breaks => format!("\"{}\"", BREAKS[find(BREAKS, self.breaks)].1),
         }
     }
