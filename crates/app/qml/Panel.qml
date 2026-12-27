@@ -262,7 +262,7 @@ Item {
         Connections {
             target: spin
             function onTriggered() {
-                rotor.turned = (rotor.turned + Math.min(1, rotor.speed / 5000)) % rotor.turn.length;
+                rotor.turned = (rotor.turned + spin.pace * Math.min(1, rotor.speed / 5000)) % rotor.turn.length;
             }
         }
     }
@@ -271,9 +271,13 @@ Item {
     Timer {
         id: spin
 
+        /// They run down once Peeko sleeps and nobody is there, and up again.
+        property real pace: 1
+
         interval: 120
         repeat: true
-        running: panel.open && pages.current === "computer" && panel.pet.fans.some(speed => speed !== "0")
+        running: panel.open && pages.current === "computer" && panel.pet.fans.some(speed => speed !== "0") && (pace > 0 || !panel.pet.atRest)
+        onTriggered: pace = Math.max(0, Math.min(1, pace + (panel.pet.atRest ? -0.06 : 0.12)))
     }
     /// One way of the network, with its last seconds on the grid of the bars.
     component Way: Plain {

@@ -18,6 +18,8 @@ pub type Wanted = (Language, Option<Part>);
 /// The first full reading needs a moment to compare the CPU load with.
 const FIRST: Duration = Duration::from_millis(400);
 const TALKING: Duration = Duration::from_secs(1);
+/// While Peeko sleeps on the panel, which may be all night.
+const RESTING: Duration = Duration::from_secs(5);
 const WATCHING: Duration = Duration::from_secs(if cfg!(target_os = "linux") { 2 } else { 5 });
 
 /// Between two looks at the memory and the battery while nobody watches.
@@ -35,6 +37,7 @@ pub struct Reading {
 
 pub struct Readings {
     talking: Arc<AtomicBool>,
+    resting: Arc<AtomicBool>,
     /// While it is wanted who uses the most.
     measured: Arc<Mutex<Option<Wanted>>>,
     stopped: Arc<AtomicBool>,
@@ -44,9 +47,10 @@ pub struct Readings {
 impl Readings {
     pub fn start(report: impl Fn(Reading) + Send + 'static) -> Self {
         let talking = Arc::new(AtomicBool::new(false));
+        let resting = Arc::new(AtomicBool::new(false));
         let stopped = Arc::new(AtomicBool::new(false));
         let measured = Arc::new(Mutex::new(None));
-        let (talk, stop) = (talking.clone(), stopped.clone());
+        let (talk, rest, stop) = (talking.clone(), resting.clone(), stopped.clone());
         let measure = measured.clone();
         let handle = thread::spawn(move || {
             let mut sampler = Sampler::default();
@@ -78,7 +82,8 @@ impl Readings {
                     sampler.temperatures()
                 };
                 let pause = if full { TALKING } else { WATCHING };
-                // Time in which the computer slept says nothing about heat
+                // Time in which the computer slept says nothing about heat, and one reading after a
+                // long rest must not count as lasting heat
                 let elapsed = last.elapsed().min(pause);
                 last = Instant::now();
                 let wanted = *measure.lock().unwrap_or_else(PoisonError::into_inner);
@@ -103,11 +108,17 @@ impl Readings {
                     elapsed,
                     usage,
                 });
-                thread::park_timeout(if first { FIRST } else { pause });
+                let rests = full && meter.is_none() && rest.load(Ordering::Acquire);
+                thread::park_timeout(match (first, rests) {
+                    (true, _) => FIRST,
+                    (_, true) => RESTING,
+                    _ => pause,
+                });
             }
         });
         Self {
             talking,
+            resting,
             measured,
             stopped,
             thread: handle.thread().clone(),
@@ -117,6 +128,13 @@ impl Readings {
     /// Starts or stops reading everything.
     pub fn set_talking(&self, talking: bool) {
         if self.talking.swap(talking, Ordering::AcqRel) != talking {
+            self.thread.unpark();
+        }
+    }
+
+    /// Reads everything less often, or again as often as usual.
+    pub fn set_resting(&self, resting: bool) {
+        if self.resting.swap(resting, Ordering::AcqRel) && !resting {
             self.thread.unpark();
         }
     }

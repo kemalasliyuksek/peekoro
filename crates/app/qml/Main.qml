@@ -74,8 +74,11 @@ QtObject {
     }
 
     readonly property Timer clock: Timer {
+        /// Asleep it breathes with five frames a second. A dream has ten, like all else.
+        readonly property bool slow: root.pet.atRest && root.pet.sheet.endsWith("-sleep")
+
         // Standing still only needs its ten frames a second
-        interval: root.pet.lively ? 16 : 50
+        interval: root.pet.lively ? 16 : slow ? 100 : 50
         repeat: true
         running: root.pet.ticking
         onTriggered: root.pet.tick(root.stage)
@@ -271,6 +274,10 @@ QtObject {
             }
         }
 
+        HoverHandler {
+            readonly property point place: point.position
+            onPlaceChanged: root.pet.point()
+        }
         MouseArea {
             id: hand
 

@@ -88,6 +88,8 @@ Nothing changes at once. Peeko starts something new only from a pose that fits i
 
 After four minutes without a click or news Peeko starts to yawn, and after five (or as set) it dozes off. It lies on its belly: chin on the paws, tail along the floor, the gills loose but apart from each other. `sleep` loops, with a `dream` in between now and then. A click, news about the computer or a change of mood wakes it. It never falls asleep while there is news.
 
+While it sleeps and the pointer has not moved over it or the panel for half a minute, the panel rests too: the fans run down, the readings come every 5 seconds, and only every other frame of `sleep` is shown. The user may leave the panel open all night, and this takes a third of the CPU. The pointer brings the panel back without waking Peeko.
+
 ## Weather
 
 Peeko knows the weather only after the user has chosen a city. Rain, snow, cold and strong sun each have an act, which comes up now and then while that weather lasts. What falls past Peeko takes no clicks (`shapes` in `export_sprites.py`).

@@ -180,6 +180,8 @@ pub mod ffi {
         #[qproperty(bool, ticking, READ, NOTIFY)]
         /// Whether it moves faster than it does while standing still.
         #[qproperty(bool, lively, READ, NOTIFY)]
+        /// Peeko sleeps and nobody points at it or the panel.
+        #[qproperty(bool, at_rest, READ, NOTIFY)]
         #[qproperty(f64, pixel, READ, NOTIFY)]
         #[qproperty(i32, stage_width, READ, CONSTANT)]
         #[qproperty(i32, stage_height, READ, CONSTANT)]
@@ -347,6 +349,10 @@ pub mod ffi {
 
         #[qinvokable]
         fn set_hovered(self: Pin<&mut Self>, hovered: bool);
+
+        /// The pointer moves over Peeko or what is around it.
+        #[qinvokable]
+        fn point(self: Pin<&mut Self>);
 
         #[qinvokable]
         fn click(self: Pin<&mut Self>);
@@ -526,6 +532,7 @@ pub struct PetViewRust {
     starts_itself: bool,
     ticking: bool,
     lively: bool,
+    at_rest: bool,
     pixel: f64,
     stage_width: i32,
     stage_height: i32,
@@ -1090,6 +1097,7 @@ impl Default for PetViewRust {
             starts_itself: startup::is_on(),
             ticking: false,
             lively: false,
+            at_rest: false,
             pixel: SPRITE_SCALE,
             stage_width: STAGE_WIDTH,
             stage_height: STAGE_HEIGHT,
@@ -1263,6 +1271,14 @@ impl ffi::PetView {
     fn set_hovered(mut self: Pin<&mut Self>, hovered: bool) {
         self.as_mut().rust_mut().pet.set_hovered(hovered);
         self.publish();
+    }
+
+    fn point(mut self: Pin<&mut Self>) {
+        let rested = self.pet.is_at_rest();
+        self.as_mut().rust_mut().pet.point();
+        if rested {
+            self.publish();
+        }
     }
 
     fn click(mut self: Pin<&mut Self>) {
@@ -2110,6 +2126,7 @@ impl ffi::PetView {
         self.as_mut().rust_mut().preparing = out;
         if let Some(readings) = &self.readings {
             readings.set_talking(out);
+            readings.set_resting(self.pet.is_at_rest());
         }
     }
 
@@ -2344,6 +2361,7 @@ impl ffi::PetView {
         update!(called, called_changed, self.pet.is_called_out());
         update!(ticking, ticking_changed, ticking);
         update!(lively, lively_changed, self.pet.is_lively());
+        update!(at_rest, at_rest_changed, self.pet.is_at_rest());
 
         let settings = self.settings;
         update!(

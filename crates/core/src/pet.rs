@@ -34,6 +34,11 @@ const PEEK_LOOP: usize = 26;
 const HINT_WIDTH: i32 = 4;
 const FRAME_TIME: Duration = Duration::from_millis(100);
 const TURN_TIME: Duration = Duration::from_millis(50);
+/// Of the frames of its sleep only every so many are shown while nobody is there: each one costs
+/// something, and it may sleep there all night.
+const SKIP: usize = 2;
+/// Somebody may still read what the panel says this long after the pointer has moved there.
+const READS_FOR: Duration = Duration::from_secs(30);
 /// How much faster it finishes what it is doing when something else is waiting.
 const HURRY: u32 = 8;
 /// Long acts hurry more, so that nobody waits longer than this.
@@ -397,6 +402,8 @@ pub struct Pet {
     cleared: Duration,
     /// The pointer is on it.
     hovered: bool,
+    /// Since the pointer moved around it. It may have been left there for the night.
+    unpointed: Duration,
     /// The user has it by the head.
     held: bool,
     /// Its feet are off the ground. Follows `held` through an animation, never by itself.
@@ -449,6 +456,7 @@ impl Default for Pet {
             tagged: false,
             cleared: Duration::ZERO,
             hovered: false,
+            unpointed: Duration::ZERO,
             held: false,
             aloft: false,
             carry: Carry::default(),
@@ -730,6 +738,11 @@ impl Pet {
         self.presence.set_pointer_near(hovered || self.held);
     }
 
+    /// The pointer moves over it or what is around it. That does not wake it.
+    pub fn point(&mut self) {
+        self.unpointed = Duration::ZERO;
+    }
+
     /// The user takes hold of it. Returns whether that works: on its way it cannot be caught.
     /// Around the edge it stays as it is, outside it is lifted off the ground.
     pub fn grab(&mut self) -> bool {
@@ -951,6 +964,7 @@ impl Pet {
             .filter(|t| !self.is_visible() && *t < taps);
         self.trigger.tick(elapsed);
         self.clicks.1 = self.clicks.1.saturating_add(elapsed);
+        self.unpointed = self.unpointed.saturating_add(elapsed);
         let out = self.is_out();
         self.aside = self
             .aside
@@ -1364,6 +1378,12 @@ impl Pet {
         self.presence.reveal() > 0.0 || self.presence.goal() != Goal::Hidden
     }
 
+    /// Fast asleep and nobody there, so what is around it may rest too. The pointer does not wake it,
+    /// but whoever moves it over the panel wants to read that.
+    pub fn is_at_rest(&self) -> bool {
+        self.asleep && self.is_out() && self.unpointed >= READS_FOR
+    }
+
     /// False when nothing moves until the next input, so the caller can stop its timer.
     pub fn needs_ticks(&self) -> bool {
         self.is_visible()
@@ -1435,7 +1455,12 @@ impl Pet {
                 self.carry
                     .frame((self.resting.as_millis() / FRAME_TIME.as_millis()) as usize)
             } else {
-                looped(frames(mood, sheet).len())
+                let frame = looped(frames(mood, sheet).len());
+                if self.is_at_rest() {
+                    frame - frame % SKIP
+                } else {
+                    frame
+                }
             };
             return Sprite {
                 mood,
@@ -2824,6 +2849,38 @@ mod tests {
             pet.rouse();
             assert!(!matches!(acting(&pet), Some(Act::Yawn | Act::Doze)));
         }
+    }
+
+    #[test]
+    fn rests_only_while_it_sleeps_and_nobody_points_at_it() {
+        let shown = |pet: &mut Pet| {
+            let mut frames = std::collections::BTreeSet::new();
+            for _ in 0..4_000 / 16 {
+                pet.tick(FRAME);
+                valid(pet);
+                let sprite = pet.sprite();
+                if sprite.sheet == Sheet::Sleep {
+                    frames.insert(sprite.frame);
+                }
+            }
+            frames.len()
+        };
+        let all = frames(Mood::Calm, Sheet::Sleep).len();
+        let mut pet = out();
+        run(&mut pet, 100_000);
+        assert!(!pet.is_at_rest());
+        // The pointer was left on it
+        let mut pet = asleep();
+        assert!(pet.hovered && pet.is_at_rest());
+        assert_eq!(shown(&mut pet), all / SKIP);
+        pet.point();
+        assert!(!pet.is_at_rest() && pet.asleep);
+        assert_eq!(shown(&mut pet), all);
+        run(&mut pet, 30_000);
+        assert!(pet.is_at_rest());
+        pet.click();
+        soon(&mut pet, Sheet::Act(Act::Wake));
+        assert!(!pet.is_at_rest());
     }
 
     #[test]
