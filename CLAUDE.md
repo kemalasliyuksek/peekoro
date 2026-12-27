@@ -37,6 +37,8 @@ cargo run -p peekoro-chat --example talk                               # chat in
 uv run tools/persona/compare.py                                        # after changing crates/core/persona, costs money
 ```
 
+`export_sprites.py` and `wardrobe.py export` together take more than two minutes with all cores busy, so run them in the background, one after the other, and start no cargo command meanwhile that needs `shapes.rs` or `hats.rs`: they write both.
+
 In Claude's sandbox set `CARGO_HOME=~/.cache/peekoro/cargo` (once `cargo fetch --locked` with index.crates.io and static.crates.io allowed, then `--offline`).
 
 One cargo command at a time, always with `CARGO_BUILD_JOBS=8`, also for throwaway copies: each starts as many C++ compilers as there are cores, and two at once have filled 30 GB of memory and stopped the whole computer. Build into `target/` or `~/.cache/peekoro/`, never into `$TMPDIR` or `/tmp`: they are in memory too.
