@@ -1,11 +1,11 @@
-//! What other money and gold cost.
+//! What other money, gold and coins cost.
 
 use std::collections::BTreeMap;
 
 use crate::acts::Act;
 use crate::words::{Text, Words};
 
-/// A currency by its code, or gold.
+/// A currency or a coin by its code, or gold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Money(&'static str);
 
@@ -47,6 +47,17 @@ pub const CURRENCIES: [Money; 30] = [
     Money("ZAR"),
 ];
 
+/// Only those for which the service has more than one source: what it works out of several is its
+/// own and may be sold, and one source that is wrong does not decide the price.
+pub const COINS: [Money; 6] = [
+    Money("BTC"),
+    Money("ETH"),
+    Money("SOL"),
+    Money("XRP"),
+    Money("LTC"),
+    Money("BCH"),
+];
+
 const GRAMS_PER_OUNCE: f64 = 31.103_476_8;
 /// Days in the little graph.
 pub const GRAPH: usize = 7;
@@ -57,15 +68,31 @@ const QUIET: f64 = 0.01;
 
 /// Percent in a day from which a change is worth a word.
 const BIG: f64 = 2.0;
+/// The same for a coin. In 2026 Bitcoin moved by 2 percent on 100 days, and by 7 on 6 of them.
+const BIG_FOR_COIN: f64 = 7.0;
 
 impl Money {
     pub fn from_code(code: &str) -> Option<Self> {
-        let all = CURRENCIES.into_iter().chain([GOLD]);
+        let all = CURRENCIES.into_iter().chain([GOLD]).chain(COINS);
         all.into_iter().find(|money| money.0 == code)
     }
 
     pub fn code(self) -> &'static str {
         self.0
+    }
+
+    pub fn is_coin(self) -> bool {
+        COINS.contains(&self)
+    }
+
+    /// Whether somebody can have it as their own money, in which prices are told.
+    pub fn is_currency(self) -> bool {
+        CURRENCIES.contains(&self)
+    }
+
+    /// Percent in a day from which a change is worth a word.
+    fn big(self) -> f64 {
+        if self.is_coin() { BIG_FOR_COIN } else { BIG }
     }
 
     pub fn name(self) -> Text {
@@ -98,6 +125,8 @@ pub struct Jump {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub money: Money,
+    /// The day of the price. Coins are a day behind the currencies.
+    pub day: Date,
     pub price: Text,
     /// Percent since the day before.
     pub change: Option<f64>,
@@ -109,7 +138,7 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Conversion {
     pub amount: f64,
-    /// Codes of currencies. Gold is counted in grams.
+    /// Codes of currencies or coins. Gold is counted in grams.
     pub from: String,
     pub to: String,
 }
@@ -205,11 +234,12 @@ impl Rates {
     }
 
     fn row(&self, money: Money, home: Money) -> Option<Row> {
-        let prices: Vec<f64> = self.prices(money, home).iter().map(|p| p.1).collect();
-        let &last = prices.last()?;
+        let (days, prices): (Vec<_>, Vec<_>) = self.prices(money, home).into_iter().unzip();
+        let (&day, &last) = (days.last()?, prices.last()?);
         let before = prices.len().checked_sub(2).map(|i| prices[i]);
         Some(Row {
             money,
+            day,
             price: Text::new("price").number("n", written(last)),
             change: before.map(|before| (last / before - 1.0) * 100.0),
             graph: graph(&prices[prices.len().saturating_sub(GRAPH)..]),
@@ -248,7 +278,7 @@ impl Rates {
             let before = prices[at.checked_sub(1)?].1;
             Some((money, prices[at].1, (prices[at].1 / before - 1.0) * 100.0))
         });
-        let big = changes.filter(|(_, _, change)| change.abs() >= BIG);
+        let big = changes.filter(|(money, _, change)| change.abs() >= money.big());
         let (money, price, change) = big.max_by(|a, b| a.2.abs().total_cmp(&b.2.abs()))?;
         let (act, words) = match (money == GOLD, change > 0.0) {
             (false, true) => (Act::Rise, "say-rate-rose"),
@@ -268,11 +298,27 @@ impl Rates {
         self.0.last_key_value().map(|(&date, _)| date)
     }
 
-    /// The last day, without the year.
-    pub fn day(&self) -> Option<Text> {
-        let (&(_, month, day), _) = self.0.last_key_value()?;
-        let (month, day) = (month.into(), day.into());
-        Some(Text::new("date").count("month", month).count("day", day))
+    /// In which money the rows are, and of which day.
+    pub fn note(&self, home: Money, rows: &[Row]) -> Option<Text> {
+        let latest = |coins: bool| {
+            let rows = rows.iter().filter(|row| row.money.is_coin() == coins);
+            rows.map(|row| row.day).max()
+        };
+        let (others, coins) = (latest(false), latest(true));
+        let day = others.or(coins).or_else(|| self.last())?;
+        let behind = coins.filter(|&coins| coins != day);
+        let note = if behind.is_some() {
+            "note-rates_coins"
+        } else {
+            "note-rates"
+        };
+        let note = Text::new(note)
+            .text("home", home.name())
+            .text("date", shown_day(day));
+        Some(match behind {
+            Some(day) => note.text("coins", shown_day(day)),
+            None => note,
+        })
     }
 }
 
@@ -287,6 +333,12 @@ pub(crate) fn days((year, month, day): Date) -> i64 {
     era * 146_097 + year * 365 + year / 4 - year / 100 + day_of_year - 719_468
 }
 
+/// Without the year.
+fn shown_day((_, month, day): Date) -> Text {
+    let (month, day) = (month.into(), day.into());
+    Text::new("date").count("month", month).count("day", day)
+}
+
 /// Like 2026-12-23.
 pub fn written_day((year, month, day): Date) -> String {
     format!("{year:04}-{month:02}-{day:02}")
@@ -294,16 +346,21 @@ pub fn written_day((year, month, day): Date) -> String {
 
 /// What Peeko shows about them now and then.
 pub fn acts(rows: &[Row]) -> Vec<Act> {
-    let changes: Vec<f64> = rows.iter().filter_map(|row| row.change).collect();
+    let changes = rows
+        .iter()
+        .filter_map(|row| Some((row.money.big(), row.change?)));
+    let changes: Vec<(f64, f64)> = changes.collect();
     let cases = [
-        (changes.iter().any(|&change| change >= BIG), Act::Rise),
-        (changes.iter().any(|&change| change <= -BIG), Act::Sink),
+        (changes.iter().any(|&(big, c)| c >= big), Act::Rise),
+        (changes.iter().any(|&(big, c)| c <= -big), Act::Sink),
     ];
     let mut acts: Vec<_> = cases
         .into_iter()
         .filter_map(|(so, act)| so.then_some(act))
         .collect();
-    if acts.is_empty() && !changes.is_empty() {
+    // It says that all is calm, which 5 percent are not, even for a coin
+    let calm = changes.iter().all(|(_, change)| change.abs() < BIG);
+    if calm && !changes.is_empty() {
         acts.push(Act::Toss);
     }
     acts
@@ -385,10 +442,8 @@ mod tests {
             changes,
             [Some("+0.05%".into()), None, Some("-0.43%".into())]
         );
-        assert_eq!(
-            rates().day().map(|day| said(&day)).as_deref(),
-            Some("23 Dec")
-        );
+        let note = rates().note(TRY, &rows).unwrap();
+        assert_eq!(said(&note), "In TRY on 23 Dec,");
         let lira = rates().rows(USD, &[Some(TRY)]);
         assert_eq!(said(&lira[0].price), "0.01943");
     }
@@ -468,7 +523,7 @@ mod tests {
         let rows = rates().rows(TRY, &shown);
         assert_eq!(rows.len(), 1, "and leaves out what is not known");
         assert!(Rates::default().rows(TRY, &shown).is_empty());
-        assert_eq!(Rates::default().day(), None);
+        assert_eq!(Rates::default().note(TRY, &[]), None);
     }
 
     #[test]
@@ -488,6 +543,7 @@ mod tests {
         let after = |changes: &[Option<f64>]| {
             let row = |&change: &Option<f64>| Row {
                 money: USD,
+                day: (2026, 12, 23),
                 price: Text::new("price"),
                 change,
                 graph: Vec::new(),
@@ -500,6 +556,61 @@ mod tests {
         assert_eq!(after(&[Some(-3.0), Some(4.0)]), [Act::Rise, Act::Sink]);
         assert_eq!(after(&[None]), [], "nothing is known about the day before");
         assert_eq!(after(&[]), []);
+    }
+
+    /// With a real answer about Bitcoin. That of the 23rd is there only on the 24th.
+    fn with_coins() -> Rates {
+        let mut rates = rates();
+        rates.add("2026-12-21", TRY, 187_593.0);
+        rates.add("2026-12-21", BTC, 0.080975);
+        rates.add("2026-12-22", BTC, 0.078253);
+        rates
+    }
+
+    const BTC: Money = COINS[0];
+
+    #[test]
+    fn a_coin_has_the_price_of_its_own_day() {
+        let rates = with_coins();
+        let rows = rates.rows(TRY, &[Some(USD), Some(BTC)]);
+        assert_eq!((rows[0].day, rows[1].day), ((2026, 12, 23), (2026, 12, 22)));
+        assert_eq!(said(&rows[1].money.name()), "BTC");
+        assert_eq!(said(&rows[1].price), "2,376,778");
+        assert_eq!(rows[1].change.map(|c| c.round()), Some(3.0));
+        let note = |rows: &[Row]| said(&rates.note(TRY, rows).unwrap());
+        assert_eq!(note(&rows), "In TRY, 23 Dec, coins 22 Dec,");
+        assert_eq!(note(&rows[1..]), "In TRY on 22 Dec,", "only coins");
+        assert_eq!(note(&[]), "In TRY on 23 Dec,");
+        let worth = rates.convert(&wish(0.1, "btc", "TRY")).unwrap();
+        assert_eq!(said(&worth.0), "0.1 BTC");
+        assert_eq!(said(&worth.1), "237,678 TRY");
+        let little = rates.convert(&wish(100.0, "TRY", "BTC")).unwrap().1;
+        assert_eq!(said(&little), "0.00004207 BTC");
+    }
+
+    #[test]
+    fn a_coin_has_to_move_more_to_be_news() {
+        let after = |ounce: f64| {
+            let mut rates = with_coins();
+            rates.add("2026-12-23", BTC, ounce);
+            let jump = rates
+                .jump(TRY, &[Some(BTC)], NOW)
+                .map(|jump| said(&jump.line));
+            (jump, acts(&rates.rows(TRY, &[Some(BTC)])))
+        };
+        assert_eq!(after(0.0774), (None, vec![Act::Toss]));
+        assert_eq!(after(0.0740), (None, vec![]), "neither calm nor big");
+        let line = "BTC rose 10.7% in a day.\nIt costs 2,630,526 TRY.";
+        assert_eq!(after(0.0704), (Some(line.into()), vec![Act::Rise]));
+        assert_eq!(after(0.0900).1, [Act::Sink]);
+    }
+
+    #[test]
+    fn an_ai_knows_every_code() {
+        let actions = include_str!("../persona/actions.md");
+        for money in CURRENCIES.into_iter().chain([GOLD]).chain(COINS) {
+            assert!(actions.contains(money.code()), "{money:?}");
+        }
     }
 
     /// Seconds since 1970 on the evening of 23 December 2026.
@@ -574,6 +685,13 @@ mod tests {
         rates.add("2026-12-23", CURRENCIES[26], 6_000_000.0);
         let line = said(&rates.jump(CURRENCIES[26], &[Some(GOLD)], NOW).unwrap().line);
         assert!(line.lines().all(|line| line.len() <= 26), "{line}");
+        rates.add("2026-12-22", BTC, 0.05);
+        rates.add("2026-12-23", BTC, 0.0384);
+        for language in Language::ALL {
+            let jump = rates.jump(CURRENCIES[26], &[Some(BTC)], NOW).unwrap();
+            let line = Words::new(language).say(&jump.line);
+            assert!(line.lines().all(|l| l.chars().count() <= 26), "{line}");
+        }
     }
 
     #[test]

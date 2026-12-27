@@ -347,6 +347,8 @@ note-no_claude = I can't find Claude Code.
 note-asking = Asking around...
 # "data by Frankfurter" follows
 note-rates = In { $home } on { $date },
+# Coins are a day behind the others
+note-rates_coins = In { $home }, { $date }, coins { $coins },
 note-no_rates = I can't ask right now.
 note-searching = Searching...
 note-unknown_place = I don't know that place.
@@ -404,6 +406,8 @@ set-rates_in = Your currency
 set-first_rate = First
 set-second_rate = Second
 set-third_rate = Third
+set-fourth_rate = Fourth
+set-fifth_rate = Fifth
 set-tells_rates = Tell me about big changes
 set-chats = Chat with Claude
 # How Peeko is in a chat
@@ -635,7 +639,7 @@ page-about_weather = I ask for the weather on the internet. All I send is the ci
 page-line_agents = They work, I watch.
 page-about_agents = I look at Claude's sessions, its limits and whether its last reply is a question. I keep and send none of it.
 page-line_rates = Heads or tails?
-page-about_rates = I ask for the daily reference rates of central banks on the internet. Shops and banks ask other prices. In a chat I convert money for you.
+page-about_rates = I ask for reference rates on the internet, for some coins too. They come once a day and are never live. Shops, banks and exchanges ask other prices. In a chat I convert money for you.
 page-line_chat = Shall we talk?
 page-about_chat = What you write, the time, how your computer is doing, the weather, the rates and your alarms and timers go to Claude. So do my notes, if I take any. Your Claude account pays for the answers.
 page-line_personality = Who should I be in a chat?
@@ -669,7 +673,7 @@ page-more_tells_waiting = It needs your answer to go on
 page-more_tells_limits = It runs low or starts anew
 page-more_tells_done = If it took at least this long
 page-more_rates_in = Without one I never ask for rates
-page-more_tells_rates = A rate moved at least 2% in a day
+page-more_tells_rates = A rate moved at least 2% in a day, a coin 7%
 
 # Everything else in the window
 page-rates_to_show = Rates to show

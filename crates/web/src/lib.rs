@@ -14,7 +14,9 @@ const LONGEST_POST: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug)]
 pub enum Error {
-    /// No connection, or the service refused.
+    /// The service is there, but does not answer this question. The number is that of HTTP.
+    Refused(u16),
+    /// No connection.
     Unreachable(Box<ureq::Error>),
     /// The answer makes no sense.
     Unclear,
@@ -23,6 +25,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            Error::Refused(status) => write!(f, "refused with status {status}"),
             Error::Unreachable(error) => write!(f, "{error}"),
             Error::Unclear => write!(f, "unexpected answer"),
         }
@@ -40,8 +43,19 @@ fn config(patience: Duration) -> ConfigBuilder<AgentScope> {
 
 /// Blocks until the answer is there.
 pub fn get(url: &str, query: &[(&str, &str)]) -> Result<String, Error> {
-    let unreachable = |error| Error::Unreachable(Box::new(error));
-    let agent = config(TIMEOUT).build().new_agent();
+    ask(config(TIMEOUT), url, query)
+}
+
+fn ask(
+    config: ConfigBuilder<AgentScope>,
+    url: &str,
+    query: &[(&str, &str)],
+) -> Result<String, Error> {
+    let unreachable = |error| match error {
+        ureq::Error::StatusCode(status) => Error::Refused(status),
+        error => Error::Unreachable(Box::new(error)),
+    };
+    let agent = config.build().new_agent();
     let request = agent.get(url).query_pairs(query.iter().copied());
     let mut response = request.call().map_err(unreachable)?;
     let body = response.body_mut().with_config().limit(LONGEST);
@@ -110,7 +124,7 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             let mut asked = String::new();
             let mut part = [0; 1024];
-            while !asked.ends_with('}') {
+            while !asked.ends_with('}') && !asked.ends_with("\r\n\r\n") {
                 let read = stream.read(&mut part).unwrap();
                 asked.push_str(std::str::from_utf8(&part[..read]).unwrap());
             }
@@ -124,6 +138,15 @@ mod tests {
     }
 
     const SOON: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn a_question_that_is_refused_is_not_a_missing_connection() {
+        let answer = "HTTP/1.1 422 Unprocessable\r\ncontent-length: 2\r\n\r\n{}";
+        let (url, asked) = server(Some(answer));
+        let refused = ask(local(SOON), &url, &[("quotes", "BTC,TRY")]);
+        assert!(matches!(refused, Err(Error::Refused(422))), "{refused:?}");
+        assert!(asked.join().unwrap().starts_with("GET /?quotes=BTC"));
+    }
 
     #[test]
     fn a_refusal_keeps_its_reason() {

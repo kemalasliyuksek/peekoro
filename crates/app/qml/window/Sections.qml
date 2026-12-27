@@ -393,6 +393,16 @@ Item {
                 key: "third_rate"
                 kind: "dropdown"
                 live: App.pet.ratesShown
+            }
+            OptionLine {
+                key: "fourth_rate"
+                kind: "dropdown"
+                live: App.pet.ratesShown
+            }
+            OptionLine {
+                key: "fifth_rate"
+                kind: "dropdown"
+                live: App.pet.ratesShown
                 last: true
             }
         }

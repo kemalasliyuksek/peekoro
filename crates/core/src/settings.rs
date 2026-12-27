@@ -8,7 +8,7 @@ use std::time::Duration;
 use crate::chat::{Personality, STEP};
 use crate::layout::{Layout, Page, TABS};
 use crate::placement::DEFAULT_ANCHOR;
-use crate::rates::{CURRENCIES, EUR, GOLD, Money, USD};
+use crate::rates::{COINS, CURRENCIES, EUR, GOLD, Money, USD};
 use crate::words::{Language, Text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -317,7 +317,7 @@ const DONE: &Choices<Done> = &[
     (Done::Medium, "medium", "value-medium"),
     (Done::Long, "long", "value-long"),
 ];
-/// The number is `rates::BIG`.
+/// The numbers are `rates::BIG` and `rates::BIG_FOR_COIN`.
 const RATES: &Choices<bool> = &[
     (false, "false", "value-nothing"),
     (true, "true", "value-big_change"),
@@ -354,10 +354,13 @@ fn names<T>(choices: &Choices<T>) -> Vec<String> {
 
 const NO_MONEY: &str = "none";
 
-fn moneys(gold: bool) -> Vec<String> {
+fn moneys(own: bool) -> Vec<String> {
     let mut all = vec![NO_MONEY.into()];
     all.extend(CURRENCIES.map(|money| money.code().into()));
-    all.extend(gold.then(|| GOLD.code().into()));
+    if !own {
+        all.push(GOLD.code().into());
+        all.extend(COINS.map(|money| money.code().into()));
+    }
     all
 }
 
@@ -443,10 +446,12 @@ pub enum Setting {
     WearsFace,
     WearsNeck,
     ControlsComputer,
+    FourthRate,
+    FifthRate,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 40] = [
+    pub const ALL: [Setting; 42] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -487,6 +492,8 @@ impl Setting {
         Setting::WearsFace,
         Setting::WearsNeck,
         Setting::ControlsComputer,
+        Setting::FourthRate,
+        Setting::FifthRate,
     ];
 
     /// Its name in the file.
@@ -532,6 +539,8 @@ impl Setting {
             Setting::WearsFace => "wears_face",
             Setting::WearsNeck => "wears_neck",
             Setting::ControlsComputer => "controls_computer",
+            Setting::FourthRate => "fourth_rate",
+            Setting::FifthRate => "fifth_rate",
         }
     }
 
@@ -577,6 +586,8 @@ impl Setting {
             Setting::WearsFace => "set-wears_face",
             Setting::WearsNeck => "set-wears_neck",
             Setting::ControlsComputer => "set-controls_computer",
+            Setting::FourthRate => "set-fourth_rate",
+            Setting::FifthRate => "set-fifth_rate",
         })
     }
 
@@ -596,8 +607,12 @@ impl Setting {
             Setting::Language => languages(),
             Setting::CpuLimit | Setting::GpuLimit => LIMIT.values(),
             Setting::TellsDone => names(DONE),
-            Setting::RatesIn => moneys(false),
-            Setting::FirstRate | Setting::SecondRate | Setting::ThirdRate => moneys(true),
+            Setting::RatesIn => moneys(true),
+            Setting::FirstRate
+            | Setting::SecondRate
+            | Setting::ThirdRate
+            | Setting::FourthRate
+            | Setting::FifthRate => moneys(false),
             Setting::TellsRates => names(RATES),
             Setting::Smarts
             | Setting::Humor
@@ -655,7 +670,7 @@ pub struct Settings {
     /// The user's own money. Without it there are no exchange rates.
     pub rates_in: Option<Money>,
     /// What they show the price of.
-    pub rates: [Option<Money>; 3],
+    pub rates: [Option<Money>; 5],
     /// Whether it comes out by itself when one of them changed a lot.
     pub tells_rates: bool,
     /// Whether the user can chat with Peeko, which asks Claude.
@@ -710,7 +725,7 @@ impl Default for Settings {
             tells_limits: true,
             tells_done: Done::Short,
             rates_in: None,
-            rates: [Some(USD), Some(EUR), Some(GOLD)],
+            rates: [Some(USD), Some(EUR), Some(GOLD), None, None],
             tells_rates: true,
             chats: false,
             personality: Personality::default(),
@@ -844,6 +859,8 @@ impl Settings {
             Setting::FirstRate => shown_money(self.rates[0]),
             Setting::SecondRate => shown_money(self.rates[1]),
             Setting::ThirdRate => shown_money(self.rates[2]),
+            Setting::FourthRate => shown_money(self.rates[3]),
+            Setting::FifthRate => shown_money(self.rates[4]),
             Setting::TellsRates => Text::new(RATES[find(RATES, self.tells_rates)].2),
             Setting::Chats => Text::new(SWITCH[find(SWITCH, self.chats)].2),
             Setting::Smarts => shown_percent(self.personality.smarts),
@@ -960,11 +977,13 @@ impl Settings {
             Setting::TellsDone => put(&mut self.tells_done, read(DONE, value)),
             Setting::RatesIn => put(
                 &mut self.rates_in,
-                read_money(value).filter(|money| *money != Some(GOLD)),
+                read_money(value).filter(|money| money.is_none_or(Money::is_currency)),
             ),
             Setting::FirstRate => put(&mut self.rates[0], read_money(value)),
             Setting::SecondRate => put(&mut self.rates[1], read_money(value)),
             Setting::ThirdRate => put(&mut self.rates[2], read_money(value)),
+            Setting::FourthRate => put(&mut self.rates[3], read_money(value)),
+            Setting::FifthRate => put(&mut self.rates[4], read_money(value)),
             Setting::TellsRates => put(&mut self.tells_rates, read(RATES, value)),
             Setting::Chats => put(&mut self.chats, read(SWITCH, value)),
             Setting::Smarts => put(&mut self.personality.smarts, read_trait(value)),
@@ -1024,6 +1043,8 @@ impl Settings {
             Setting::FirstRate => written_money(self.rates[0]),
             Setting::SecondRate => written_money(self.rates[1]),
             Setting::ThirdRate => written_money(self.rates[2]),
+            Setting::FourthRate => written_money(self.rates[3]),
+            Setting::FifthRate => written_money(self.rates[4]),
             Setting::TellsRates => RATES[find(RATES, self.tells_rates)].1.into(),
             Setting::Chats => self.chats.to_string(),
             Setting::Smarts => self.personality.smarts.to_string(),
@@ -1274,15 +1295,19 @@ mod tests {
     }
 
     #[test]
-    fn the_own_money_is_never_gold() {
+    fn the_own_money_is_never_gold_or_a_coin() {
         let mut settings = Settings::default();
         for _ in 0..CURRENCIES.len() + 1 {
             settings.step(Setting::RatesIn, false);
-            assert_ne!(settings.rates_in, Some(GOLD));
+            assert!(settings.rates_in.is_none_or(Money::is_currency));
         }
         assert_eq!(settings, Settings::default(), "once around");
         settings.step(Setting::FirstRate, false);
         assert_eq!(Settings::parse("rates_in = \"XAU\"").rates_in, None);
+        assert_eq!(Settings::parse("rates_in = \"BTC\"").rates_in, None);
+        let coin = Settings::parse("fifth_rate = \"BTC\"");
+        assert_eq!(coin.rates[4], Some(COINS[0]));
+        assert_eq!(coin.rates[..3], Settings::default().rates[..3]);
         assert_eq!(Settings::parse("first_rate = \"none\"").rates[0], None);
         assert_eq!(Settings::parse("first_rate = \"XXX\"").rates[0], Some(USD));
     }

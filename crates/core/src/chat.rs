@@ -198,6 +198,9 @@ impl Sight<'_> {
         for row in self.rates {
             let name = format!("{}, daily reference rate", words.say(&row.money.name()));
             let mut facts = vec![format!("costs {}", words.say(&row.price))];
+            if self.exchange.is_some_and(|(day, _)| day != row.day) {
+                facts.push(format!("of {}", written_day(row.day)));
+            }
             if let Some(change) = row.change {
                 facts.push(format!("{change:+.2}% since the day before"));
             }
@@ -864,6 +867,7 @@ mod tests {
         };
         let row = |money, price, change| Row {
             money,
+            day: (2026, 12, 23),
             price: Text::new("price").number("n", price),
             change,
             graph: Vec::new(),

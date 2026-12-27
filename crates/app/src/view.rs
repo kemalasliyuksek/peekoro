@@ -2635,10 +2635,8 @@ impl ffi::PetView {
         );
         if let Some(home) = settings.rates_in {
             let rows = self.rates.rows(home, &settings.rates);
-            let note = match self.rates.day() {
-                Some(day) => Text::new("note-rates")
-                    .text("home", home.name())
-                    .text("date", day),
+            let note = match self.rates.note(home, &rows) {
+                Some(note) => note,
                 None if self.rates_missing => Text::new("note-no_rates"),
                 None => Text::new("note-asking"),
             };
