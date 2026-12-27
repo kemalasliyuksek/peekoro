@@ -37,9 +37,7 @@ Item {
         const offer = pet.chatOffer;
         if (offer === "hints") {
             list.push([words.hint_computer, "ask"]);
-            if (pet.sky !== "")
-                list.push([words.hint_outside, "ask"]);
-            list.push([words.hint_day, "ask"]);
+            list.push([words.hint_act, "ask"]);
         } else if (offer === "retry") {
             list.push([words.retry, "again"]);
         } else if (offer === "new_key") {
@@ -208,8 +206,20 @@ Item {
     readonly property int leadHeight: 19
     readonly property int leadGap: 14
 
+    /// A button of its own above the bubble, so that nothing but words stands where one writes.
+    /// Without a key there is nothing to write, and the button takes that place.
+    readonly property bool apart: !keyless
+    readonly property real chip: whole(leadHeight + 4 * p)
+    readonly property real chipGap: 2 * p
+
+    function marked(lead) {
+        return !apart || lead.to === "memory";
+    }
+
     function leadWidth(lead) {
-        return Math.ceil(letters.advanceWidth(lead.text)) + 5 * fine + 8;
+        const mark = marked(lead) ? 5 * fine + 6 : 0;
+        const words = Math.ceil(letters.advanceWidth(lead.text)) + 2 + mark;
+        return apart ? whole(words + 8 * p) : words;
     }
 
     /// How tall and how wide the row of offers is, which may need several lines.
@@ -224,9 +234,9 @@ Item {
                 x = 0;
             }
             widest = Math.max(widest, x + next);
-            x += next + leadGap;
+            x += next + (apart ? chipGap : leadGap);
         }
-        return Qt.size(widest, rows * leadHeight);
+        return Qt.size(widest, rows * (apart ? chip + chipGap : leadHeight));
     }
 
     function whole(length) {
@@ -236,20 +246,24 @@ Item {
     /// Its height if a line of the bubbles may be `most` long.
     function tallAt(most) {
         const inside = most + 10 * p;
-        return whole(Math.max(15 * p, wordsAt(inside - beside) + offersAt(inside - 10 * p).height + around));
+        const words = wordsAt(inside - beside);
+        if (apart)
+            return whole(Math.max(15 * p, words + around)) + offersAt(inside).height;
+        return whole(Math.max(15 * p, words + offersAt(inside - 10 * p).height + around));
     }
 
     function fit(most, tallest) {
         const inside = most + 10 * p;
-        const row = offersAt(inside - 10 * p);
+        const row = offersAt(apart ? inside : inside - 10 * p);
         const line = wordsAt(1e6);
         const natural = Math.ceil(ruler.implicitWidth) + 2 + beside;
-        wide = whole(Math.max(90 * p, Math.min(inside, Math.max(natural, row.width + 10 * p + 2))));
+        wide = whole(Math.max(90 * p, Math.min(inside, Math.max(natural, row.width + (apart ? 0 : 10 * p + 2)))));
         // Whatever does not even fit then can be scrolled with the caret
         const left = Math.max(1, Math.floor((tallest - around - row.height) / Math.max(1, line)));
-        lead = row.height;
+        lead = apart ? 0 : row.height;
+        above = apart ? row.height : 0;
         page = Math.min(wordsAt(wide - beside), left * line);
-        tall = whole(Math.max(15 * p, page + row.height + around));
+        tall = whole(Math.max(15 * p, page + lead + around));
         written = shortened(wide - beside);
     }
 
@@ -263,8 +277,9 @@ Item {
 
     property real wide: 90 * p
     property real tall: 15 * p
-    /// Room for the offers.
+    /// Room for the offers inside the bubble, and above it.
     property real lead: 0
+    property real above: 0
     /// Room for what is written.
     property real page: 0
     /// What stands there.
@@ -280,9 +295,12 @@ Item {
     Growing on wide {}
     Growing on tall {}
     Growing on lead {}
+    Growing on above {}
 
     width: whole(wide)
-    height: whole(tall)
+    readonly property real body: whole(tall)
+
+    height: body + above
     x: edge - width
     y: foot - height
     opacity: shown && pet.talking && !pet.held ? 1 : 0
@@ -293,7 +311,9 @@ Item {
     }
 
     Stepped {
-        anchors.fill: parent
+        y: asking.above
+        width: parent.width
+        height: asking.body
         step: asking.p
         steps: 2
         thick: asking.p
@@ -309,14 +329,18 @@ Item {
         rim: App.mineLine
     }
     MouseArea {
-        anchors.fill: parent
+        id: field
+
+        y: asking.above
+        width: parent.width
+        height: asking.body
         enabled: asking.shown && asking.pet.talking && !asking.keyless
         cursorShape: enabled ? Qt.IBeamCursor : Qt.ArrowCursor
         onClicked: mouse => {
             if (!asking.typing)
                 asking.startTyping();
             else if (asking.content !== "")
-                asking.input.cursorPosition = paper.positionAt(mouse.x - sheet.x - paper.x, mouse.y - sheet.y - paper.y);
+                asking.input.cursorPosition = paper.positionAt(mouse.x - sheet.x - paper.x, mouse.y + field.y - sheet.y - paper.y);
         }
 
         Accessible.role: Accessible.EditableText
@@ -327,11 +351,11 @@ Item {
 
         /// For the caret in front of the first letter.
         readonly property int before: 3
-        readonly property real margin: (asking.height - asking.lead - asking.page) / 2
+        readonly property real margin: (asking.body - asking.lead - asking.page) / 2
 
         x: 5 * asking.p - before
         // The offers are above, so that the line that is written stays where it is
-        y: margin + asking.lead
+        y: asking.above + margin + asking.lead
         width: asking.width - asking.beside + before
         height: asking.page
         clip: true
@@ -402,10 +426,12 @@ Item {
     Flow {
         id: leads
 
-        x: 5 * asking.p
-        y: sheet.margin
         // Each offer brings the gap to the next one
-        width: asking.width - 10 * asking.p + asking.leadGap
+        readonly property real gap: asking.apart ? asking.chipGap : asking.leadGap
+
+        x: asking.apart ? 0 : 5 * asking.p
+        y: asking.apart ? 0 : sheet.margin
+        width: asking.width - 2 * x + gap
         spacing: 0
 
         Repeater {
@@ -416,8 +442,10 @@ Item {
 
                 required property var modelData
 
-                width: asking.leadWidth(modelData) + asking.leadGap
-                height: asking.leadHeight
+                readonly property real wide: asking.leadWidth(modelData)
+
+                width: wide + leads.gap
+                height: asking.apart ? asking.chip + asking.chipGap : asking.leadHeight
                 enabled: asking.shown && asking.pet.talking && leads.opacity === 1
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
@@ -436,22 +464,41 @@ Item {
                 Accessible.name: modelData.text
                 Accessible.onPressAction: push()
 
+                Stepped {
+                    visible: asking.apart
+                    width: offer.wide
+                    height: asking.chip
+                    step: asking.p
+                    thick: asking.p
+                    tint: App.mine
+                    // Quieter than the bubble, until the pointer is on it
+                    rim: offer.containsMouse ? App.mineLine : App.mine
+
+                    Behavior on rim {
+                        enabled: App.settled
+                        ColorAnimation {
+                            duration: 120
+                        }
+                    }
+                }
                 PixelPicture {
-                    y: Math.round((17 - height) / 2)
+                    visible: asking.marked(offer.modelData)
+                    x: asking.apart ? 4 * asking.p : 0
+                    y: Math.round(((asking.apart ? asking.chip : 17) - height) / 2)
                     cell: asking.fine
                     // A bookmark, empty once something is forgotten
                     picture: offer.modelData.to !== "memory" ? ["#..", ".#.", "..#", ".#.", "#.."] : offer.modelData.text === asking.words.noted ? ["#####", "#####", "#####", "#####", "#####", "##.##", "#...#"] : ["#####", "#...#", "#...#", "#...#", "#.#.#", "##.##", "#...#"]
                     tint: App.mineSoft
                 }
                 Text {
-                    x: 5 * asking.fine + 6
-                    height: 17
+                    x: (asking.apart ? 4 * asking.p : 0) + (asking.marked(offer.modelData) ? 5 * asking.fine + 6 : 0)
+                    height: asking.apart ? asking.chip : 17
                     verticalAlignment: Text.AlignVCenter
                     text: offer.modelData.text
                     textFormat: Text.PlainText
                     font.pixelSize: letters.font.pixelSize
                     font.weight: letters.font.weight
-                    font.underline: offer.containsMouse
+                    font.underline: offer.containsMouse && !asking.apart
                     color: App.mineInk
                 }
             }

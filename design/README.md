@@ -141,7 +141,7 @@ Its pages are pictures at the top left: a screen, the robot fish, the coin and a
 
 The panel opens as small as it can. Only the weather page is taller: now, the next 24 hours in steps of three, today in detail, and seven days. The panel grows once that page is chosen, and where the screen ends too soon Peeko moves up with it. The next time it opens with the first page again. The link to the source stands at the very bottom of the page and nowhere else in the panel.
 
-In a chat the user has a bubble of their own above Peeko's, in a dark colour nobody takes for Peeko's, with a smaller tail on the left. Both grow upwards. Once they no longer fit below the top of the screen their lines get longer, to the left, and only as much as needed.
+In a chat the user has a bubble of their own above Peeko's, in a dark colour nobody takes for Peeko's, with a smaller tail on the left. What can be pressed there (two questions to begin with, trying again) stands above that bubble as small buttons without a rim, in one row, and goes once something is written: inside the bubble it looked like a part of the text. Both grow upwards. Once they no longer fit below the top of the screen their lines get longer, to the left, and only as much as needed.
 
 ## Cards and the time at the edge
 

@@ -495,8 +495,7 @@ page-write = Write to Peeko
 page-send = Send
 # Questions to begin with. They are sent as they stand here.
 page-hint_computer = How is my computer?
-page-hint_outside = How is it outside?
-page-hint_day = What did you do today?
+page-hint_act = Do a flip!
 page-retry = Try again
 page-add_key = Add a key
 page-new_key = Change the key
