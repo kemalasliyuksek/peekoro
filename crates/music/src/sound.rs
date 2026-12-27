@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::process::{Command, Stdio};
 
+use peekoro_core::control::{Level, Refusal};
 use peekoro_core::music::{Press, Sound};
 use serde::Deserialize;
 
@@ -110,6 +111,39 @@ pub fn change(streams: &[Stream], press: Press) {
     }
 }
 
+/// Where everything is heard that has no place of its own.
+const COMPUTER: &str = "@DEFAULT_SINK@";
+
+fn ask(arguments: &[&str]) -> Result<Vec<u8>, Refusal> {
+    pactl(arguments).ok_or_else(|| Refusal::Cannot("no sound server".into()))
+}
+
+/// The loudest channel of what `pactl get-sink-volume` says.
+fn loudest(told: &str) -> Option<u8> {
+    let words = told.split_whitespace();
+    let percents = words.filter_map(|word| word.strip_suffix('%')?.parse::<u32>().ok());
+    percents.max().map(|percent| percent.min(255) as u8)
+}
+
+/// The volume of the computer, not of one app. Whoever asks for a volume wants to hear it.
+pub fn turn_computer(level: Level) -> Result<(), Refusal> {
+    let told = ask(&["get-sink-volume", COMPUTER])?;
+    let now = loudest(&String::from_utf8_lossy(&told));
+    let now = now.ok_or_else(|| Refusal::Cannot("no volume".into()))?;
+    let then = level.from(now, 0);
+    if then != now {
+        ask(&["set-sink-volume", COMPUTER, &format!("{then}%")])?;
+    }
+    if level == Level::Down {
+        return Ok(());
+    }
+    mute_computer(false)
+}
+
+pub fn mute_computer(on: bool) -> Result<(), Refusal> {
+    ask(&["set-sink-mute", COMPUTER, if on { "1" } else { "0" }]).map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +156,14 @@ mod tests {
         {"index": 70, "mute": true, "volume": {"mono": {"value_percent": "130%"}},
          "properties": {"application.name": "spotify"}}
     ]"#;
+
+    #[test]
+    fn reads_how_loud_the_computer_is() {
+        let told = "Volume: front-left: 13107 /  20% / -41,94 dB,   front-right: 19661 /  30% / \
+            -31,37 dB\n        balance 0,00";
+        assert_eq!(loudest(told), Some(30));
+        assert_eq!(loudest("Volume: (invalid)"), None);
+    }
 
     #[test]
     fn reads_how_loud_an_app_is() {

@@ -6,6 +6,7 @@ use std::{fmt, thread};
 
 use peekoro_core::acts::{self, SHOWS};
 use peekoro_core::chat::{Question, Reply, Speaker, Trouble, tidy};
+use peekoro_core::control::{Deed, Level, PRESSES};
 use peekoro_core::music::{ORDERS, Order};
 use peekoro_core::rates::Conversion;
 use peekoro_core::research::{Finding, Inquiry, MOST_SEARCHES, Source};
@@ -347,6 +348,16 @@ fn schema(remembers: bool) -> Value {
             )],
         ),
         action("volume", &[("percent", &number)]),
+        action(
+            "computer",
+            &[(
+                "press",
+                &one_of(PRESSES.iter().map(|(name, _)| *name).collect()),
+            )],
+        ),
+        action("quiet", &[("minutes", &number)]),
+        action("brightness", &[("percent", &number)]),
+        action("loudness", &[("percent", &number)]),
         action("wear", &[("thing", &one_of(Restyle::things()))]),
         action("take_off", &[("place", &one_of(Restyle::places()))]),
         action("colour", &[("to", &one_of(Restyle::colours()))]),
@@ -420,6 +431,18 @@ enum Action {
     Volume {
         percent: i64,
     },
+    Computer {
+        press: String,
+    },
+    Quiet {
+        minutes: i64,
+    },
+    Brightness {
+        percent: i64,
+    },
+    Loudness {
+        percent: i64,
+    },
     Wear {
         thing: String,
     },
@@ -476,6 +499,23 @@ impl Action {
             }
             Action::Volume { percent } => {
                 reply.orders.push(Order::Volume(percent));
+                return Some(());
+            }
+            Action::Computer { press } => {
+                let &(_, deed) = PRESSES.iter().find(|(name, _)| *name == press)?;
+                reply.deeds.push(deed);
+                return Some(());
+            }
+            Action::Quiet { minutes } => {
+                reply.deeds.push(Deed::Quiet(minutes));
+                return Some(());
+            }
+            Action::Brightness { percent } => {
+                reply.deeds.push(Deed::Brightness(Level::At(percent)));
+                return Some(());
+            }
+            Action::Loudness { percent } => {
+                reply.deeds.push(Deed::Volume(Level::At(percent)));
                 return Some(());
             }
             Action::TakeOff { place } => {
@@ -817,7 +857,7 @@ mod tests {
     }
 
     #[test]
-    fn takes_music_and_looks_out_of_the_answer() {
+    fn takes_music_looks_and_the_computer_out_of_the_answer() {
         let told = |actions: Value| {
             let text = json!({"act": "none", "actions": actions, "answer": "Hop!"}).to_string();
             let body =
@@ -832,6 +872,10 @@ mod tests {
             {"action": "wear", "thing": "crown"},
             {"action": "take_off", "place": "neck"},
             {"action": "colour", "to": "mint"},
+            {"action": "computer", "press": "lock"},
+            {"action": "quiet", "minutes": 60},
+            {"action": "brightness", "percent": 40},
+            {"action": "loudness", "percent": 20},
         ]));
         let reply = reply.unwrap();
         assert_eq!(reply.orders, [Order::Next, Order::Volume(30)]);
@@ -841,12 +885,20 @@ mod tests {
             Restyle::colour("mint").unwrap(),
         ];
         assert_eq!(reply.changes, changes);
+        let deeds = [
+            Deed::Lock,
+            Deed::Quiet(60),
+            Deed::Brightness(Level::At(40)),
+            Deed::Volume(Level::At(20)),
+        ];
+        assert_eq!(reply.deeds, deeds);
         for other in [
             json!({"action": "music", "press": "stop"}),
             json!({"action": "wear", "thing": "none"}),
             json!({"action": "take_off", "place": "wears_head"}),
             json!({"action": "theme", "to": "mint"}),
             json!({"action": "budget", "to": "none"}),
+            json!({"action": "computer", "press": "shutdown"}),
         ] {
             assert_eq!(told(json!([other])), Err(Trouble::Lost), "{other}");
         }

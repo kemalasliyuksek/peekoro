@@ -1,11 +1,49 @@
 //! Reads the computer's state: temperatures at any time, everything while someone is looking.
 
 #[cfg(target_os = "linux")]
+pub mod control;
+#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(any(target_os = "linux", windows))]
 mod nvidia;
 #[cfg(target_os = "linux")]
 pub mod user;
+
+/// Whether anything in `control` can be done on this system yet.
+pub const CONTROLS: bool = cfg!(target_os = "linux");
+
+#[cfg(not(target_os = "linux"))]
+pub mod control {
+    use peekoro_core::control::{Level, Refusal};
+
+    fn nothing<T>() -> Result<T, Refusal> {
+        Err(Refusal::Cannot("unknown on this system".into()))
+    }
+
+    pub fn lock() -> Result<(), Refusal> {
+        nothing()
+    }
+
+    pub fn capture() -> Result<(), Refusal> {
+        nothing()
+    }
+
+    pub fn brighten(_: Level) -> Result<(), Refusal> {
+        nothing()
+    }
+
+    pub struct Quiet;
+
+    impl Quiet {
+        pub fn begin(_: &str) -> Result<Self, Refusal> {
+            nothing()
+        }
+
+        pub fn end(_: Option<Self>) -> Result<(), Refusal> {
+            nothing()
+        }
+    }
+}
 
 /// Nobody says it elsewhere yet.
 #[cfg(not(target_os = "linux"))]

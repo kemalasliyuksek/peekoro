@@ -7,6 +7,8 @@ mod linux;
 mod sound;
 #[cfg(target_os = "linux")]
 pub use linux::{Players, Signals};
+#[cfg(target_os = "linux")]
+pub use sound::{mute_computer, turn_computer};
 
 /// Whether it can be done on this system yet.
 pub const SUPPORTED: bool = cfg!(target_os = "linux");
@@ -16,6 +18,7 @@ mod nowhere {
     use std::io;
     use std::iter::Empty;
 
+    use peekoro_core::control::{Level, Refusal};
     use peekoro_core::music::{Player, Press};
 
     pub type Signals = Empty<()>;
@@ -34,6 +37,14 @@ mod nowhere {
 
         pub fn close(self) {}
     }
+
+    pub fn turn_computer(_: Level) -> Result<(), Refusal> {
+        Err(Refusal::Cannot("unknown on this system".into()))
+    }
+
+    pub fn mute_computer(_: bool) -> Result<(), Refusal> {
+        Err(Refusal::Cannot("unknown on this system".into()))
+    }
 }
 #[cfg(not(target_os = "linux"))]
-pub use nowhere::{Players, Signals};
+pub use nowhere::{Players, Signals, mute_computer, turn_computer};

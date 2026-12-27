@@ -73,6 +73,7 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
             usage: true,
             acts: true,
             music: true,
+            computer: true,
             looks: &looks,
             ..Sight::default()
         };
@@ -92,8 +93,9 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
                 if let Some(act) = reply.act {
                     println!("Does: {}", act.name());
                 }
-                if !(reply.orders.is_empty() && reply.changes.is_empty()) {
-                    println!("{:?} {:?}", reply.orders, reply.changes);
+                let deeds = &reply.deeds;
+                if !(reply.orders.is_empty() && reply.changes.is_empty() && deeds.is_empty()) {
+                    println!("{:?} {:?} {deeds:?}", reply.orders, reply.changes);
                 }
                 if let Some(part) = reply.usage {
                     println!("Shows who uses the {}", part.name());

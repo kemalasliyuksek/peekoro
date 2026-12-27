@@ -17,6 +17,7 @@ use peekoro_core::apps::{App, Card, Desk, Kind, Plan, Press, Row, more, opening}
 use peekoro_core::breaks::Breaks;
 use peekoro_core::budget::{Month, Purse};
 use peekoro_core::chat::{Access, Chat, Offer, Reply, Sight, Trouble};
+use peekoro_core::control::{self, Deed, Refusal};
 use peekoro_core::layout::{Page, Piece};
 use peekoro_core::memory::{Change, Notes};
 use peekoro_core::music::{Music, Player, Press as MusicPress, State};
@@ -44,6 +45,7 @@ use crate::exchange::Exchange;
 use crate::forecasts::{Forecasts, Report};
 use crate::music::Listening;
 use crate::readings::{Reading, Readings};
+use crate::steward::Steward;
 use crate::{sound, startup, storage};
 
 /// Size of one sprite pixel, before rounding it to whole screen pixels.
@@ -282,6 +284,8 @@ pub mod ffi {
         #[qproperty(QStringList, notes, READ, NOTIFY)]
         /// Whether this system lets it open apps.
         #[qproperty(bool, apps_known, READ, CONSTANT)]
+        /// Whether the computer can be controlled on this system.
+        #[qproperty(bool, controls_known, READ, CONSTANT)]
         /// Whether it takes notes and sends them along.
         #[qproperty(bool, notes_used, READ, NOTIFY)]
         /// Says what the chat has cost this month.
@@ -617,6 +621,7 @@ pub struct PetViewRust {
     chat_change: QString,
     notes: QStringList,
     apps_known: bool,
+    controls_known: bool,
     notes_used: bool,
     spent: QString,
     timing: bool,
@@ -677,6 +682,7 @@ pub struct PetViewRust {
     limits: Vec<Limit>,
     claude_missing: bool,
     listening: Option<Listening>,
+    steward: Option<Steward>,
     /// Only while it reminds the user of breaks.
     attendance: Option<Attendance>,
     here: bool,
@@ -894,6 +900,7 @@ impl PetViewRust {
             && reply.apps.is_empty()
             && reply.usage.is_none()
             && reply.orders.is_empty()
+            && reply.deeds.is_empty()
             && reply.changes.is_empty();
         if !self.settings.searches_web || !alone {
             let line = if alone {
@@ -987,6 +994,12 @@ impl PetViewRust {
                     }
                     left.presses = Some(self.music.obey(&reply.orders, now())?);
                 }
+                if !reply.deeds.is_empty() {
+                    if self.steward.is_none() {
+                        return Err(Text::new("say-computer-off"));
+                    }
+                    left.deeds = Some((number, control::plan(&reply.deeds)?));
+                }
                 left.settings = self.restyled(&reply.changes)?;
                 let kept = self.timers.fulfil(&reply.wishes, now_millis(), &offset);
                 kept.map(|()| done).map_err(|problem| problem.text())
@@ -1022,6 +1035,7 @@ impl PetViewRust {
                     let promised = !errand.is_empty()
                         || part.is_some()
                         || !reply.orders.is_empty()
+                        || !reply.deeds.is_empty()
                         || !reply.changes.is_empty();
                     reply.instead = promised.then(|| NOT_DONE.to_owned());
                 }
@@ -1047,6 +1061,8 @@ struct Errands {
     /// The card to show.
     hung: Option<QStringList>,
     presses: Option<(Player, Vec<MusicPress>)>,
+    /// For the computer, with the number of the question.
+    deeds: Option<(u64, Vec<Deed>)>,
     settings: Option<Settings>,
 }
 
@@ -1279,6 +1295,7 @@ impl Default for PetViewRust {
             chat_change: QString::default(),
             notes: list(memory.list().iter().cloned()),
             apps_known: peekoro_apps::SUPPORTED,
+            controls_known: peekoro_system::CONTROLS,
             notes_used: settings.chats && settings.remembers,
             spent: QString::default(),
             timing: false,
@@ -1289,6 +1306,7 @@ impl Default for PetViewRust {
             breaks_known: peekoro_system::user::can_tell(),
             music_card: QStringList::default(),
             listening: None,
+            steward: None,
             attendance: None,
             here: true,
             breaks: Breaks::default(),
@@ -1665,6 +1683,14 @@ impl ffi::PetView {
         }
     }
 
+    /// The computer did not do what Peeko has said already.
+    fn leave_undone(mut self: Pin<&mut Self>, number: u64, refusal: &Refusal) {
+        let mut rust = self.as_mut().rust_mut();
+        let line = rust.language.say(&refusal.text());
+        rust.chat.correct(number, line, NOT_DONE);
+        self.publish();
+    }
+
     fn press_music(self: Pin<&mut Self>, name: &QString, value: f64) {
         let button = MusicPress::read(&name.to_string(), value);
         let player = self.music.current(now()).cloned();
@@ -1836,6 +1862,10 @@ impl ffi::PetView {
                 listening.press(player.clone(), press);
             }
         }
+        if let Some((steward, (number, deeds))) = rust.steward.as_ref().zip(left.deeds) {
+            let reason = rust.language.say(&Text::new("computer-quiet"));
+            steward.perform(number, deeds, reason);
+        }
         if let Some(settings) = left.settings {
             self.as_mut().apply(settings);
         }
@@ -1928,6 +1958,7 @@ impl ffi::PetView {
             usage: rust.measures,
             acts: rust.pet.may_perform(),
             music: rust.listening.is_some(),
+            computer: rust.steward.is_some(),
             looks: &looks,
         };
         let apps = sight.apps.then_some(rust.spoken);
@@ -2034,6 +2065,9 @@ impl ffi::PetView {
         if !settings.shows_music {
             rust.listening = None;
             rust.music = Music::default();
+        }
+        if !(settings.controls_computer && settings.chats) {
+            rust.steward = None;
         }
         if settings.break_every().is_none() {
             rust.attendance = None;
@@ -2250,6 +2284,14 @@ impl ffi::PetView {
                 let _ = thread.queue(move |view| view.listen_to(players));
             });
             self.as_mut().rust_mut().listening = Some(listening);
+        }
+        let controls = self.settings.controls_computer && self.settings.chats;
+        if self.steward.is_none() && controls && peekoro_system::CONTROLS {
+            let thread = self.qt_thread();
+            let steward = Steward::start(move |number, refusal| {
+                let _ = thread.queue(move |view| view.leave_undone(number, &refusal));
+            });
+            self.as_mut().rust_mut().steward = Some(steward);
         }
         let reminds = self.settings.break_every().is_some() && self.breaks_known;
         if self.attendance.is_none() && reminds {

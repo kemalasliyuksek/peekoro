@@ -7,6 +7,7 @@ mod music;
 mod readings;
 mod sound;
 mod startup;
+mod steward;
 mod storage;
 mod view;
 

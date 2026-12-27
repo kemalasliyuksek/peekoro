@@ -442,10 +442,11 @@ pub enum Setting {
     WearsHead,
     WearsFace,
     WearsNeck,
+    ControlsComputer,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 39] = [
+    pub const ALL: [Setting; 40] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -485,6 +486,7 @@ impl Setting {
         Setting::WearsHead,
         Setting::WearsFace,
         Setting::WearsNeck,
+        Setting::ControlsComputer,
     ];
 
     /// Its name in the file.
@@ -529,6 +531,7 @@ impl Setting {
             Setting::WearsHead => "wears_head",
             Setting::WearsFace => "wears_face",
             Setting::WearsNeck => "wears_neck",
+            Setting::ControlsComputer => "controls_computer",
         }
     }
 
@@ -573,6 +576,7 @@ impl Setting {
             Setting::WearsHead => "set-wears_head",
             Setting::WearsFace => "set-wears_face",
             Setting::WearsNeck => "set-wears_neck",
+            Setting::ControlsComputer => "set-controls_computer",
         })
     }
 
@@ -616,7 +620,8 @@ impl Setting {
             | Setting::OpensApps
             | Setting::SearchesWeb
             | Setting::ShowsMusic
-            | Setting::PlaysHidden => names(SWITCH),
+            | Setting::PlaysHidden
+            | Setting::ControlsComputer => names(SWITCH),
             Setting::OpensWith => names(OPENS),
             Setting::WearsHead => names(HEAD),
             Setting::WearsFace => names(FACE),
@@ -680,6 +685,8 @@ pub struct Settings {
     pub head: Option<Wear>,
     face: Option<Wear>,
     neck: Option<Wear>,
+    /// Whether it locks the screen, changes the volume and the like when it is asked in a chat.
+    pub controls_computer: bool,
     /// What the panel shows. Not a [`Setting`], since it has no list of choices.
     pub layout: Layout,
 }
@@ -722,6 +729,7 @@ impl Default for Settings {
             head: None,
             face: None,
             neck: None,
+            controls_computer: false,
             layout: Layout::default(),
         }
     }
@@ -856,6 +864,7 @@ impl Settings {
             Setting::WearsHead => Text::new(HEAD[find(HEAD, self.head)].2),
             Setting::WearsFace => Text::new(FACE[find(FACE, self.face)].2),
             Setting::WearsNeck => Text::new(NECK[find(NECK, self.neck)].2),
+            Setting::ControlsComputer => Text::new(SWITCH[find(SWITCH, self.controls_computer)].2),
             Setting::Breaks => {
                 let words = Text::new(BREAKS[find(BREAKS, self.breaks)].2);
                 self.breaks.into_iter().fold(words, |w, n| w.number("n", n))
@@ -978,6 +987,7 @@ impl Settings {
             Setting::WearsHead => put(&mut self.head, read(HEAD, value)),
             Setting::WearsFace => put(&mut self.face, read(FACE, value)),
             Setting::WearsNeck => put(&mut self.neck, read(NECK, value)),
+            Setting::ControlsComputer => put(&mut self.controls_computer, read(SWITCH, value)),
         }
     }
 
@@ -1035,6 +1045,7 @@ impl Settings {
             Setting::WearsHead => format!("\"{}\"", HEAD[find(HEAD, self.head)].1),
             Setting::WearsFace => format!("\"{}\"", FACE[find(FACE, self.face)].1),
             Setting::WearsNeck => format!("\"{}\"", NECK[find(NECK, self.neck)].1),
+            Setting::ControlsComputer => self.controls_computer.to_string(),
             Setting::Breaks => format!("\"{}\"", BREAKS[find(BREAKS, self.breaks)].1),
         }
     }
@@ -1291,6 +1302,7 @@ mod tests {
         let usual = Settings::default();
         let chats = usual.chats || usual.remembers || usual.opens_apps || usual.searches_web;
         let asks = usual.shows_music || usual.break_every().is_some();
+        let asks = asks || usual.controls_computer;
         assert!(!chats && !asks, "off until the user wants it");
     }
 

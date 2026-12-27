@@ -441,6 +441,13 @@ Item {
                 live: App.pet.chatShown
                 about: App.words.more_searches_web
             }
+            OptionLine {
+                key: "controls_computer"
+                kind: "toggle"
+                visible: App.pet.controlsKnown
+                live: App.pet.chatShown
+                about: App.words.more_controls_computer
+            }
             Key {}
         }
         Sources {

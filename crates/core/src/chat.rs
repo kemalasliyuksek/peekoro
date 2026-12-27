@@ -3,6 +3,7 @@
 
 use crate::acts::{Act, SHOWS};
 use crate::apps::{Card, Errand, Kind, Press};
+use crate::control::Deed;
 use crate::memory::{Change, Notes};
 use crate::music::Order;
 use crate::rates::{Conversion, Date, Money, Row, written_day};
@@ -124,6 +125,9 @@ pub struct Sight<'a> {
     /// Whether it may press the buttons of what plays. What that is, or whether there is anything,
     /// is not for an AI.
     pub music: bool,
+    /// Whether it may lock the screen, turn the volume and the like. How any of that is set now is
+    /// not for an AI.
+    pub computer: bool,
     /// How Peeko looks, from `Settings::looks`.
     pub looks: &'a str,
 }
@@ -213,6 +217,9 @@ impl Sight<'_> {
         }
         if self.music {
             lines.push("Music: you may control what plays".into());
+        }
+        if self.computer {
+            lines.push("Computer: you may control it".into());
         }
         if !self.looks.is_empty() {
             lines.push(format!("You: {}", self.looks));
@@ -369,6 +376,8 @@ pub struct Reply {
     pub act: Option<Act>,
     /// For what plays.
     pub orders: Vec<Order>,
+    /// For the computer.
+    pub deeds: Vec<Deed>,
     /// Of Peeko itself.
     pub changes: Vec<Restyle>,
     /// Stands for the text in the next questions, if that has something in it that is only for the
@@ -867,6 +876,7 @@ mod tests {
             usage: false,
             acts: true,
             music: true,
+            computer: true,
             looks: "wearing crown",
             vitals: Vitals {
                 cpu: Some(87.6),
@@ -896,6 +906,7 @@ mod tests {
             "- Integrated graphics: load 3%",
             "- Battery: 34%, not charging",
             "- Music: you may control what plays",
+            "- Computer: you may control it",
             "- You: wearing crown",
             "- Weather in the user's city: 4°C, cloudy, feels 1°, rain likely in about 30 minutes",
             "daily reference rate: costs 1,234.50, -2.31% since the day before",

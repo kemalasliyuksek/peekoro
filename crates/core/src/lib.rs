@@ -8,6 +8,7 @@ pub mod budget;
 mod carry;
 pub mod chat;
 pub mod chime;
+pub mod control;
 pub mod corners;
 mod hats;
 pub mod layout;
