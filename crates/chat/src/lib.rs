@@ -6,8 +6,10 @@ use std::{fmt, thread};
 
 use peekoro_core::acts::{self, SHOWS};
 use peekoro_core::chat::{Question, Reply, Speaker, Trouble, tidy};
+use peekoro_core::music::{ORDERS, Order};
 use peekoro_core::rates::Conversion;
 use peekoro_core::research::{Finding, Inquiry, MOST_SEARCHES, Source};
+use peekoro_core::settings::Restyle;
 use peekoro_core::timers::Wish;
 use peekoro_core::usage::Part;
 use peekoro_web::Answer;
@@ -297,6 +299,7 @@ fn form(fields: Value) -> Value {
 /// else it could ask for.
 fn schema(remembers: bool) -> Value {
     let (text, number) = (json!({"type": "string"}), json!({"type": "integer"}));
+    let one_of = |names: Vec<&str>| json!({"type": "string", "enum": names});
     let action = |name: &str, fields: &[(&str, &Value)]| {
         // An answer has its fields in the order of the schema, which is alphabetical here. The name
         // has to come first: once another field stands there, it is too late to choose the action.
@@ -336,10 +339,24 @@ fn schema(remembers: bool) -> Value {
             )],
         ),
         action("search", &[("question", &text)]),
+        action(
+            "music",
+            &[(
+                "press",
+                &one_of(ORDERS.iter().map(|(name, _)| *name).collect()),
+            )],
+        ),
+        action("volume", &[("percent", &number)]),
+        action("wear", &[("thing", &one_of(Restyle::things()))]),
+        action("take_off", &[("place", &one_of(Restyle::places()))]),
+        action("colour", &[("to", &one_of(Restyle::colours()))]),
+        action("theme", &[("to", &one_of(Restyle::themes()))]),
+        action("energy", &[("to", &one_of(Restyle::energies()))]),
     ];
-    let acts: Vec<_> = SHOWS.iter().map(|(name, _)| *name).chain([STILL]).collect();
+    let acts = SHOWS.iter().map(|(name, _)| *name).chain([STILL]).collect();
+    let acts = one_of(acts);
     let mut fields = json!({
-        "act": {"type": "string", "enum": acts},
+        "act": acts,
         "actions": {"type": "array", "items": {"anyOf": actions}},
         "answer": &text,
     });
@@ -352,7 +369,7 @@ fn schema(remembers: bool) -> Value {
 
 /// An entry of `actions` in the `schema`.
 #[derive(Deserialize)]
-#[serde(tag = "action", rename_all = "lowercase")]
+#[serde(tag = "action", rename_all = "snake_case")]
 enum Action {
     Countdown {
         seconds: i64,
@@ -397,10 +414,32 @@ enum Action {
     Search {
         question: String,
     },
+    Music {
+        press: String,
+    },
+    Volume {
+        percent: i64,
+    },
+    Wear {
+        thing: String,
+    },
+    TakeOff {
+        place: String,
+    },
+    Colour {
+        to: String,
+    },
+    Theme {
+        to: String,
+    },
+    Energy {
+        to: String,
+    },
 }
 
 impl Action {
-    fn sort_into(self, reply: &mut Reply) {
+    /// Nothing if a name in it is not one of the form.
+    fn sort_into(self, reply: &mut Reply) -> Option<()> {
         let wish = match self {
             Action::Countdown { seconds, name } => Wish::Countdown { seconds, name },
             Action::Alarm { date, time, name } => Wish::Alarm { date, time, name },
@@ -412,26 +451,57 @@ impl Action {
             Action::Remove { timer } => Wish::Remove(timer),
             Action::Convert { amount, from, to } => {
                 reply.conversions.push(Conversion { amount, from, to });
-                return;
+                return Some(());
             }
             Action::Open { app } => {
                 reply.apps.open.push(app);
-                return;
+                return Some(());
             }
             Action::Apps {} => {
                 reply.apps.list = true;
-                return;
+                return Some(());
             }
             Action::Usage { of } => {
                 reply.usage = Part::from_name(&of);
-                return;
+                return Some(());
             }
             Action::Search { question } => {
                 reply.search = Some(question);
-                return;
+                return Some(());
+            }
+            Action::Music { press } => {
+                let &(_, order) = ORDERS.iter().find(|(name, _)| *name == press)?;
+                reply.orders.push(order);
+                return Some(());
+            }
+            Action::Volume { percent } => {
+                reply.orders.push(Order::Volume(percent));
+                return Some(());
+            }
+            Action::TakeOff { place } => {
+                let bare = Restyle::take_off(&place);
+                reply.changes.extend(&bare);
+                return (!bare.is_empty()).then_some(());
+            }
+            Action::Wear { thing } => {
+                reply.changes.push(Restyle::wear(&thing)?);
+                return Some(());
+            }
+            Action::Colour { to } => {
+                reply.changes.push(Restyle::colour(&to)?);
+                return Some(());
+            }
+            Action::Theme { to } => {
+                reply.changes.push(Restyle::theme(&to)?);
+                return Some(());
+            }
+            Action::Energy { to } => {
+                reply.changes.push(Restyle::energy(&to)?);
+                return Some(());
             }
         };
         reply.wishes.push(wish);
+        Some(())
     }
 }
 
@@ -501,7 +571,7 @@ fn read(answer: &Answer, remembers: bool, spent: &mut Spent) -> Result<Reply, Er
         ..Reply::default()
     };
     for action in form.actions {
-        action.sort_into(&mut reply);
+        action.sort_into(&mut reply).ok_or_else(wrong)?;
     }
     Ok(reply)
 }
@@ -716,6 +786,69 @@ mod tests {
             r#""countdown""#,
         ] {
             assert_eq!(told(other).unwrap_err().trouble, Trouble::Lost, "{other}");
+        }
+    }
+
+    /// Whatever stands in the form has to be explained, or Claude guesses what it is for.
+    #[test]
+    fn every_action_and_every_name_in_it_is_explained() {
+        let character = question(&Talk::default()).character;
+        let schema = schema(true);
+        let actions = &schema["properties"]["actions"]["items"]["anyOf"];
+        for action in actions.as_array().unwrap() {
+            let fields = action["properties"].as_object().unwrap();
+            let name = fields["action"]["const"].as_str().unwrap();
+            let line = character.lines().find(|line| {
+                let names = line
+                    .strip_prefix("- ")
+                    .and_then(|line| line.split_once(": "));
+                names.is_some_and(|(names, _)| names.split(", ").any(|known| known == name))
+            });
+            let line = line.unwrap_or_else(|| panic!("{name}"));
+            let names = fields.values().filter_map(|field| field["enum"].as_array());
+            for value in names.flatten().filter_map(Value::as_str) {
+                let known = |c: char| !(c.is_ascii_alphanumeric() || c == '_');
+                assert!(
+                    line.split(known).any(|word| word == value),
+                    "{name} {value}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn takes_music_and_looks_out_of_the_answer() {
+        let told = |actions: Value| {
+            let text = json!({"act": "none", "actions": actions, "answer": "Hop!"}).to_string();
+            let body =
+                json!({"content": [{"type": "text", "text": text}], "stop_reason": "end_turn"});
+            let body = body.to_string();
+            let answer = Answer { status: 200, body };
+            read(&answer, false, &mut Spent::default()).map_err(|error| error.trouble)
+        };
+        let reply = told(json!([
+            {"action": "music", "press": "next"},
+            {"action": "volume", "percent": 30},
+            {"action": "wear", "thing": "crown"},
+            {"action": "take_off", "place": "neck"},
+            {"action": "colour", "to": "mint"},
+        ]));
+        let reply = reply.unwrap();
+        assert_eq!(reply.orders, [Order::Next, Order::Volume(30)]);
+        let changes = [
+            Restyle::wear("crown").unwrap(),
+            Restyle::take_off("neck")[0],
+            Restyle::colour("mint").unwrap(),
+        ];
+        assert_eq!(reply.changes, changes);
+        for other in [
+            json!({"action": "music", "press": "stop"}),
+            json!({"action": "wear", "thing": "none"}),
+            json!({"action": "take_off", "place": "wears_head"}),
+            json!({"action": "theme", "to": "mint"}),
+            json!({"action": "budget", "to": "none"}),
+        ] {
+            assert_eq!(told(json!([other])), Err(Trouble::Lost), "{other}");
         }
     }
 

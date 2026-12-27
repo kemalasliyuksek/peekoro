@@ -124,6 +124,8 @@ impl Players {
         let plain = |method| self.0.call_method(to, PATH, Some(PLAYER), method, &());
         let _ = match press {
             Press::Hold => plain("PlayPause"),
+            Press::Pause => plain("Pause"),
+            Press::Play => plain("Play"),
             Press::Next => plain("Next"),
             Press::Previous => plain("Previous"),
             Press::Skip(seconds) => {

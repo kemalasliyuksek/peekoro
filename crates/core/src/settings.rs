@@ -106,6 +106,87 @@ impl Wear {
     }
 }
 
+/// One change of how Peeko looks and how lively it is, asked for in a chat. There is no way to make
+/// one of anything else: what costs money or concerns what the user keeps to themselves is changed
+/// by hand only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Restyle(Setting, &'static str);
+
+const PLACES: [(&str, Setting, &Choices<Option<Wear>>); 3] = [
+    ("head", Setting::WearsHead, HEAD),
+    ("face", Setting::WearsFace, FACE),
+    ("neck", Setting::WearsNeck, NECK),
+];
+const BARE: &str = "none";
+/// Every place at once.
+const EVERYWHERE: &str = "all";
+
+fn things() -> impl Iterator<Item = (Setting, Wear, &'static str)> {
+    PLACES.into_iter().flat_map(|(_, setting, things)| {
+        let named = things.iter().map(move |thing| (setting, thing.0, thing.1));
+        named.filter_map(|(setting, thing, name)| Some((setting, thing?, name)))
+    })
+}
+
+impl Restyle {
+    /// Names of all there is to wear.
+    pub fn things() -> Vec<&'static str> {
+        things().map(|(_, _, name)| name).collect()
+    }
+
+    pub fn places() -> Vec<&'static str> {
+        let places = PLACES.map(|(place, ..)| place);
+        places.into_iter().chain([EVERYWHERE]).collect()
+    }
+
+    pub fn colours() -> Vec<&'static str> {
+        COLOUR.iter().map(|colour| colour.1).collect()
+    }
+
+    pub fn themes() -> Vec<&'static str> {
+        THEME.iter().map(|theme| theme.1).collect()
+    }
+
+    pub fn energies() -> Vec<&'static str> {
+        ENERGY.iter().map(|energy| energy.1).collect()
+    }
+
+    pub fn wear(name: &str) -> Option<Self> {
+        let (setting, _, name) = things().find(|(_, _, known)| *known == name)?;
+        Some(Self(setting, name))
+    }
+
+    /// Empty for a place that is none.
+    pub fn take_off(place: &str) -> Vec<Self> {
+        let meant = PLACES
+            .iter()
+            .filter(|(name, ..)| *name == place || place == EVERYWHERE);
+        meant.map(|&(_, setting, _)| Self(setting, BARE)).collect()
+    }
+
+    fn one_of(setting: Setting, names: Vec<&'static str>, name: &str) -> Option<Self> {
+        let name = names.into_iter().find(|known| *known == name)?;
+        Some(Self(setting, name))
+    }
+
+    pub fn colour(name: &str) -> Option<Self> {
+        Self::one_of(Setting::Colour, Self::colours(), name)
+    }
+
+    pub fn theme(name: &str) -> Option<Self> {
+        Self::one_of(Setting::Theme, Self::themes(), name)
+    }
+
+    pub fn energy(name: &str) -> Option<Self> {
+        Self::one_of(Setting::Energy, Self::energies(), name)
+    }
+
+    fn thing(self) -> Option<Wear> {
+        let mut all = things().filter(|(setting, _, name)| (*setting, *name) == (self.0, self.1));
+        all.next().map(|(_, thing, _)| thing)
+    }
+}
+
 /// When it has a tip if there is nothing else to say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tips {
@@ -680,6 +761,38 @@ impl Settings {
         *[&mut self.neck, &mut self.head, &mut self.face][thing.layer()] = Some(thing);
     }
 
+    /// With all of these changes, or the first thing that Peeko does not have.
+    pub fn with(&self, changes: &[Restyle], owned: impl Fn(Wear) -> bool) -> Result<Self, Wear> {
+        let mut settings = *self;
+        for &change in changes {
+            if let Some(missing) = change.thing().filter(|&thing| !owned(thing)) {
+                return Err(missing);
+            }
+            let Restyle(setting, value) = change;
+            settings.set(setting.key(), value);
+        }
+        Ok(settings)
+    }
+
+    /// How Peeko looks, by the names that `Restyle` knows, for an AI.
+    pub fn looks(&self, owned: impl Fn(Wear) -> bool) -> String {
+        let worn: Vec<_> = self.worn().into_iter().filter(|w| !w.is_empty()).collect();
+        let list = |names: Vec<&str>| match names[..] {
+            [] => "nothing".to_owned(),
+            _ => names.join(" and "),
+        };
+        let missing = things().filter(|&(_, thing, _)| !owned(thing));
+        let missing = missing.map(|(_, _, name)| name).collect();
+        format!(
+            "wearing {}, colour {}, theme {}, energy {}; not yours yet: {}",
+            list(worn),
+            self.colour.name(),
+            THEME[find(THEME, self.theme)].1,
+            ENERGY[find(ENERGY, self.energy)].1,
+            list(missing),
+        )
+    }
+
     /// Somebody may have written something into the file that was never bought.
     pub fn take_off_unless(&mut self, owned: impl Fn(Wear) -> bool) {
         for place in [&mut self.neck, &mut self.head, &mut self.face] {
@@ -935,6 +1048,76 @@ mod tests {
     use crate::shapes::SHEETS;
     use crate::shells::{SHOP, Shells};
     use crate::words::Words;
+
+    fn free(thing: Wear) -> bool {
+        Shells::default().has(thing)
+    }
+
+    #[test]
+    fn puts_on_only_what_it_has() {
+        let wear = |name| Restyle::wear(name).unwrap();
+        let settings = Settings::default();
+        let changes = [
+            wear("crown"),
+            wear("beanie"),
+            wear("scarf"),
+            Restyle::colour("mint").unwrap(),
+        ];
+        let dressed = settings.with(&changes, free).unwrap();
+        assert_eq!(
+            dressed.worn(),
+            ["scarf", "beanie", ""],
+            "the last hat counts"
+        );
+        assert_eq!(dressed.colour, Colour::Mint);
+        let refused = settings.with(&[wear("scarf"), wear("pirate_hat")], free);
+        assert_eq!(refused, Err(Wear::PirateHat));
+        let bought = settings.with(&[wear("pirate_hat")], |_| true).unwrap();
+        assert_eq!(bought.worn(), ["", "pirate_hat", ""]);
+        let bare = dressed.with(&Restyle::take_off("neck"), free).unwrap();
+        assert_eq!(bare.worn(), ["", "beanie", ""]);
+        let bare = dressed.with(&Restyle::take_off("all"), free).unwrap();
+        assert_eq!(bare.worn(), [""; 3]);
+    }
+
+    #[test]
+    fn a_chat_changes_only_looks_and_energy() {
+        let all = |names: Vec<&str>, make: &dyn Fn(&str) -> Option<Restyle>| -> Vec<_> {
+            names.iter().map(|name| make(name).expect(name)).collect()
+        };
+        let mut changes = all(Restyle::things(), &Restyle::wear);
+        changes.extend(all(Restyle::colours(), &Restyle::colour));
+        changes.extend(all(Restyle::themes(), &Restyle::theme));
+        changes.extend(all(Restyle::energies(), &Restyle::energy));
+        changes.extend(Restyle::places().into_iter().flat_map(Restyle::take_off));
+        let allowed = ["wears_", "colour", "theme", "energy"];
+        let before = Settings::default();
+        for change in changes {
+            let after = before.with(&[change], |_| true).unwrap();
+            for setting in Setting::ALL {
+                let same = before.written(setting) == after.written(setting);
+                let free = allowed.iter().any(|name| setting.key().starts_with(name));
+                assert!(same || free, "{change:?} changes {}", setting.key());
+            }
+        }
+        for name in ["", "none", "Crown", "true"] {
+            assert_eq!(Restyle::wear(name), None);
+            assert_eq!(Restyle::take_off(name), []);
+            assert_eq!(Restyle::colour(name), None);
+        }
+    }
+
+    #[test]
+    fn says_how_it_looks() {
+        let changes = ["crown", "scarf"].map(|name| Restyle::wear(name).unwrap());
+        let settings = Settings::default().with(&changes, free).unwrap();
+        let looks = settings.looks(free);
+        let start = "wearing scarf and crown, colour rose, theme system, energy normal; ";
+        assert!(looks.starts_with(start), "{looks}");
+        assert!(looks.contains("not yours yet: starfish and"), "{looks}");
+        let all = Settings::default().looks(|_| true);
+        assert!(all.starts_with("wearing nothing") && all.ends_with("yet: nothing"));
+    }
 
     #[test]
     fn remembers_where_it_was_carried() {

@@ -68,6 +68,16 @@ class Player(dbus.service.Object):
         self.tell()
 
     @dbus.service.method(PLAYER)
+    def Pause(self):
+        if self.playing:
+            self.PlayPause()
+
+    @dbus.service.method(PLAYER)
+    def Play(self):
+        if not self.playing:
+            self.PlayPause()
+
+    @dbus.service.method(PLAYER)
     def Next(self):
         self.track += 1
         self.go(0)

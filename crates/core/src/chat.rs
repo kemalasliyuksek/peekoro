@@ -4,8 +4,10 @@
 use crate::acts::{Act, SHOWS};
 use crate::apps::{Card, Errand, Kind, Press};
 use crate::memory::{Change, Notes};
+use crate::music::Order;
 use crate::rates::{Conversion, Date, Money, Row, written_day};
 use crate::research::Finding;
+use crate::settings::Restyle;
 use crate::timers::Wish;
 use crate::usage::Part;
 use crate::vitals::{Gpu, GpuKind, Vitals};
@@ -119,6 +121,11 @@ pub struct Sight<'a> {
     pub usage: bool,
     /// Whether it can do more than talk right now.
     pub acts: bool,
+    /// Whether it may press the buttons of what plays. What that is, or whether there is anything,
+    /// is not for an AI.
+    pub music: bool,
+    /// How Peeko looks, from `Settings::looks`.
+    pub looks: &'a str,
 }
 
 impl Sight<'_> {
@@ -203,6 +210,12 @@ impl Sight<'_> {
             lines.push(
                 "Usage: you may show what uses the CPU, the memory or the GPU the most".into(),
             );
+        }
+        if self.music {
+            lines.push("Music: you may control what plays".into());
+        }
+        if !self.looks.is_empty() {
+            lines.push(format!("You: {}", self.looks));
         }
         let acts = if self.acts {
             "you may do them now"
@@ -354,6 +367,10 @@ pub struct Reply {
     pub usage: Option<Part>,
     /// What Peeko does after it has said it.
     pub act: Option<Act>,
+    /// For what plays.
+    pub orders: Vec<Order>,
+    /// Of Peeko itself.
+    pub changes: Vec<Restyle>,
     /// Stands for the text in the next questions, if that has something in it that is only for the
     /// user.
     pub instead: Option<String>,
@@ -849,6 +866,8 @@ mod tests {
             web: false,
             usage: false,
             acts: true,
+            music: true,
+            looks: "wearing crown",
             vitals: Vitals {
                 cpu: Some(87.6),
                 cpu_temp: Some(91.0),
@@ -876,6 +895,8 @@ mod tests {
             "- Graphics card: switched off to save power",
             "- Integrated graphics: load 3%",
             "- Battery: 34%, not charging",
+            "- Music: you may control what plays",
+            "- You: wearing crown",
             "- Weather in the user's city: 4°C, cloudy, feels 1°, rain likely in about 30 minutes",
             "daily reference rate: costs 1,234.50, -2.31% since the day before",
             "daily reference rate: costs 50.10",

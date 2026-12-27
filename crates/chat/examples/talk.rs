@@ -14,6 +14,8 @@ use peekoro_core::chat::{Personality, Sight, Talk, Trouble};
 use peekoro_core::memory::Notes;
 use peekoro_core::rates::Money;
 use peekoro_core::research::Inquiry;
+use peekoro_core::settings::Settings;
+use peekoro_core::shells::Shells;
 use peekoro_core::words::{Language, Words};
 use peekoro_system::Sampler;
 
@@ -51,6 +53,7 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
     let mut sampler = Sampler::default();
     sampler.look_closely();
     let mut talk = Talk::default();
+    let looks = Settings::default().looks(|thing| Shells::default().has(thing));
     loop {
         print!("You: ");
         io::stdout().flush()?;
@@ -69,6 +72,8 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
             web: true,
             usage: true,
             acts: true,
+            music: true,
+            looks: &looks,
             ..Sight::default()
         };
         let Some(question) = talk.ask(&text, Personality::default(), &sight, notes.as_ref()) else {
@@ -86,6 +91,9 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
                 let (wishes, conversions, apps) = (&reply.wishes, &reply.conversions, &reply.apps);
                 if let Some(act) = reply.act {
                     println!("Does: {}", act.name());
+                }
+                if !(reply.orders.is_empty() && reply.changes.is_empty()) {
+                    println!("{:?} {:?}", reply.orders, reply.changes);
                 }
                 if let Some(part) = reply.usage {
                     println!("Shows who uses the {}", part.name());

@@ -26,7 +26,7 @@ use peekoro_core::placement::{anchor_at, top_margin};
 use peekoro_core::plant::Plant;
 use peekoro_core::rates::{self, Rates, written_change};
 use peekoro_core::research::Inquiry;
-use peekoro_core::settings::{Closing, Setting, Settings, Theme};
+use peekoro_core::settings::{Closing, Restyle, Setting, Settings, Theme, Wear};
 use peekoro_core::shells::{SHOP, Shells};
 use peekoro_core::speech::Speech;
 use peekoro_core::timers::{self, Button, Timers};
@@ -892,7 +892,9 @@ impl PetViewRust {
         let alone = reply.wishes.is_empty()
             && reply.conversions.is_empty()
             && reply.apps.is_empty()
-            && reply.usage.is_none();
+            && reply.usage.is_none()
+            && reply.orders.is_empty()
+            && reply.changes.is_empty();
         if !self.settings.searches_web || !alone {
             let line = if alone {
                 "say-web-off"
@@ -927,15 +929,33 @@ impl PetViewRust {
         }
     }
 
-    /// Does what the answer is about. Returns the apps to open and the card to show.
+    /// What the changes make of the settings, if Peeko has everything it is to put on.
+    fn restyled(&self, changes: &[Restyle]) -> Result<Option<Settings>, Text> {
+        if changes.is_empty() {
+            return Ok(None);
+        }
+        let missing = |thing: Wear| {
+            let name = self.language.say(&thing.label());
+            Text::new("say-wear-missing").name("name", name)
+        };
+        let settings = self.settings.with(changes, |thing| self.has(thing));
+        settings.map(Some).map_err(missing)
+    }
+
+    /// Without the file nobody knows what was bought.
+    fn has(&self, thing: Wear) -> bool {
+        let shells = self.pet.shells();
+        shells.map_or_else(|| Shells::default().has(thing), |shells| shells.has(thing))
+    }
+
+    /// Does what the answer is about, as far as it can be done here.
     fn take(
         &mut self,
         number: u64,
         mut answer: Result<Reply, Trouble>,
         desk: Option<Desk>,
-    ) -> (Option<(u64, Vec<App>)>, Option<QStringList>) {
-        let mut opening = None;
-        let mut hung = None;
+    ) -> Errands {
+        let mut left = Errands::default();
         if self.chat.awaits(number)
             && let Ok(reply) = &mut answer
         {
@@ -961,6 +981,13 @@ impl PetViewRust {
                 if let Some(unseen) = unseen {
                     return Err(unseen);
                 }
+                if !reply.orders.is_empty() {
+                    if self.listening.is_none() {
+                        return Err(Text::new("say-music-off"));
+                    }
+                    left.presses = Some(self.music.obey(&reply.orders, now())?);
+                }
+                left.settings = self.restyled(&reply.changes)?;
                 let kept = self.timers.fulfil(&reply.wishes, now_millis(), &offset);
                 kept.map(|()| done).map_err(|problem| problem.text())
             });
@@ -973,14 +1000,14 @@ impl PetViewRust {
                         _ => said,
                     };
                     reply.instead = (!errand.is_empty()).then_some(said);
-                    hung = plan.card.as_ref().map(|card| rows(card, &self.language));
+                    left.hung = plan.card.as_ref().map(|card| rows(card, &self.language));
                     let part = part.filter(|_| plan.card.is_none());
                     let hides = plan.card.is_some();
                     reply.card = plan.card;
                     if part.is_some() || hides {
                         self.watch_part(part);
                     }
-                    opening = Some((number, plan.open)).filter(|(_, apps)| !apps.is_empty());
+                    left.opening = Some((number, plan.open)).filter(|(_, apps)| !apps.is_empty());
                     if !reply.wishes.is_empty()
                         && let Err(error) = storage::save_timers(&self.timers)
                     {
@@ -991,7 +1018,11 @@ impl PetViewRust {
                 Err(line) => {
                     reply.text = self.language.say(&line);
                     reply.act = None;
-                    let promised = !errand.is_empty() || part.is_some();
+                    left = Errands::default();
+                    let promised = !errand.is_empty()
+                        || part.is_some()
+                        || !reply.orders.is_empty()
+                        || !reply.changes.is_empty();
                     reply.instead = promised.then(|| NOT_DONE.to_owned());
                 }
             }
@@ -1004,8 +1035,19 @@ impl PetViewRust {
         if !self.chat.is_thinking() {
             self.answer_and_act(length);
         }
-        (opening, hung)
+        left
     }
+}
+
+/// What an answer still leaves to do, which takes more than the view itself.
+#[derive(Default)]
+struct Errands {
+    /// The apps to open, with the number of the question.
+    opening: Option<(u64, Vec<App>)>,
+    /// The card to show.
+    hung: Option<QStringList>,
+    presses: Option<(Player, Vec<MusicPress>)>,
+    settings: Option<Settings>,
 }
 
 fn system_languages() -> Vec<String> {
@@ -1749,9 +1791,8 @@ impl ffi::PetView {
             // Came too late
             return;
         }
-        let mut opening = None;
         let mut inquiry = None;
-        let mut hung = None;
+        let mut left = Errands::default();
         let mut rust = self.as_mut().rust_mut();
         let rust = &mut *rust;
         match report {
@@ -1777,8 +1818,8 @@ impl ffi::PetView {
                 if rust.chat.found(number, finding, now(), notes) {
                     rust.save_notes();
                 }
-                hung = rust.chat.card().map(|card| rows(card, &rust.language));
-                if hung.is_some() {
+                left.hung = rust.chat.card().map(|card| rows(card, &rust.language));
+                if left.hung.is_some() {
                     rust.watch_part(None);
                 }
                 rust.answer_and_act(length);
@@ -1786,14 +1827,22 @@ impl ffi::PetView {
             conversation::Report::Answer(number, mut answer, _, desk) => {
                 match rust.look_further(number, &mut answer, month) {
                     Some(further) => inquiry = Some((number, further)),
-                    None => (opening, hung) = rust.take(number, answer, desk),
+                    None => left = rust.take(number, answer, desk),
                 }
             }
         }
-        if let Some(hung) = hung {
+        if let Some((listening, (player, presses))) = rust.listening.as_ref().zip(left.presses) {
+            for press in presses {
+                listening.press(player.clone(), press);
+            }
+        }
+        if let Some(settings) = left.settings {
+            self.as_mut().apply(settings);
+        }
+        if let Some(hung) = left.hung {
             self.as_mut().rust_mut().hung = hung;
         }
-        if let Some((number, apps)) = opening {
+        if let Some((number, apps)) = left.opening {
             self.as_mut().tell(|to| to.open(number, apps));
         }
         if let Some((number, inquiry)) = inquiry {
@@ -1865,6 +1914,7 @@ impl ffi::PetView {
         let running = rust.timers.describe(millis, &offset);
         let rates = settings.rates_in;
         let rates = rates.map(|home| rust.rates.rows(home, &settings.rates));
+        let looks = settings.looks(|thing| rust.has(thing));
         let sight = Sight {
             vitals: rust.vitals,
             weather: rust.weather.as_ref(),
@@ -1877,6 +1927,8 @@ impl ffi::PetView {
             web: settings.searches_web,
             usage: rust.measures,
             acts: rust.pet.may_perform(),
+            music: rust.listening.is_some(),
+            looks: &looks,
         };
         let apps = sight.apps.then_some(rust.spoken);
         let notes = settings.remembers.then_some(&rust.memory);

@@ -244,6 +244,12 @@ say-app-failed = { $name } açılmadı.
 say-app-gone = { $name } artık açık değil.
 say-web-off = İnternete bakmak ayarlarımda kapalı.
 say-web-alone = Tek tek gidelim. Aramayı ayrıca sorsana.
+say-music-off = Müzik ayarlarımda kapalı.
+say-music-nothing = Şu an çalan bir şey bulamadım.
+say-music-cannot = Çalan uygulama buna izin vermiyor.
+say-music-volume = Şu an sesine erişemiyorum.
+say-music-many = Yavaş! Bir seferde en çok { $n } tane.
+say-wear-missing = Henüz benim değil: { $name }.
 
 say-chat-hello = Buradayım. Ne var ne yok?
 say-chat-thinking = Düşünüyorum...

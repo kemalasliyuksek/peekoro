@@ -1,6 +1,8 @@
 //! What plays on the computer. The titles are only shown: they are never written down, logged or
 //! told to Claude.
 
+use crate::words::Text;
+
 /// How long the card of something paused stays, in seconds.
 const STAYS: u64 = 10 * 60;
 /// More than any card has room for. A page can call itself anything.
@@ -18,6 +20,9 @@ pub enum State {
 pub enum Press {
     /// Pauses, or goes on.
     Hold,
+    /// These leave alone what is paused, or plays, already.
+    Pause,
+    Play,
     Next,
     Previous,
     /// So many seconds ahead, or back.
@@ -51,6 +56,38 @@ impl Press {
         })
     }
 }
+
+/// What the user can ask for in a chat. Whoever passes it on does not learn what plays, or whether
+/// anything does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    Pause,
+    Play,
+    Next,
+    Previous,
+    Quieter,
+    Louder,
+    Mute,
+    Unmute,
+    /// In percent.
+    Volume(i64),
+}
+
+/// By the names an AI knows. `Volume` has a number and an action of its own.
+pub const ORDERS: &[(&str, Order)] = &[
+    ("pause", Order::Pause),
+    ("play", Order::Play),
+    ("next", Order::Next),
+    ("previous", Order::Previous),
+    ("quieter", Order::Quieter),
+    ("louder", Order::Louder),
+    ("mute", Order::Mute),
+    ("unmute", Order::Unmute),
+];
+/// Quieter and louder, in percent.
+const NOTCH: u8 = 20;
+/// Nobody asks for more at once, and a mistake could skip a whole list.
+const MOST_ORDERS: usize = 5;
 
 /// How far it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -248,6 +285,75 @@ impl Music {
         found.map(|known| &known.player)
     }
 
+    /// What to press for all of these, and on which player. Nothing is pressed if one of them does not
+    /// work, and it says why.
+    pub fn obey(&self, orders: &[Order], now: u64) -> Result<(Player, Vec<Press>), Text> {
+        if orders.len() > MOST_ORDERS {
+            return Err(Text::new("say-music-many").number("n", MOST_ORDERS));
+        }
+        let paused = || {
+            let paused = self
+                .known
+                .iter()
+                .filter(|known| known.player.state == State::Paused);
+            let latest = paused.max_by_key(|known| known.turn);
+            latest
+                .filter(|_| orders.contains(&Order::Play))
+                .map(|known| &known.player)
+        };
+        let player = self.current(now).or_else(paused);
+        let player = player.ok_or(Text::new("say-music-nothing"))?;
+        let mut sound = player.sound.filter(|sound| sound.there);
+        let mut presses = Vec::new();
+        for order in orders {
+            let allowed = match order {
+                Order::Pause | Order::Play => player.holds,
+                Order::Next => player.skips,
+                Order::Previous => player.goes_back,
+                _ => true,
+            };
+            if !allowed {
+                return Err(Text::new("say-music-cannot"));
+            }
+            let press = match order {
+                Order::Pause => Press::Pause,
+                Order::Play => Press::Play,
+                Order::Next => Press::Next,
+                Order::Previous => Press::Previous,
+                _ => {
+                    let sound = sound.as_mut().ok_or(Text::new("say-music-volume"))?;
+                    let volume = match order {
+                        Order::Quieter => sound.volume.saturating_sub(NOTCH),
+                        Order::Louder => sound.volume.saturating_add(NOTCH).min(100),
+                        Order::Volume(percent) => (*percent).clamp(0, 100) as u8,
+                        _ => sound.volume,
+                    };
+                    let muted = match order {
+                        Order::Mute => true,
+                        Order::Quieter => sound.muted,
+                        _ => false,
+                    };
+                    if muted != sound.muted {
+                        presses.push(Press::Mute(muted));
+                    }
+                    // Some apps are louder than 100 %, and louder must not turn them down
+                    let turned = match order {
+                        Order::Louder => volume > sound.volume,
+                        _ => volume != sound.volume,
+                    };
+                    if turned {
+                        presses.push(Press::Volume(volume));
+                        sound.volume = volume;
+                    }
+                    sound.muted = muted;
+                    continue;
+                }
+            };
+            presses.push(press);
+        }
+        Ok((player.clone(), presses))
+    }
+
     pub fn is_playing(&self) -> bool {
         let mut players = self.known.iter();
         players.any(|known| known.player.state == State::Playing)
@@ -296,6 +402,91 @@ mod tests {
         music.hear(vec![player("a", Playing), player("b", Paused)], 3);
         assert_eq!(current(&music, 3), Some("a"));
         assert!(music.is_playing());
+    }
+
+    fn told(music: &Music, orders: &[Order], now: u64) -> Result<Vec<Press>, Text> {
+        music.obey(orders, now).map(|(_, presses)| presses)
+    }
+
+    fn sounding(volume: u8, muted: bool) -> Music {
+        let mut loud = player("a", Playing);
+        loud.sound = Some(Sound {
+            volume,
+            muted,
+            there: true,
+        });
+        let mut music = Music::default();
+        music.hear(vec![loud], 0);
+        music
+    }
+
+    #[test]
+    fn does_what_it_is_told_or_says_why_not() {
+        let mut music = Music::default();
+        let refused = |key| Err(Text::new(key));
+        let nothing = refused("say-music-nothing");
+        assert_eq!(told(&music, &[Order::Pause], 0), nothing);
+        music.hear(vec![player("a", Playing), player("b", Paused)], 0);
+        let (chosen, presses) = music.obey(&[Order::Pause], 0).unwrap();
+        assert_eq!((&*chosen.id, presses), ("a", vec![Press::Pause]));
+        let twice = [Order::Next, Order::Next];
+        assert_eq!(told(&music, &twice, 0), Ok(vec![Press::Next, Press::Next]));
+        // One that does not work keeps the others from being pressed
+        let cannot = refused("say-music-cannot");
+        assert_eq!(told(&music, &[Order::Next, Order::Previous], 0), cannot);
+        assert_eq!(
+            told(&music, &[Order::Quieter], 0),
+            refused("say-music-volume")
+        );
+        let many = Text::new("say-music-many").number("n", MOST_ORDERS);
+        assert_eq!(told(&music, &[Order::Next; 6], 0), Err(many));
+
+        // Long after a pause it can still go on, but nothing else is meant then
+        music.hear(vec![player("a", Paused)], 100);
+        let late = 100 + STAYS;
+        assert_eq!(told(&music, &[Order::Play], late), Ok(vec![Press::Play]));
+        assert_eq!(told(&music, &[Order::Next], late), nothing);
+    }
+
+    #[test]
+    fn turns_the_volume_from_where_it_is() {
+        use Order::*;
+        let cases: [(u8, bool, &[Order], &[Press]); 9] = [
+            (50, false, &[Quieter], &[Press::Volume(30)]),
+            (
+                50,
+                false,
+                &[Quieter, Quieter],
+                &[Press::Volume(30), Press::Volume(10)],
+            ),
+            (10, false, &[Quieter], &[Press::Volume(0)]),
+            (90, false, &[Louder], &[Press::Volume(100)]),
+            (130, false, &[Louder], &[]),
+            (
+                50,
+                true,
+                &[Louder],
+                &[Press::Mute(false), Press::Volume(70)],
+            ),
+            (50, false, &[Mute], &[Press::Mute(true)]),
+            (50, true, &[Mute], &[]),
+            (
+                50,
+                true,
+                &[Volume(-7)],
+                &[Press::Mute(false), Press::Volume(0)],
+            ),
+        ];
+        for (volume, muted, orders, presses) in cases {
+            let music = sounding(volume, muted);
+            assert_eq!(
+                told(&music, orders, 0).unwrap(),
+                presses,
+                "{volume} {orders:?}"
+            );
+        }
+        let far = told(&sounding(50, false), &[Volume(i64::MAX)], 0);
+        assert_eq!(far, Ok(vec![Press::Volume(100)]));
     }
 
     #[test]

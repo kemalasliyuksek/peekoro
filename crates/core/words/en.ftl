@@ -261,6 +261,12 @@ say-app-failed = { $name } did not open.
 say-app-gone = { $name } is closed by now.
 say-web-off = Looking on the web is off in my settings.
 say-web-alone = One at a time. Ask me to look it up next.
+say-music-off = Music is switched off in my settings.
+say-music-nothing = I can't find anything that plays.
+say-music-cannot = The app that plays won't let me.
+say-music-volume = I can't reach its volume right now.
+say-music-many = Slow down! { $n } at a time at most.
+say-wear-missing = Not mine yet: { $name }.
 
 say-chat-hello = I'm here. What's up?
 say-chat-thinking = Let me think...
