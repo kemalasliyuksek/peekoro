@@ -23,13 +23,14 @@ Read `design/README.md` before touching Peeko's looks, movements or words. It ha
 ## Commands
 
 ```bash
-cargo test --locked -p peekoro-core -p peekoro-agents -p peekoro-apps -p peekoro-chat -p peekoro-music -p peekoro-rates -p peekoro-system -p peekoro-weather -p peekoro-web
+cargo test --locked -p peekoro -p peekoro-core -p peekoro-agents -p peekoro-apps -p peekoro-chat -p peekoro-music -p peekoro-rates -p peekoro-system -p peekoro-weather -p peekoro-web
 cargo test --locked -p peekoro-apps -p peekoro-chat -p peekoro-rates -p peekoro-weather -- --ignored   # asks the real desktop, services and password store
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo fmt --all --check
 cargo build --locked --release                                         # target/release/peekoro
 uv run --no-project --with pillow python design/export_sprites.py      # after changing a drawing or a theme
 uv run --no-project --with pillow python design/wardrobe.py export     # after that too: the layers of what Peeko wears; without `export` it only checks them
+uv run --no-project --with pillow python design/items.py               # after changing only how something to wear looks on its own; `wardrobe.py export` does it too
 uv run --no-project --with pillow python design/icon.py                # after changing the icon or how Peeko stands
 tools/install.sh                                                       # for the current user, with the menu entry; --remove undoes it
 cargo run -p peekoro-chat --example talk                               # chat in a terminal, costs money
@@ -92,6 +93,15 @@ Copy `crates/core/words/en.ftl`, write it anew in Peeko's voice instead of trans
 ## Adding a tip
 
 Put its words into every language as `tip-…` and a line into `TIPS` in `crates/core/src/tips.rs`, which says when it fits. Its name is written down once it was told, so never rename it. What it claims has to be checked first.
+
+## Adding something to wear
+
+1. Draw it in `design/wear.py` and put it into `ITEMS`. What goes on the face or around the neck also needs a drawing without Peeko, in `ALONE` in `design/items.py`; a hat is taken as it is.
+2. Run `design/wardrobe.py`, which says where it does not fit, and then `design/wardrobe.py export`.
+3. Add it to `Wear` and to `HEAD`, `FACE` or `NECK` in `crates/core/src/settings.rs`, with its name as `value-…` in every language, and to the same place in `things` in `crates/app/qml/window/Sections.qml`.
+4. If it has to be bought, give it a price in `SHOP` in `crates/core/src/shells.rs`. Its name there is written down once somebody has bought it, so never rename it.
+
+The tests find a missing drawing, a missing word and another order in the window.
 
 ## Adding a setting
 
