@@ -920,6 +920,13 @@ impl PetViewRust {
         Some(inquiry)
     }
 
+    fn answer_and_act(&mut self, length: Option<usize>) {
+        self.pet.answer(length);
+        if let Some(act) = self.chat.act() {
+            self.pet.perform(act);
+        }
+    }
+
     /// Does what the answer is about. Returns the apps to open and the card to show.
     fn take(
         &mut self,
@@ -983,6 +990,7 @@ impl PetViewRust {
                 // It has said that it was done
                 Err(line) => {
                     reply.text = self.language.say(&line);
+                    reply.act = None;
                     let promised = !errand.is_empty() || part.is_some();
                     reply.instead = promised.then(|| NOT_DONE.to_owned());
                 }
@@ -994,7 +1002,7 @@ impl PetViewRust {
             self.save_notes();
         }
         if !self.chat.is_thinking() {
-            self.pet.answer(length);
+            self.answer_and_act(length);
         }
         (opening, hung)
     }
@@ -1773,7 +1781,7 @@ impl ffi::PetView {
                 if hung.is_some() {
                     rust.watch_part(None);
                 }
-                rust.pet.answer(length);
+                rust.answer_and_act(length);
             }
             conversation::Report::Answer(number, mut answer, _, desk) => {
                 match rust.look_further(number, &mut answer, month) {
@@ -1868,6 +1876,7 @@ impl ffi::PetView {
             apps: settings.opens_apps && peekoro_apps::SUPPORTED,
             web: settings.searches_web,
             usage: rust.measures,
+            acts: rust.pet.may_perform(),
         };
         let apps = sight.apps.then_some(rust.spoken);
         let notes = settings.remembers.then_some(&rust.memory);

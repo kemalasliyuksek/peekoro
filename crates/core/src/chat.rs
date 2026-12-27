@@ -1,6 +1,7 @@
 //! Talking with Peeko: what an AI is told before it speaks as Peeko, and what becomes of its
 //! answer. The rules and the character are in `persona/`. `tools/persona/compare.py` tries them.
 
+use crate::acts::{Act, SHOWS};
 use crate::apps::{Card, Errand, Kind, Press};
 use crate::memory::{Change, Notes};
 use crate::rates::{Conversion, Date, Money, Row, written_day};
@@ -13,6 +14,7 @@ use crate::words::{Language, Text, Words};
 
 const RULES: &str = include_str!("../persona/rules.md");
 const ACTIONS: &str = include_str!("../persona/actions.md");
+const ACTS: &str = include_str!("../persona/acts.md");
 const FORGETS: &str = include_str!("../persona/forgets.md");
 const REMEMBERS: &str = include_str!("../persona/remembers.md");
 const CHARACTER: &str = include_str!("../persona/peeko.md");
@@ -115,6 +117,8 @@ pub struct Sight<'a> {
     pub web: bool,
     /// Whether it may show who uses the computer the most. That is not for an AI either.
     pub usage: bool,
+    /// Whether it can do more than talk right now.
+    pub acts: bool,
 }
 
 impl Sight<'_> {
@@ -200,6 +204,12 @@ impl Sight<'_> {
                 "Usage: you may show what uses the CPU, the memory or the GPU the most".into(),
             );
         }
+        let acts = if self.acts {
+            "you may do them now"
+        } else {
+            "not now, the heat makes you too tired"
+        };
+        lines.push(format!("Your acts: {acts}"));
         format!("# What you see right now\n\n- {}", lines.join("\n- "))
     }
 }
@@ -239,9 +249,17 @@ pub struct Question {
     pub messages: Vec<(Speaker, String)>,
 }
 
+#[derive(Debug)]
+struct Turn {
+    question: String,
+    answer: String,
+    /// What Peeko did after it.
+    act: Option<Act>,
+}
+
 /// One conversation. It is kept nowhere else and gone with this.
 #[derive(Debug, Default)]
-pub struct Talk(Vec<(String, String)>);
+pub struct Talk(Vec<Turn>);
 
 impl Talk {
     /// Nothing if there is nothing to ask.
@@ -256,30 +274,60 @@ impl Talk {
         let parts = [
             RULES.trim(),
             ACTIONS.trim(),
+            ACTS.trim(),
             notes.map_or(FORGETS, |_| REMEMBERS).trim(),
             CHARACTER.trim(),
             TRAITS.trim(),
             &personality.describe(),
         ];
-        let before = self.0.iter().flat_map(|(question, answer)| {
+        let before = self.0.iter().flat_map(|turn| {
             [
-                (Speaker::User, question.clone()),
-                (Speaker::Peeko, answer.clone()),
+                (Speaker::User, turn.question.clone()),
+                (Speaker::Peeko, turn.answer.clone()),
             ]
         });
         Some(Question {
             character: parts.join("\n\n"),
             notes: notes.map(Notes::describe),
-            sight: sight.describe(),
+            sight: sight.describe() + &self.acts(),
             messages: before.chain([(Speaker::User, text)]).collect(),
         })
     }
 
+    /// Its answers do not say what it did. Without this it could do nothing once more, and would do
+    /// the same again and again.
+    fn acts(&self) -> String {
+        let name = |act| {
+            SHOWS
+                .iter()
+                .find(|(_, show)| *show == act)
+                .map(|show| show.0)
+        };
+        let ago = (1..).zip(self.0.iter().rev());
+        let mut done: Vec<_> = ago
+            .filter_map(|(ago, turn)| {
+                let name = turn.act.and_then(name)?;
+                Some(match ago {
+                    1 => format!("{name} with your last answer"),
+                    _ => format!("{name} {ago} answers ago"),
+                })
+            })
+            .collect();
+        if done.is_empty() {
+            done.push("none yet".into());
+        }
+        format!("\n- Acts you did in this chat: {}", done.join(", "))
+    }
+
     /// Only what was answered becomes part of the conversation. A question without an answer would
     /// be sent again and again.
-    pub fn answered(&mut self, question: &str, answer: &str) {
+    pub fn answered(&mut self, question: &str, answer: &str, act: Option<Act>) {
         if let Some(question) = asked(question) {
-            self.0.push((question, answer.to_owned()));
+            self.0.push(Turn {
+                question,
+                answer: answer.to_owned(),
+                act,
+            });
         }
         let old = self.0.len().saturating_sub(REMEMBERED);
         self.0.drain(..old);
@@ -304,6 +352,8 @@ pub struct Reply {
     pub search: Option<String>,
     /// To show who uses this the most.
     pub usage: Option<Part>,
+    /// What Peeko does after it has said it.
+    pub act: Option<Act>,
     /// Stands for the text in the next questions, if that has something in it that is only for the
     /// user.
     pub instead: Option<String>,
@@ -495,12 +545,13 @@ impl Chat {
                 text,
                 instead,
                 card,
+                act,
                 ..
             }) => {
                 self.card = card;
                 self.access = Access::Stored;
                 let kept = instead.as_ref().unwrap_or(&text);
-                self.talk.answered(&self.asked, kept);
+                self.talk.answered(&self.asked, kept, act);
                 State::Answered(text)
             }
             Err(trouble) => {
@@ -546,6 +597,12 @@ impl Chat {
         self.answer(number, answer, now, notes)
     }
 
+    /// What Peeko does after the answer that is there.
+    pub fn act(&self) -> Option<Act> {
+        let answered = matches!(self.state, State::Answered(_));
+        self.talk.0.last().filter(|_| answered)?.act
+    }
+
     /// What hangs below the panel together with the answer.
     pub fn card(&self) -> Option<&Card> {
         let answered = matches!(self.state, State::Answered(_));
@@ -574,8 +631,8 @@ impl Chat {
         let still = number == self.number && matches!(self.state, State::Answered(_));
         if still {
             self.state = State::Answered(text);
-            if let Some((_, answer)) = self.talk.0.last_mut() {
-                *answer = instead.to_owned();
+            if let Some(turn) = self.talk.0.last_mut() {
+                turn.answer = instead.to_owned();
             }
         }
         still
@@ -735,7 +792,8 @@ mod tests {
     #[test]
     fn tells_what_it_sees_and_nothing_else() {
         let nothing = Sight::default().describe();
-        assert_eq!(nothing.lines().count(), 3, "{nothing}");
+        assert_eq!(nothing.lines().count(), 4, "{nothing}");
+        assert!(nothing.contains("Your acts: "), "{nothing}");
 
         let weather = Weather {
             taken: 1000,
@@ -790,6 +848,7 @@ mod tests {
             apps: false,
             web: false,
             usage: false,
+            acts: true,
             vitals: Vitals {
                 cpu: Some(87.6),
                 cpu_temp: Some(91.0),
@@ -858,7 +917,7 @@ mod tests {
             None
         );
         for i in 0..REMEMBERED + 3 {
-            talk.answered(&format!("question {i}"), &format!("answer {i}"));
+            talk.answered(&format!("question {i}"), &format!("answer {i}"), None);
         }
         let messages = ask(&talk, " And now? ").messages;
         assert_eq!(messages.len(), 2 * REMEMBERED + 1);
@@ -964,6 +1023,61 @@ mod tests {
         chat.start_over();
         assert_eq!((chat.asked(), chat.offer()), ("", Offer::Hints));
         assert_eq!(ask(&mut chat, &notes).1.messages.len(), 1);
+    }
+
+    #[test]
+    fn every_act_is_explained_and_nothing_else() {
+        let explained: Vec<_> = ACTS
+            .lines()
+            .filter_map(|line| Some(line.strip_prefix("- ")?.split_once(": ")?.0))
+            .collect();
+        let known: Vec<_> = SHOWS.iter().map(|(name, _)| *name).collect();
+        assert_eq!(explained, known);
+    }
+
+    #[test]
+    fn tells_what_it_did_before_so_that_it_can_do_it_again() {
+        let mut chat = Chat::default();
+        let sight = |chat: &mut Chat| {
+            let (number, question) = put(chat, "Hi", 1000).unwrap();
+            (number, question.sight)
+        };
+        for act in [Some(Act::Chase), None, Some(Act::Telescope)] {
+            let (number, seen) = sight(&mut chat);
+            assert_eq!(chat.act(), None, "that was the answer before");
+            if act == Some(Act::Chase) {
+                assert!(
+                    seen.ends_with("Acts you did in this chat: none yet"),
+                    "{seen}"
+                );
+            }
+            let reply = Reply {
+                act,
+                ..Reply::from("Hop!".to_owned())
+            };
+            chat.answer(number, Ok(reply), 1000, None);
+            assert_eq!(chat.act(), act);
+        }
+        let (number, seen) = sight(&mut chat);
+        let done =
+            "Acts you did in this chat: telescope with your last answer, chase 3 answers ago";
+        assert!(seen.ends_with(done), "{seen}");
+        chat.answer(number, Err(Trouble::Offline), 1000, None);
+        assert_eq!(chat.act(), None, "nothing was answered");
+    }
+
+    #[test]
+    fn knows_when_it_is_too_hot_for_an_act() {
+        let sight = |acts| Sight {
+            acts,
+            ..Sight::default()
+        };
+        assert!(
+            sight(true)
+                .describe()
+                .contains("Your acts: you may do them now")
+        );
+        assert!(sight(false).describe().contains("Your acts: not now"));
     }
 
     #[test]

@@ -390,6 +390,8 @@ pub struct Pet {
     /// Someone is busy with it, so it does nothing on its own.
     attentive: bool,
     chatting: Chatting,
+    /// What it does once it has said its answer. Whoever interrupts it does not get to see it.
+    encore: Option<Act>,
     /// The thought cloud is there. Like sleep, it is left only through an animation.
     in_thought: bool,
     /// It has just thought of what to say by itself.
@@ -453,6 +455,7 @@ impl Default for Pet {
             herald: None,
             attentive: false,
             chatting: Chatting::Quiet,
+            encore: None,
             in_thought: false,
             has_idea: false,
             clicks: (0, Duration::ZERO),
@@ -679,6 +682,7 @@ impl Pet {
     pub fn set_thinking(&mut self, thinking: bool) {
         if thinking && self.chatting != Chatting::Thinking {
             self.rouse();
+            self.encore = None;
             self.chatting = Chatting::Thinking;
         } else if !thinking && self.chatting == Chatting::Thinking {
             self.chatting = Chatting::Quiet;
@@ -691,6 +695,18 @@ impl Pet {
             self.chatting = length.map_or(Chatting::Lost, |length| {
                 Chatting::Answered((1 + length / SENTENCE).min(SENTENCES))
             });
+        }
+    }
+
+    /// Whether it could do something it is asked for. The heat leaves it no strength for that.
+    pub fn may_perform(&self) -> bool {
+        self.mood == Mood::Calm
+    }
+
+    /// Does this after the answer it has just got.
+    pub fn perform(&mut self, act: Act) {
+        if self.may_perform() && matches!(self.chatting, Chatting::Answered(_)) {
+            self.encore = Some(self.dice.build(act));
         }
     }
 
@@ -718,6 +734,7 @@ impl Pet {
     /// Nobody listens to the answer any more.
     pub fn hush(&mut self) {
         self.chatting = Chatting::Quiet;
+        self.encore = None;
     }
 
     /// What a question from the chat makes it do next, standing outside.
@@ -735,6 +752,7 @@ impl Pet {
             } else {
                 Act::TalkPaw
             }),
+            (Chatting::Quiet, false) => self.encore,
             _ => None,
         }
     }
@@ -1080,7 +1098,11 @@ impl Pet {
         let lifting = place == Place::Outside && self.aloft == grounded;
         let idea = if place != Place::Outside || leaving || self.held || self.aloft {
             None
-        } else if self.wanted.is_some() || self.chatting != Chatting::Quiet || self.in_thought {
+        } else if self.wanted.is_some()
+            || self.chatting != Chatting::Quiet
+            || self.in_thought
+            || self.encore.is_some()
+        {
             self.wanted.or_else(|| self.chat_idea())
         } else if self.is_settled(place) {
             self.idea()
@@ -1134,6 +1156,9 @@ impl Pet {
             }
         } else if let Some(act) = idea {
             self.wanted = None;
+            if self.chatting == Chatting::Quiet {
+                self.encore = None;
+            }
             // It may have been wanted in another mood, and not every mood has the drawings
             if !frames(self.shown, Sheet::Act(act)).is_empty() {
                 self.act(act);
@@ -1313,7 +1338,8 @@ impl Pet {
                 }
             }
             Sheet::Act(Act::Talk | Act::TalkPaw) if self.chatting == Chatting::Answered(0) => {
-                self.hush();
+                // The encore is still to come
+                self.chatting = Chatting::Quiet;
             }
             _ => {}
         }
@@ -1564,7 +1590,7 @@ impl Pet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acts::games;
+    use crate::acts::{SHOWS, games};
     use crate::settings::Wear;
 
     const FRAME: Duration = Duration::from_millis(16);
@@ -2124,6 +2150,76 @@ mod tests {
         }
     }
 
+    fn answered(act: Act) -> Pet {
+        let mut pet = out();
+        pet.set_attentive(true);
+        pet.set_thinking(true);
+        run(&mut pet, 2000);
+        pet.answer(Some(20));
+        pet.perform(act);
+        pet
+    }
+
+    #[test]
+    fn does_what_it_was_asked_for_once_it_has_answered() {
+        for &(name, act) in SHOWS {
+            let mut pet = answered(act);
+            let mut seen = acts(&mut pet, 40_000);
+            if act == Act::BlocksFall && seen.last() == Some(&Act::BlocksStand) {
+                *seen.last_mut().unwrap() = act;
+            }
+            assert_eq!(seen, [Act::Think, Act::Found, Act::TalkPaw, act], "{name}");
+            assert_eq!(
+                pet.sprite().sheet,
+                Sheet::Idle,
+                "{name} ends, and comes once"
+            );
+        }
+    }
+
+    #[test]
+    fn drops_what_it_was_asked_for_when_something_else_happens() {
+        let interruptions: [fn(&mut Pet); 4] = [
+            |pet| pet.click(),
+            |pet| pet.set_thinking(true),
+            |pet| pet.hush(),
+            |pet| pet.feel(Mood::Hot, SECOND),
+        ];
+        for (number, interrupt) in interruptions.into_iter().enumerate() {
+            let mut pet = answered(Act::Telescope);
+            while !pet.is_playing(Sheet::Act(Act::TalkPaw)) {
+                pet.tick(FRAME);
+            }
+            interrupt(&mut pet);
+            let seen = acts(&mut pet, 8000);
+            assert!(!seen.contains(&Act::Telescope), "{number}: {seen:?}");
+        }
+        // Another question cuts it short
+        let mut pet = answered(Act::Telescope);
+        while !pet.is_playing(Sheet::Act(Act::Telescope)) {
+            pet.tick(FRAME);
+        }
+        run(&mut pet, 1000);
+        pet.set_thinking(true);
+        soon(&mut pet, Sheet::Act(Act::Ponder));
+    }
+
+    #[test]
+    fn performs_only_with_an_answer_and_never_in_the_heat() {
+        let mut pet = out();
+        pet.set_attentive(true);
+        pet.perform(Act::Chase);
+        assert_eq!(acts(&mut pet, 5000), []);
+        pet.feel(Mood::Hot, SECOND);
+        run(&mut pet, 3000);
+        assert!(!pet.may_perform());
+        pet.set_thinking(true);
+        run(&mut pet, 2000);
+        pet.answer(Some(20));
+        pet.perform(Act::Chase);
+        assert_eq!(acts(&mut pet, 6000), [Act::Think, Act::Found, Act::TalkPaw]);
+    }
+
     #[test]
     fn gives_up_without_an_answer_even_if_it_had_no_time_to_think() {
         let mut pet = out();
@@ -2309,7 +2405,10 @@ mod tests {
                         7 => pet.undisturbed += Duration::from_secs(150),
                         9 | 10 => pet.set_thinking(pet.is_out()),
                         11 => pet.set_thinking(false),
-                        12 => pet.answer(Some(200)),
+                        12 => {
+                            pet.answer(Some(200));
+                            pet.perform(Act::Chase);
+                        }
                         13 => pet.answer(None),
                         14 => pet.hush(),
                         15 => _ = pet.muse(),

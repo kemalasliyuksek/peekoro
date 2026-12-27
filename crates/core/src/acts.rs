@@ -250,6 +250,49 @@ impl Act {
     }
 }
 
+/// What it does when it is asked to in a chat, or because it fits what is said there, by the names an
+/// AI knows. `persona/acts.md` explains them. What brings shells or stands for news about the
+/// weather, agents or exchange rates is not among them: it would not be true.
+pub const SHOWS: &[(&str, Act)] = &[
+    ("giggle", Act::Giggle),
+    ("love", Act::Love),
+    ("jump", Act::Jump),
+    ("wave", Act::Wave),
+    ("surprise", Act::Surprise),
+    ("dizzy", Act::Dizzy),
+    ("look", Act::Look),
+    ("flick", Act::Flick),
+    ("chase", Act::Chase),
+    ("sit", Act::Sit),
+    // Whether the tower stands is up to the dice
+    ("blocks", Act::BlocksFall),
+    ("bubbles", Act::Bubbles),
+    ("plane", Act::Plane),
+    ("butterfly", Act::Butterfly),
+    ("sneeze", Act::Sneeze),
+    ("ball", Act::Ball),
+    ("game", Act::Game),
+    ("book", Act::Book),
+    ("somersault", Act::Somersault),
+    ("telescope", Act::Telescope),
+    ("painting", Act::Painting),
+    ("magic", Act::Magic),
+    ("kite", Act::Kite),
+    ("rope", Act::Rope),
+    ("ukulele", Act::Ukulele),
+    ("cocoa", Act::Cocoa),
+    ("snow_peeko", Act::SnowPeeko),
+    ("tag", Act::Tag),
+    ("yawn", Act::Yawn),
+    ("stretch", Act::Stretch),
+];
+
+/// Nothing for a name that is not in `SHOWS`.
+pub fn show(name: &str) -> Option<Act> {
+    let &(_, act) = SHOWS.iter().find(|(known, _)| *known == name)?;
+    Some(act)
+}
+
 /// Reactions to a click.
 pub fn reactions(mood: Mood) -> &'static [Act] {
     match mood {
@@ -366,9 +409,8 @@ impl Games {
             self.shown.remove(0);
         }
         Some(match act {
-            Act::BlocksFall if dice.roll().is_multiple_of(STANDS) => Act::BlocksStand,
             Act::Sprout => plant.next(),
-            act => act,
+            act => dice.build(act),
         })
     }
 }
@@ -413,6 +455,14 @@ impl Dice {
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
+    }
+
+    /// Whether a tower stands shows only once it is built.
+    pub fn build(&mut self, act: Act) -> Act {
+        match act {
+            Act::BlocksFall if self.roll().is_multiple_of(STANDS) => Act::BlocksStand,
+            act => act,
+        }
     }
 
     /// Decides between things whose number is not known yet.

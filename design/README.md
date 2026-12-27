@@ -129,7 +129,7 @@ The user can take Peeko by the head and drag it along the edge, without a switch
 
 ## Chat
 
-While a question from the chat is open, Peeko thinks: a cloud grows (`ponder`) and stays with three hopping dots (`think`, loops). With an answer the cloud bursts (`found`) and Peeko talks, one sentence for every 80 characters and three at most, by turns with a paw (`talk_paw`) and without (`talk`). Without an answer the cloud turns grey and shrinks (`give_up`). Every mood has all of them.
+While a question from the chat is open, Peeko thinks: a cloud grows (`ponder`) and stays with three hopping dots (`think`, loops). With an answer the cloud bursts (`found`) and Peeko talks, one sentence for every 80 characters and three at most, by turns with a paw (`talk_paw`) and without (`talk`). Without an answer the cloud turns grey and shrinks (`give_up`). Every mood has all of them. After the last sentence it may do an act, because the user has asked for it or because it fits what was said. The answer stays in the bubble meanwhile.
 
 The cloud never comes or goes at once. When nobody waits for the thought any more, or something else is more urgent, it shrinks the way it grew. A click does not disturb the thinking, but it cuts the talking short. The cloud takes no clicks.
 
@@ -171,6 +171,7 @@ To add one:
 2. Add it to `Act` in `crates/core/src/acts.rs`, and give it a few words of at most 24 characters in `crates/core/words/`, or none.
 3. Add it to `reactions`, `fidgets` or `GAMES`. In the first two, listed more than once means more often. Games are the longer ones, about one a minute. Each says how often it comes and when: by day, at night or only in winter (which is June to August for a city in the south). And none comes again before two thirds of the others were shown.
 4. A longer act can say something new on the way: give `later` the frame and the words.
+5. If it makes sense to ask for it in a chat, add it to `SHOWS` in `acts.rs` and to `crates/core/persona/acts.md`. Not if it stands for news or brings shells.
 
 What an act can be told with comes from `stage.py`: a `Story` takes poses and what is drawn with them, part by part, and a list or a function of the frame moves anything in them. New ones go into `hobbies.py`. Most need no words.
 

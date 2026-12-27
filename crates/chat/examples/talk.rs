@@ -68,6 +68,7 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
             apps: true,
             web: true,
             usage: true,
+            acts: true,
             ..Sight::default()
         };
         let Some(question) = talk.ask(&text, Personality::default(), &sight, notes.as_ref()) else {
@@ -83,6 +84,9 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
                     spent.micros() as f64 / 1e4
                 );
                 let (wishes, conversions, apps) = (&reply.wishes, &reply.conversions, &reply.apps);
+                if let Some(act) = reply.act {
+                    println!("Does: {}", act.name());
+                }
                 if let Some(part) = reply.usage {
                     println!("Shows who uses the {}", part.name());
                 }
@@ -106,7 +110,7 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
                         }
                     }
                 }
-                talk.answered(&text, said);
+                talk.answered(&text, said, reply.act);
                 if let Some(notes) = &mut notes {
                     let sent = notes.clone();
                     let change = notes.update(&sent, &reply.remember, &reply.forget);

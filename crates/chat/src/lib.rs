@@ -4,6 +4,7 @@
 use std::time::Duration;
 use std::{fmt, thread};
 
+use peekoro_core::acts::{self, SHOWS};
 use peekoro_core::chat::{Question, Reply, Speaker, Trouble, tidy};
 use peekoro_core::rates::Conversion;
 use peekoro_core::research::{Finding, Inquiry, MOST_SEARCHES, Source};
@@ -28,6 +29,8 @@ const MOST_TOKENS: u32 = 4000;
 const PATIENCE: Duration = Duration::from_secs(30);
 /// Each search takes a few seconds more.
 const LONG_PATIENCE: Duration = Duration::from_secs(60);
+/// Stands for no act at all.
+const STILL: &str = "none";
 const BREATH: Duration = Duration::from_secs(1);
 
 #[derive(Debug)]
@@ -289,8 +292,8 @@ fn form(fields: Value) -> Value {
     })
 }
 
-/// An answer together with what to do and what to remember. `persona/actions.md` and
-/// `persona/remembers.md` explain it. What an answer can bring about ends here: there is nothing
+/// An answer together with what to do and what to remember. `persona/actions.md`,
+/// `persona/acts.md` and `persona/remembers.md` explain it. What an answer can bring about ends here: there is nothing
 /// else it could ask for.
 fn schema(remembers: bool) -> Value {
     let (text, number) = (json!({"type": "string"}), json!({"type": "integer"}));
@@ -334,7 +337,9 @@ fn schema(remembers: bool) -> Value {
         ),
         action("search", &[("question", &text)]),
     ];
+    let acts: Vec<_> = SHOWS.iter().map(|(name, _)| *name).chain([STILL]).collect();
     let mut fields = json!({
+        "act": {"type": "string", "enum": acts},
         "actions": {"type": "array", "items": {"anyOf": actions}},
         "answer": &text,
     });
@@ -451,6 +456,7 @@ fn read(answer: &Answer, remembers: bool, spent: &mut Spent) -> Result<Reply, Er
     }
     #[derive(Deserialize)]
     struct Form {
+        act: String,
         actions: Vec<Action>,
         answer: String,
         remember: Option<Vec<String>>,
@@ -481,12 +487,17 @@ fn read(answer: &Answer, remembers: bool, spent: &mut Spent) -> Result<Reply, Er
     if remembers != (form.remember.is_some() && form.forget.is_some()) {
         return Err(wrong());
     }
+    let act = match form.act.as_str() {
+        STILL => None,
+        name => Some(acts::show(name).ok_or_else(wrong)?),
+    };
     let text = tidy(&form.answer);
     let forget = form.forget.unwrap_or_default().into_iter();
     let mut reply = Reply {
         text: text.ok_or_else(|| Error::new(Trouble::Lost, "an answer without words"))?,
         remember: form.remember.unwrap_or_default(),
         forget: forget.filter_map(|n| n.try_into().ok()).collect(),
+        act,
         ..Reply::default()
     };
     for action in form.actions {
@@ -565,7 +576,7 @@ mod tests {
     #[test]
     fn asks_the_way_the_service_expects() {
         let mut talk = Talk::default();
-        talk.answered("Selam", "Selam!");
+        talk.answered("Selam", "Selam!", None);
         let request: serde_json::Value = serde_json::from_str(&request(&question(&talk))).unwrap();
         let expected = json!([
             {"role": "user", "content": "Selam"},
@@ -625,11 +636,11 @@ mod tests {
         };
         assert_eq!(
             fields(&request),
-            ["actions", "answer", "forget", "remember"]
+            ["act", "actions", "answer", "forget", "remember"]
         );
         let forgetful = serde_json::from_str(&super::request(&question(&Talk::default())));
         // What it does comes first, so that the answer can say so
-        assert_eq!(fields(&forgetful.unwrap()), ["actions", "answer"]);
+        assert_eq!(fields(&forgetful.unwrap()), ["act", "actions", "answer"]);
     }
 
     #[test]
@@ -665,7 +676,7 @@ mod tests {
     #[test]
     fn takes_the_wishes_out_of_the_answer() {
         let told = |actions: &str| {
-            let text = format!(r#"{{"actions":{actions},"answer":"Kurdum."}}"#);
+            let text = format!(r#"{{"act":"none","actions":{actions},"answer":"Kurdum."}}"#);
             let body =
                 json!({"content": [{"type": "text", "text": text}], "stop_reason": "end_turn"});
             let body = body.to_string();
@@ -705,6 +716,32 @@ mod tests {
             r#""countdown""#,
         ] {
             assert_eq!(told(other).unwrap_err().trouble, Trouble::Lost, "{other}");
+        }
+    }
+
+    #[test]
+    fn takes_only_acts_from_the_list() {
+        let told = |act: &str| {
+            let text = json!({"act": act, "actions": [], "answer": "Hop!"}).to_string();
+            let body =
+                json!({"content": [{"type": "text", "text": text}], "stop_reason": "end_turn"});
+            let body = body.to_string();
+            let answer = Answer { status: 200, body };
+            let reply = read(&answer, false, &mut Spent::default());
+            reply.map(|reply| reply.act).map_err(|error| error.trouble)
+        };
+        let schema = schema(false);
+        let names = schema["properties"]["act"]["enum"].as_array().unwrap();
+        assert_eq!(names.len(), SHOWS.len() + 1);
+        for name in names {
+            let name = name.as_str().unwrap();
+            assert_eq!(told(name).unwrap().is_none(), name == STILL, "{name}");
+        }
+        // These would bring shells or pass for news
+        for other in [
+            "shell", "bloom", "rain", "work", "rise", "music", "Chase", "",
+        ] {
+            assert_eq!(told(other), Err(Trouble::Lost), "{other}");
         }
     }
 
@@ -817,8 +854,7 @@ mod tests {
                 .map(|reply| (reply, spent))
                 .map_err(|error| error.trouble)
         };
-        let good =
-            r#"{"actions":[],"answer":" Memnun oldum. ","remember":["Adı Deniz"],"forget":[2,-1]}"#;
+        let good = r#"{"act":"none","actions":[],"answer":" Memnun oldum. ","remember":["Adı Deniz"],"forget":[2,-1]}"#;
         let (reply, spent) = told(good, "end_turn").unwrap();
         assert_eq!(reply.text, "Memnun oldum.");
         assert_eq!(
@@ -832,13 +868,13 @@ mod tests {
         assert_eq!(spent.cache_creation_input_tokens, 0);
 
         // Raw JSON must never end up in the bubble
-        let silent = r#"{"actions":[],"answer":"","remember":[],"forget":[]}"#;
+        let silent = r#"{"act":"none","actions":[],"answer":"","remember":[],"forget":[]}"#;
         for text in [
             silent,
             "Memnun oldum.",
             r#"{"answer":"Mem"#,
             r#"{"answer":"Hi"}"#,
-            r#"{"actions":[],"answer":"Hi"}"#,
+            r#"{"act":"none","actions":[],"answer":"Hi"}"#,
             "",
         ] {
             assert_eq!(told(text, "end_turn"), Err(Trouble::Lost), "{text}");
@@ -853,7 +889,7 @@ mod tests {
         let body = r#"{"type":"message","content":[
             {"type":"thinking","thinking":"","signature":"x"},
             {"type":"something_new","value":1},
-            {"type":"text","text":"{\"actions\":[],\"answer\":\"İyiyim."},
+            {"type":"text","text":"{\"act\":\"none\",\"actions\":[],\"answer\":\"İyiyim."},
             {"type":"text","text":" Sen?\"}"}],
             "stop_reason":"end_turn","usage":{"output_tokens":9}}"#;
         assert_eq!(told(200, body), Ok("İyiyim. Sen?".into()));
