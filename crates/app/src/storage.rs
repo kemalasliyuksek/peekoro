@@ -4,6 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
+use peekoro_core::alarms::Alarms;
 use peekoro_core::budget::Purse;
 use peekoro_core::dials::Dials;
 use peekoro_core::memory::Notes;
@@ -151,6 +152,18 @@ pub fn load_timers() -> Timers {
 
 pub fn save_timers(timers: &Timers) -> io::Result<()> {
     save_private(TIMERS, &timers.to_text())
+}
+
+const ALARMS: &str = "alarms";
+
+/// The alarms that ring again and again.
+pub fn load_alarms() -> Alarms {
+    let text = memory().and_then(|folder| fs::read(folder.join(ALARMS)).ok());
+    Alarms::parse(&String::from_utf8_lossy(&text.unwrap_or_default()))
+}
+
+pub fn save_alarms(alarms: &Alarms) -> io::Result<()> {
+    save_private(ALARMS, &alarms.to_text())
 }
 
 const DIALS: &str = "dials";

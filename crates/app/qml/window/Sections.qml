@@ -241,7 +241,8 @@ Item {
                     focus: App.words.focus,
                     countdown: App.words.countdown,
                     alarm: App.words.alarm,
-                    stopwatch: App.words.stopwatch
+                    stopwatch: App.words.stopwatch,
+                    repeats: App.words.piece_repeats
                 })
         }
         Phrase {

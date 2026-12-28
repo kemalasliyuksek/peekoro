@@ -2,6 +2,7 @@
 
 pub mod acts;
 pub mod agents;
+pub mod alarms;
 pub mod apps;
 pub mod breaks;
 pub mod budget;

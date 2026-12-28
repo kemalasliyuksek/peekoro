@@ -1,5 +1,6 @@
 //! What the page with the tools is set to, before anything is started with it.
 
+use crate::alarms::Days;
 use crate::timers::{LONGEST_COUNTDOWN, LONGEST_FOCUS, span, written_minutes};
 use crate::words::Text;
 
@@ -10,6 +11,8 @@ pub enum Dial {
     Countdown,
     Hour,
     Minute,
+    /// On which days the alarm rings.
+    Days,
 }
 
 impl Dial {
@@ -19,6 +22,7 @@ impl Dial {
             "countdown" => Dial::Countdown,
             "hour" => Dial::Hour,
             "minute" => Dial::Minute,
+            "days" => Dial::Days,
             _ => return None,
         })
     }
@@ -30,7 +34,17 @@ pub struct Dials {
     focus: i64,
     countdown: i64,
     alarm: i64,
+    /// One of `DAYS`.
+    days: usize,
 }
+
+/// Only once, or again and again.
+const DAYS: [Option<Days>; 4] = [
+    None,
+    Some(Days::DAILY),
+    Some(Days::WEEKDAYS),
+    Some(Days::WEEKEND),
+];
 
 impl Default for Dials {
     fn default() -> Self {
@@ -38,6 +52,7 @@ impl Default for Dials {
             focus: 25,
             countdown: 10,
             alarm: 7 * 60 + 30,
+            days: 0,
         }
     }
 }
@@ -80,6 +95,10 @@ impl Dials {
             }
             Dial::Countdown => self.countdown = next_length(self.countdown, up),
             Dial::Hour => self.alarm = (self.alarm + sign * 60).rem_euclid(24 * 60),
+            Dial::Days => {
+                let next = self.days as i64 + sign;
+                self.days = next.rem_euclid(DAYS.len() as i64) as usize;
+            }
             Dial::Minute => {
                 let (hour, minute) = (self.alarm / 60, self.alarm % 60);
                 let next = match (far, up) {
@@ -98,13 +117,18 @@ impl Dials {
         self.alarm
     }
 
-    /// Like 25 min. The clock of the alarm needs no words.
+    /// Nothing for an alarm that rings only once.
+    pub fn days(&self) -> Option<Days> {
+        DAYS[self.days]
+    }
+
+    /// Like 25 min. The clock of the alarm needs no words, and its days have theirs in QML.
     pub fn written(&self, dial: Dial) -> Text {
         let minutes = |minutes: i64| span(minutes as u64 * 60_000);
         match dial {
             Dial::Focus => minutes(self.focus),
             Dial::Countdown => minutes(self.countdown),
-            Dial::Hour | Dial::Minute => {
+            Dial::Hour | Dial::Minute | Dial::Days => {
                 let clock = written_minutes(self.alarm);
                 let part = if dial == Dial::Hour {
                     &clock[..2]
@@ -117,7 +141,13 @@ impl Dials {
     }
 
     pub fn to_text(self) -> String {
-        format!("{} {} {}\n", self.focus, self.countdown, self.alarm)
+        let Self {
+            focus,
+            countdown,
+            alarm,
+            days,
+        } = self;
+        format!("{focus} {countdown} {alarm} {days}\n")
     }
 
     /// What makes no sense stays as it usually is.
@@ -134,6 +164,7 @@ impl Dials {
             focus: read(FOCUS_STEP, LONGEST_FOCUS, usual.focus),
             countdown: read(1, LONGEST_COUNTDOWN, usual.countdown),
             alarm: read(0, 24 * 60 - 1, usual.alarm),
+            days: read(0, DAYS.len() as i64 - 1, 0) as usize,
         }
     }
 }
@@ -207,10 +238,14 @@ mod tests {
             focus: 50,
             countdown: 3,
             alarm: 0,
+            days: 2,
         };
+        assert_eq!(dials.days(), Some(Days::WEEKDAYS));
         assert_eq!(Dials::parse(&dials.to_text()), dials);
         assert_eq!(Dials::parse(""), Dials::default());
-        assert_eq!(Dials::parse("0 -4 1440"), Dials::default());
+        assert_eq!(Dials::parse("0 -4 1440 4"), Dials::default());
+        // As 0.43 has written it
+        assert_eq!(Dials::parse("25 10 450\n").days(), None);
         let half = Dials::parse("nonsense 45");
         assert_eq!((half.focus, half.countdown), (25, 45));
     }

@@ -363,6 +363,38 @@ Item {
         }
     }
 
+    component Track: Stepped {
+        id: track
+
+        required property bool on
+
+        width: 11 * panel.p
+        height: 5 * panel.p
+        step: panel.p
+        thick: panel.p
+        tint: on ? panel.bar : panel.empty
+
+        Behavior on tint {
+            enabled: App.settled
+            ColorAnimation {
+                duration: 120
+            }
+        }
+        Rectangle {
+            x: (track.on ? 7 : 1) * panel.p
+            y: panel.p
+            width: 3 * panel.p
+            height: width
+            color: track.on ? panel.fill : panel.soft
+
+            Behavior on x {
+                NumberAnimation {
+                    duration: 120
+                }
+            }
+        }
+    }
+
     /// A setting that is changed often enough to have a place here.
     component Quick: Row {
         id: quick
@@ -398,37 +430,9 @@ Item {
             Accessible.checked: quick.option.chosen === 1
             Accessible.onPressAction: quick.step(true)
 
-            Stepped {
-                id: track
-
-                readonly property bool on: quick.option.chosen === 1
-
+            Track {
                 anchors.centerIn: parent
-                width: 11 * panel.p
-                height: 5 * panel.p
-                step: panel.p
-                thick: panel.p
-                tint: on ? panel.bar : panel.empty
-
-                Behavior on tint {
-                    enabled: App.settled
-                    ColorAnimation {
-                        duration: 120
-                    }
-                }
-                Rectangle {
-                    x: (track.on ? 7 : 1) * panel.p
-                    y: panel.p
-                    width: 3 * panel.p
-                    height: width
-                    color: track.on ? panel.fill : panel.soft
-
-                    Behavior on x {
-                        NumberAnimation {
-                            duration: 120
-                        }
-                    }
-                }
+                on: quick.option.chosen === 1
             }
         }
         Arrow {
@@ -548,11 +552,12 @@ Item {
         id: tool
 
         required property string name
+        /// The words that can stand behind the name, and which one does. A click asks for the next
+        /// one. What is in the middle makes room for the longest, and does not move with them.
+        property var notes: ({})
         property string note: ""
-        /// The longest the note can become. What is in the middle makes room for that, and does not
-        /// move when the note changes.
-        property string longestNote: ""
-        readonly property real squeeze: longestNote ? Math.max(0, Math.ceil(title.width + 5 + longest.advanceWidth) - 97) : 0
+        signal notePushed
+        readonly property real squeeze: Math.max(0, Math.ceil(title.width + 5 + Math.max(0, ...Object.values(notes).map(word => letters.advanceWidth(word)))) - 97)
         property string action: panel.words.start
         property bool usable: !panel.pet.timersFull
         default property alias parts: middle.data
@@ -570,13 +575,14 @@ Item {
             color: panel.soft
             font.weight: Font.DemiBold
         }
-        Label {
+        Tab {
             x: title.width + 5
             height: parent.height
-            verticalAlignment: Text.AlignVCenter
-            text: tool.note
-            color: panel.ink
-            font.weight: Font.DemiBold
+            visible: text !== ""
+            text: tool.notes[tool.note] ?? ""
+            calm: panel.ink
+            font.underline: hovered
+            onPushed: tool.notePushed()
         }
         Row {
             id: middle
@@ -584,11 +590,10 @@ Item {
             // The right end stays below that of the other rows
             x: 95 + (139 - width + tool.squeeze) / 2
         }
-        TextMetrics {
-            id: longest
+        FontMetrics {
+            id: letters
 
             font: title.font
-            text: tool.longestNote
         }
         Pill {
             anchors.right: parent.right
@@ -611,6 +616,117 @@ Item {
                 id: resting
 
                 interval: 500
+            }
+        }
+    }
+
+    /// An alarm that comes again.
+    component Again: Item {
+        id: again
+
+        required property int index
+        required property var words
+        readonly property string line: panel.pet.alarms[index] ?? ""
+        readonly property bool there: line !== ""
+        /// Keeps the last it knew while it fades.
+        property var told: ["", "", "", ""]
+        readonly property bool removed: told[3] === "removed"
+        readonly property bool on: told[3] === "on"
+
+        onLineChanged: read()
+        Component.onCompleted: read()
+
+        function read() {
+            // `there` may not have followed yet
+            if (line !== "")
+                told = line.split("\t");
+        }
+
+        width: 299
+        height: there ? 21 : 0
+        opacity: there ? 1 : 0
+        enabled: there && panel.pet.talking
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 120
+            }
+        }
+        Row {
+            height: 21
+            spacing: 8
+            opacity: again.removed ? 0.5 : 1
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 120
+                }
+            }
+            Label {
+                height: parent.height
+                verticalAlignment: Text.AlignVCenter
+                text: again.told[1]
+                color: again.on ? panel.ink : panel.soft
+                font.weight: Font.DemiBold
+
+                Behavior on color {
+                    enabled: App.settled
+                    ColorAnimation {
+                        duration: 120
+                    }
+                }
+            }
+            Label {
+                height: parent.height
+                verticalAlignment: Text.AlignVCenter
+                text: again.words[again.told[2]] ?? ""
+                color: panel.soft
+                font.weight: Font.DemiBold
+            }
+        }
+        MouseArea {
+            x: 206
+            width: 60
+            height: 21
+            visible: !again.removed
+            cursorShape: Qt.PointingHandCursor
+            onClicked: panel.pet.pressAlarm(again.told[0], "switch")
+
+            Accessible.role: Accessible.CheckBox
+            Accessible.name: again.told[1] + " " + (again.words[again.told[2]] ?? "")
+            Accessible.checked: again.on
+            Accessible.onPressAction: panel.pet.pressAlarm(again.told[0], "switch")
+
+            Track {
+                anchors.centerIn: parent
+                on: again.on
+            }
+        }
+        PixelButton {
+            anchors.right: parent.right
+            width: 9 * cell
+            height: 21
+            visible: !again.removed
+            name: panel.words.delete
+            cell: panel.fine
+            pictureY: (height - 9 * cell) / 2 / panel.p
+            picture: ["##.....##", "###...###", ".###.###.", "..#####..", "...###...", "..#####..", ".###.###.", "###...###", "##.....##"]
+            onPushed: panel.pet.pressAlarm(again.told[0], "remove")
+        }
+        Row {
+            anchors.right: parent.right
+            spacing: 6
+            visible: again.removed
+
+            Label {
+                height: 21
+                verticalAlignment: Text.AlignVCenter
+                text: panel.words.deleted
+                color: panel.soft
+            }
+            Pill {
+                text: panel.words.undo
+                onPushed: panel.pet.pressAlarm(again.told[0], "undo")
             }
         }
     }
@@ -1553,8 +1669,18 @@ Item {
                                 id: waking
 
                                 name: panel.words.alarm
-                                longestNote: panel.words.tomorrow
-                                note: panel.pet.dials[4] ? panel.words.tomorrow : panel.words.today_alarm
+                                readonly property bool repeats: !["today", "tomorrow"].includes(note)
+
+                                notes: ({
+                                        today: panel.words.today_alarm,
+                                        tomorrow: panel.words.tomorrow,
+                                        daily: panel.words.daily,
+                                        weekdays: panel.words.weekdays,
+                                        weekend: panel.words.weekend
+                                    })
+                                note: panel.pet.dials[4]
+                                usable: repeats ? !panel.pet.alarmsFull : !panel.pet.timersFull
+                                onNotePushed: panel.pet.turnDial("days", true, false)
                                 action: panel.words.set_alarm
                                 onPushed: panel.pet.startTool("alarm")
 
@@ -1562,7 +1688,7 @@ Item {
                                     dial: "hour"
                                     what: panel.words.alarm_hour
                                     value: panel.pet.dials[2]
-                                    enabled: !panel.pet.timersFull
+                                    enabled: waking.usable
                                     room: 20
                                     reach: 17
                                 }
@@ -1579,7 +1705,7 @@ Item {
                                     dial: "minute"
                                     what: panel.words.alarm_minute
                                     value: panel.pet.dials[3]
-                                    enabled: !panel.pet.timersFull
+                                    enabled: waking.usable
                                     room: 20
                                     reach: 17
                                 }
@@ -1593,16 +1719,43 @@ Item {
                                 onPushed: panel.pet.startTool("stopwatch")
                             }
                         }
+                        Piece {
+                            name: "repeats"
+
+                            Rule {
+                                visible: panel.pet.alarms.some(alarm => alarm !== "")
+                            }
+                            Column {
+                                spacing: content.spacing
+                                move: Transition {
+                                    enabled: panel.open
+                                    NumberAnimation {
+                                        property: "y"
+                                        duration: 160
+                                        easing.type: Easing.InOutQuad
+                                    }
+                                }
+
+                                Repeater {
+                                    model: 3
+                                    Again {
+                                        words: waking.notes
+                                    }
+                                }
+                            }
+                        }
                     }
                     Nothing {
                         visible: kit.height === 0
                     }
                     Label {
+                        readonly property bool crowded: panel.pet.timersFull || waking.repeats && !waking.usable
+
                         // Takes no room while there is nothing to say
-                        height: panel.pet.timersFull ? 17 : 0
-                        opacity: panel.pet.timersFull ? 1 : 0
+                        height: crowded ? 17 : 0
+                        opacity: crowded ? 1 : 0
                         verticalAlignment: Text.AlignVCenter
-                        text: panel.words.tools_full
+                        text: panel.pet.timersFull || !waking.repeats ? panel.words.tools_full : panel.words.alarms_full
                         color: panel.soft
 
                         Behavior on opacity {

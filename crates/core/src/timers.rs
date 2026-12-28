@@ -12,7 +12,7 @@ const NAME: usize = 20;
 const SECOND: u64 = 1000;
 const MINUTE: u64 = 60 * SECOND;
 const HOUR: u64 = 60 * MINUTE;
-const DAY: u64 = 24 * HOUR;
+pub(crate) const DAY: u64 = 24 * HOUR;
 const LONGEST: u64 = DAY;
 /// The same in minutes.
 pub(crate) const LONGEST_COUNTDOWN: i64 = (LONGEST / MINUTE) as i64;
@@ -24,13 +24,13 @@ const CHIME_EVERY: u64 = 4 * SECOND;
 /// Whoever learns of it later than this has missed it.
 const LATE: u64 = MINUTE;
 /// How long a deleted one can be brought back.
-const UNDO_FOR: u64 = 6 * SECOND;
+pub(crate) const UNDO_FOR: u64 = 6 * SECOND;
 const SNOOZE: u64 = 5 * MINUTE;
 /// Nobody can keep it up for longer, and an AI may have misheard.
 pub(crate) const LONGEST_FOCUS: i64 = 180;
 /// The longest pause between two looks at the clock. After the computer has slept, it takes that
 /// long to notice.
-const LOOK_EVERY: u64 = 5 * SECOND;
+pub(crate) const LOOK_EVERY: u64 = 5 * SECOND;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -129,13 +129,15 @@ pub struct Timer {
     rang: Option<u64>,
     missed: bool,
     removed: Option<u64>,
+    /// Which of the alarms that come again has made it. Not written down.
+    series: Option<u64>,
 }
 
 /// Seconds the user's clock is ahead of UTC at a moment.
 pub type Offset<'a> = &'a dyn Fn(u64) -> i64;
 
 /// Days since 1970 and minutes since midnight, by the user's clock.
-fn local(at: u64, offset: Offset) -> (i64, i64) {
+pub(crate) fn local(at: u64, offset: Offset) -> (i64, i64) {
     let minutes = ((at / SECOND) as i64 + offset(at)).div_euclid(60);
     (minutes.div_euclid(1440), minutes.rem_euclid(1440))
 }
@@ -155,14 +157,19 @@ fn moment(date: Date, minutes: i64, offset: Offset) -> Option<u64> {
     utc(offset(near))
 }
 
+/// The same for a day that counts from 1970.
+pub(crate) fn moment_of_day(day: i64, minutes: i64, offset: Offset) -> Option<u64> {
+    let (year, month, day) = civil(day);
+    moment((year as u16, month as u8, day as u8), minutes, offset)
+}
+
 /// When a clock shows this time next, in minutes since midnight, and whether that is tomorrow.
 pub fn next_time(minutes: i64, now: u64, offset: Offset) -> Option<(u64, bool)> {
     let today = local(now, offset).0;
     [(today, false), (today + 1, true)]
         .into_iter()
         .find_map(|(day, tomorrow)| {
-            let (year, month, day) = civil(day);
-            let at = moment((year as u16, month as u8, day as u8), minutes, offset)?;
+            let at = moment_of_day(day, minutes, offset)?;
             (at > now).then_some((at, tomorrow))
         })
 }
@@ -295,6 +302,7 @@ impl Timer {
             rang: None,
             missed: false,
             removed: None,
+            series: None,
         }
     }
 
@@ -491,6 +499,18 @@ impl Timers {
     pub fn alarm(&mut self, minutes: i64, now: u64, offset: Offset) -> Result<(), Problem> {
         let (at, _) = next_time(minutes, now, offset).ok_or(Problem::Past)?;
         self.add(Timer::new(Kind::Alarm, "", at))
+    }
+
+    /// One of the alarms that come again is due since `at`. The next `update` lets it ring. It needs
+    /// no free place, and what nobody has answered since the last time makes way for it.
+    pub fn recur(&mut self, series: u64, at: u64) {
+        self.list.retain(|timer| timer.series != Some(series));
+        self.count += 1;
+        self.list.push(Timer {
+            id: self.count,
+            series: Some(series),
+            ..Timer::new(Kind::Alarm, "", at)
+        });
     }
 
     /// Whether there is no room for another card.
@@ -1127,6 +1147,32 @@ mod tests {
         let evening = 1_806_195_600_000 - 5 * HOUR;
         let next = next_time(7 * 60, evening, &berlin).unwrap();
         assert_eq!(next, (evening + 9 * HOUR, true));
+    }
+
+    #[test]
+    fn one_that_comes_again_rings_even_without_room() {
+        let mut timers = set(&[const {
+            Wish::Countdown {
+                seconds: 86_400,
+                name: String::new(),
+            }
+        }; MOST]);
+        timers.recur(1, NOW);
+        assert!(timers.update(NOW + 1000) && timers.chime(NOW + 1000));
+        assert_eq!(timers.ringing(), Some(5));
+        // Later, but not another day
+        assert!(timers.press(5, Button::Snooze, NOW + 2000));
+        assert!(timers.update(NOW + 2000 + SNOOZE));
+        // Nobody has answered until the next day
+        timers.recur(1, NOW + DAY);
+        assert!(timers.update(NOW + DAY));
+        assert_eq!(timers.cards(NOW + DAY, &istanbul).len(), MOST + 1);
+        assert!(timers.press(6, Button::Done, NOW + DAY));
+        assert!(timers.ringing().is_none_or(|id| id < 5));
+
+        let mut late = Timers::default();
+        late.recur(1, NOW - HOUR);
+        assert!(late.update(NOW) && !late.chime(NOW), "missed quietly");
     }
 
     #[test]

@@ -68,6 +68,7 @@ pub enum Piece {
     Countdown,
     Alarm,
     Stopwatch,
+    Repeats,
 }
 
 /// What stands in front of a hidden one, in the file and for QML.
@@ -75,7 +76,7 @@ const HIDDEN: char = '-';
 
 impl Piece {
     /// As they are without any changes, page by page.
-    const ALL: [Piece; 20] = [
+    const ALL: [Piece; 21] = [
         Piece::Cpu,
         Piece::Integrated,
         Piece::Gpu,
@@ -96,6 +97,7 @@ impl Piece {
         Piece::Countdown,
         Piece::Alarm,
         Piece::Stopwatch,
+        Piece::Repeats,
     ];
 
     fn page(self) -> Page {
@@ -111,9 +113,12 @@ impl Piece {
             Piece::Sessions | Piece::Limits => Page::Agents,
             Piece::Graph | Piece::Change => Page::Rates,
             Piece::Hours | Piece::Facts | Piece::Days => Page::Weather,
-            Piece::Clock | Piece::Focus | Piece::Countdown | Piece::Alarm | Piece::Stopwatch => {
-                Page::Tools
-            }
+            Piece::Clock
+            | Piece::Focus
+            | Piece::Countdown
+            | Piece::Alarm
+            | Piece::Stopwatch
+            | Piece::Repeats => Page::Tools,
         }
     }
 
@@ -140,6 +145,7 @@ impl Piece {
             Piece::Countdown => "countdown",
             Piece::Alarm => "alarm",
             Piece::Stopwatch => "stopwatch",
+            Piece::Repeats => "repeats",
         }
     }
 

@@ -13,6 +13,7 @@ use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QRectF, QString, QStringList, 
 use peekoro_chat::Key;
 use peekoro_core::acts::{Act, Outside};
 use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
+use peekoro_core::alarms::{self, Alarms};
 use peekoro_core::apps::{App, Card, Desk, Kind, Plan, Press, Row, more, opening};
 use peekoro_core::breaks::Breaks;
 use peekoro_core::budget::{Month, Purse};
@@ -307,9 +308,14 @@ pub mod ffi {
         /// Whether there is no room for another card.
         #[qproperty(bool, timers_full, READ, NOTIFY)]
         /// What the tools are set to: a focus, a countdown, the hour and the minute of the alarm.
-        /// The last one is `tomorrow` if it would ring only then, or else empty.
+        /// The last one says on which days: `daily`, `weekdays`, `weekend`, or for one that rings
+        /// once `today` or `tomorrow`.
         #[qproperty(QStringList, dials, READ, NOTIFY)]
-        /// Whether there is any countdown, alarm or stopwatch.
+        /// The alarms that come again, as `Alarms::rows` tells them.
+        #[qproperty(QStringList, alarms, READ, NOTIFY)]
+        /// Whether there is no room for another one of them.
+        #[qproperty(bool, alarms_full, READ, NOTIFY)]
+        /// Whether there is any countdown, alarm or stopwatch, or an alarm that comes again.
         #[qproperty(bool, timing, READ, NOTIFY)]
         /// Their cards. Each line has, with tabs in between: number, kind, state, title, clock, tenths
         /// of a second, tenths of a countdown that are left, and a note.
@@ -512,6 +518,10 @@ pub mod ffi {
         #[qinvokable]
         fn turn_dial(self: Pin<&mut Self>, dial: &QString, up: bool, far: bool);
 
+        /// What there is to press on an alarm that comes again: switch, remove or undo.
+        #[qinvokable]
+        fn press_alarm(self: Pin<&mut Self>, id: &QString, press: &QString);
+
         /// Starts what the tools are set to: focus, countdown, alarm or stopwatch.
         #[qinvokable]
         fn start_tool(self: Pin<&mut Self>, tool: &QString);
@@ -665,6 +675,8 @@ pub struct PetViewRust {
     calling_break: bool,
     focus_button: QString,
     timers_full: bool,
+    alarms: QStringList,
+    alarms_full: bool,
     dials: QStringList,
     timer_cards: QStringList,
     app_card: QStringList,
@@ -752,6 +764,7 @@ pub struct PetViewRust {
     memory: Notes,
     timers: Timers,
     turned: Dials,
+    repeats: Alarms,
     purse: Purse,
     conversation: Option<Conversation>,
     /// The last change could not be written down.
@@ -1384,6 +1397,8 @@ impl Default for PetViewRust {
             calling_break: false,
             focus_button: QString::default(),
             timers_full: false,
+            alarms: QStringList::default(),
+            alarms_full: false,
             dials: QStringList::default(),
             timer_cards: QStringList::default(),
             app_card: QStringList::default(),
@@ -1451,6 +1466,7 @@ impl Default for PetViewRust {
             memory,
             timers: storage::load_timers(),
             turned: storage::load_dials(),
+            repeats: storage::load_alarms(),
             purse: storage::load_purse(),
             conversation: None,
             not_saved: false,
@@ -1900,7 +1916,17 @@ impl ffi::PetView {
                 rust.timers
                     .fulfil(&[Wish::Countdown { seconds, name }], now, &offset)
             }
-            "alarm" => rust.timers.alarm(dials.alarm(), now, &offset),
+            "alarm" => {
+                if let Some(days) = dials.days() {
+                    if rust.repeats.set(dials.alarm(), days, now, &offset) {
+                        self.save_alarms();
+                        self.save_dials();
+                        self.publish();
+                    }
+                    return;
+                }
+                rust.timers.alarm(dials.alarm(), now, &offset)
+            }
             "stopwatch" => rust
                 .timers
                 .fulfil(&[Wish::Stopwatch { name }], now, &offset),
@@ -1910,6 +1936,24 @@ impl ffi::PetView {
             self.save_timers();
             self.save_dials();
             self.publish();
+        }
+    }
+
+    fn press_alarm(mut self: Pin<&mut Self>, id: &QString, press: &QString) {
+        let press = alarms::Press::from_name(&press.to_string());
+        let Some((id, press)) = id.to_string().parse().ok().zip(press) else {
+            return;
+        };
+        let mut rust = self.as_mut().rust_mut();
+        if rust.repeats.press(id, press, now_millis(), &offset) {
+            self.save_alarms();
+            self.publish();
+        }
+    }
+
+    fn save_alarms(&self) {
+        if let Err(error) = storage::save_alarms(&self.repeats) {
+            eprintln!("peekoro: the alarms are not saved: {error}");
         }
     }
 
@@ -1945,15 +1989,26 @@ impl ffi::PetView {
         self.as_mut().publish();
         // SAFETY: guaranteed by the caller.
         unsafe { self.as_mut().update_shape(window) };
-        self.timers.next_look(now_millis()) as i32
+        let now = now_millis();
+        self.timers.next_look(now).min(self.repeats.next_look(now)) as i32
     }
 
     fn look_at_clock(mut self: Pin<&mut Self>) {
-        if self.timers.is_empty() {
+        if self.timers.is_empty() && self.repeats.is_idle() {
             return;
         }
         let now = now_millis();
         let was_visible = self.pet.is_visible();
+        let due = self.as_mut().rust_mut().repeats.update(now, &offset);
+        if !due.is_empty() {
+            let mut rust = self.as_mut().rust_mut();
+            for (alarm, at) in due {
+                rust.timers.recur(alarm, at);
+            }
+            // At once, or one that was missed would be told again after the next start
+            self.save_alarms();
+            self.save_timers();
+        }
         let mut rust = self.as_mut().rust_mut();
         if rust.timers.update(now) {
             rust.pet.ring();
@@ -2659,13 +2714,19 @@ impl ffi::PetView {
         update!(focus_button, focus_button_changed, button);
         update!(timers_full, timers_full_changed, self.timers.is_full());
         let next = timers::next_time(self.turned.alarm(), millis, &offset);
-        let tomorrow = next.is_some_and(|(_, tomorrow)| tomorrow);
+        let day = match (self.turned.days(), next) {
+            (Some(days), _) => days.name(),
+            (None, Some((_, true))) => "tomorrow",
+            (None, _) => "today",
+        };
         let dials = [Dial::Focus, Dial::Countdown, Dial::Hour, Dial::Minute]
             .map(|dial| self.language.say(&self.turned.written(dial)));
-        let day = if tomorrow { "tomorrow" } else { "" };
         let dials = list(dials.into_iter().chain([day.to_owned()]));
         update!(dials, dials_changed, dials);
-        update!(timing, timing_changed, !self.timers.is_empty());
+        update!(alarms, alarms_changed, list(self.repeats.rows()));
+        update!(alarms_full, alarms_full_changed, self.repeats.is_full());
+        let timing = !self.timers.is_empty() || !self.repeats.is_idle();
+        update!(timing, timing_changed, timing);
         let cards = self.timers.cards(millis, &offset);
         let cards = cards.iter().map(|card| {
             let note = card.note.as_ref().map(|note| self.language.say(note));
