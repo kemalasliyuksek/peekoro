@@ -303,6 +303,7 @@ say-rings-alarm_missed = I missed the alarm at { $time }. I was away.
 say-rings-focus_missed = The focus ended at { $time }. I was away.
 # When one cannot be set
 say-timer-full = I can only hold { $n } at once. Delete one?
+say-timer-many_repeats = { $n } repeating alarms at most. Delete one?
 say-timer-past = That time is already over.
 say-timer-long = That's too long. I count up to 24 hours.
 say-timer-far = That's too far away. A year at most.

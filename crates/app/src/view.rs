@@ -1040,6 +1040,12 @@ impl PetViewRust {
         settings.map(Some).map_err(missing)
     }
 
+    fn save_alarms(&self) {
+        if let Err(error) = storage::save_alarms(&self.repeats) {
+            eprintln!("peekoro: the alarms are not saved: {error}");
+        }
+    }
+
     /// Without the file nobody knows what was bought.
     fn has(&self, thing: Wear) -> bool {
         let shells = self.pet.shells();
@@ -1092,7 +1098,8 @@ impl PetViewRust {
                     left.deeds = Some((number, control::plan(&reply.deeds)?));
                 }
                 left.settings = self.restyled(&reply.changes)?;
-                let kept = self.timers.fulfil(&reply.wishes, now_millis(), &offset);
+                let (timers, repeats) = (&mut self.timers, &mut self.repeats);
+                let kept = alarms::fulfil(timers, repeats, &reply.wishes, now_millis(), &offset);
                 kept.map(|()| done).map_err(|problem| problem.text())
             });
             match done {
@@ -1112,10 +1119,11 @@ impl PetViewRust {
                         self.watch_part(part);
                     }
                     left.opening = Some((number, plan.open)).filter(|(_, apps)| !apps.is_empty());
-                    if !reply.wishes.is_empty()
-                        && let Err(error) = storage::save_timers(&self.timers)
-                    {
-                        eprintln!("peekoro: timers not saved: {error}");
+                    if !reply.wishes.is_empty() {
+                        if let Err(error) = storage::save_timers(&self.timers) {
+                            eprintln!("peekoro: timers not saved: {error}");
+                        }
+                        self.save_alarms();
                     }
                 }
                 // It has said that it was done
@@ -1918,7 +1926,7 @@ impl ffi::PetView {
             }
             "alarm" => {
                 if let Some(days) = dials.days() {
-                    if rust.repeats.set(dials.alarm(), days, now, &offset) {
+                    if rust.repeats.set(dials.alarm(), days, "", now, &offset) {
                         self.save_alarms();
                         self.save_dials();
                         self.publish();
@@ -1948,12 +1956,6 @@ impl ffi::PetView {
         if rust.repeats.press(id, press, now_millis(), &offset) {
             self.save_alarms();
             self.publish();
-        }
-    }
-
-    fn save_alarms(&self) {
-        if let Err(error) = storage::save_alarms(&self.repeats) {
-            eprintln!("peekoro: the alarms are not saved: {error}");
         }
     }
 
@@ -2003,7 +2005,8 @@ impl ffi::PetView {
         if !due.is_empty() {
             let mut rust = self.as_mut().rust_mut();
             for (alarm, at) in due {
-                rust.timers.recur(alarm, at);
+                let name = rust.repeats.name(alarm).to_owned();
+                rust.timers.recur(alarm, &name, at);
             }
             // At once, or one that was missed would be told again after the next start
             self.save_alarms();
@@ -2160,7 +2163,8 @@ impl ffi::PetView {
             return said;
         }
         let clock = timers::written_moment(millis, &offset);
-        let running = rust.timers.describe(millis, &offset);
+        let mut running = rust.timers.describe(millis, &offset);
+        running.extend(rust.repeats.describe());
         let rates = settings.rates_in;
         let rates = rates.map(|home| rust.rates.rows(home, &settings.rates));
         let looks = settings.looks(|thing| rust.has(thing));
@@ -2716,8 +2720,8 @@ impl ffi::PetView {
         let next = timers::next_time(self.turned.alarm(), millis, &offset);
         let day = match (self.turned.days(), next) {
             (Some(days), _) => days.name(),
-            (None, Some((_, true))) => "tomorrow",
-            (None, _) => "today",
+            (None, Some((_, true))) => "tomorrow".into(),
+            (None, _) => "today".into(),
         };
         let dials = [Dial::Focus, Dial::Countdown, Dial::Hour, Dial::Minute]
             .map(|dial| self.language.say(&self.turned.written(dial)));

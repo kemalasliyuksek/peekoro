@@ -2,10 +2,22 @@
 //! `timers`, which rings, can wait five minutes and goes away. The one here stays and waits for its
 //! next day.
 
-use crate::timers::{DAY, LOOK_EVERY, Offset, UNDO_FOR, local, moment_of_day, written_minutes};
+use std::slice;
+
+use crate::timers::{
+    DAY, LOOK_EVERY, Offset, Problem, Timers, UNDO_FOR, Wish, clock_minutes, local, moment_of_day,
+    quoted, tidy, written_minutes,
+};
 
 /// There is no room for more on the page with the tools.
 pub const MOST: usize = 3;
+
+/// The days as an AI names them.
+pub const NAMES: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+/// An AI tells everything that runs apart by one number, so those of the alarms here begin where
+/// those of the timers never come.
+const FIRST: i64 = 10_000;
 
 /// Days of the week, Monday first, each one bit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,13 +33,30 @@ impl Days {
         self.0 >> (day + 3).rem_euclid(7) & 1 == 1
     }
 
-    /// For QML.
-    pub fn name(self) -> &'static str {
+    /// Nothing without any day, or with one that does not exist.
+    fn from_names(names: &[String]) -> Option<Self> {
+        let mut days = 0;
+        for name in names {
+            days |= 1 << NAMES.iter().position(|known| known == name)?;
+        }
+        (days > 0).then_some(Self(days))
+    }
+
+    /// The days from Monday on, with 0 for Monday.
+    fn each(self) -> impl Iterator<Item = usize> {
+        (0..7).filter(move |day| self.0 >> day & 1 == 1)
+    }
+
+    /// For QML. Days that have no name together are numbers such as `1 4`, with 0 for Sunday.
+    pub fn name(self) -> String {
         match self {
-            Days::DAILY => "daily",
-            Days::WEEKDAYS => "weekdays",
-            Days::WEEKEND => "weekend",
-            _ => "",
+            Days::DAILY => "daily".into(),
+            Days::WEEKDAYS => "weekdays".into(),
+            Days::WEEKEND => "weekend".into(),
+            _ => {
+                let days: Vec<_> = self.each().map(|day| ((day + 1) % 7).to_string()).collect();
+                days.join(" ")
+            }
         }
     }
 }
@@ -38,6 +67,7 @@ struct Alarm {
     /// Since midnight, by the user's clock.
     minutes: i64,
     days: Days,
+    name: String,
     on: bool,
     /// When it rings next. It is written down, so that one that was missed is noticed.
     next: u64,
@@ -128,12 +158,17 @@ impl Alarms {
         self.there().filter(|a| a.removed.is_none()).count() >= MOST
     }
 
-    /// Returns whether there was room. The same one again is only switched on.
-    pub fn set(&mut self, minutes: i64, days: Days, now: u64, offset: Offset) -> bool {
+    /// Returns whether there was room. The same one again is only switched on, and keeps its name
+    /// unless there is a new one.
+    pub fn set(&mut self, minutes: i64, days: Days, name: &str, now: u64, offset: Offset) -> bool {
+        let name = tidy(name);
         let same = |alarm: &&mut Alarm| (alarm.minutes, alarm.days) == (minutes, days);
         if let Some(alarm) = self.places.iter_mut().flatten().find(same) {
             alarm.on = true;
             alarm.removed = None;
+            if !name.is_empty() {
+                alarm.name = name;
+            }
             alarm.wait(now, offset);
             return true;
         }
@@ -147,6 +182,7 @@ impl Alarms {
             id: self.count,
             minutes,
             days,
+            name,
             on: true,
             next: following(minutes, days, now, offset),
             removed: None,
@@ -167,6 +203,60 @@ impl Alarms {
         }
         alarm.wait(now, offset);
         true
+    }
+
+    /// Does what an AI wants of an alarm here. Returns whether the wish was for one at all.
+    fn grant(&mut self, wish: &Wish, now: u64, offset: Offset) -> Result<bool, Problem> {
+        let (timer, press) = match wish {
+            Wish::Repeat { days, time, name } => {
+                let days = Days::from_names(days).ok_or(Problem::Unknown)?;
+                let minutes = clock_minutes(time).ok_or(Problem::Unknown)?;
+                return if self.set(minutes, days, name, now, offset) {
+                    Ok(true)
+                } else {
+                    Err(Problem::ManyRepeats)
+                };
+            }
+            Wish::Remove(timer) => (*timer, Press::Remove),
+            Wish::Pause(timer) | Wish::Resume(timer) => (*timer, Press::Switch),
+            _ => return Ok(false),
+        };
+        let Some(id) = timer.checked_sub(FIRST).filter(|id| *id > 0) else {
+            return Ok(false);
+        };
+        let there = |alarm: &&Alarm| alarm.id == id as u64 && alarm.removed.is_none();
+        let on = self.there().find(there).ok_or(Problem::Unknown)?.on;
+        let already = matches!(
+            (wish, on),
+            (Wish::Pause(_), false) | (Wish::Resume(_), true)
+        );
+        if !already {
+            self.press(id as u64, press, now, offset);
+        }
+        Ok(true)
+    }
+
+    /// A line for each, for an AI.
+    pub fn describe(&self) -> Vec<String> {
+        let there = self.there().filter(|alarm| alarm.removed.is_none());
+        let line = |alarm: &Alarm| {
+            let days: Vec<_> = alarm.days.each().map(|day| NAMES[day]).collect();
+            format!(
+                "timer {}, repeat{}: rings at {} on {}{}",
+                FIRST + alarm.id as i64,
+                quoted(&alarm.name),
+                written_minutes(alarm.minutes),
+                days.join(", "),
+                if alarm.on { "" } else { ", paused" }
+            )
+        };
+        there.map(line).collect()
+    }
+
+    /// What the user calls it.
+    pub fn name(&self, id: u64) -> &str {
+        let alarm = self.there().find(|alarm| alarm.id == id);
+        alarm.map_or("", |alarm| &alarm.name)
     }
 
     /// Looks at the clock. Returns which are due and since when. Whenever there are any, all have
@@ -193,7 +283,7 @@ impl Alarms {
     }
 
     /// One line for each place, empty if nobody has it. With tabs in between: number, time, days,
-    /// and `on`, `off` or `removed`.
+    /// `on`, `off` or `removed`, and its name.
     pub fn rows(&self) -> impl Iterator<Item = String> {
         self.places.iter().map(|place| {
             let Some(alarm) = place else {
@@ -205,7 +295,8 @@ impl Alarms {
                 (None, false) => "off",
             };
             let time = written_minutes(alarm.minutes);
-            format!("{}\t{time}\t{}\t{state}", alarm.id, alarm.days.name())
+            let (days, name) = (alarm.days.name(), &alarm.name);
+            format!("{}\t{time}\t{days}\t{state}\t{name}", alarm.id)
         })
     }
 
@@ -213,7 +304,8 @@ impl Alarms {
         let there = self.there().filter(|alarm| alarm.removed.is_none());
         let line = |alarm: &Alarm| {
             let on = if alarm.on { "on" } else { "off" };
-            format!("{} {} {on} {}\n", alarm.minutes, alarm.days.0, alarm.next)
+            let (minutes, days) = (alarm.minutes, alarm.days.0);
+            format!("{minutes} {days} {on} {} {}\n", alarm.next, alarm.name)
         };
         there.map(line).collect()
     }
@@ -222,14 +314,15 @@ impl Alarms {
     pub fn parse(text: &str) -> Self {
         let mut alarms = Self::default();
         let read = text.lines().filter_map(|line| {
-            let parts: Vec<_> = line.split(' ').collect();
-            let &[minutes, days, on, next] = &parts[..] else {
-                return None;
-            };
+            let mut parts = line.splitn(5, ' ');
+            let mut part = || parts.next();
+            let (minutes, days, on, next) = (part()?, part()?, part()?, part()?);
             Some(Alarm {
                 id: 0,
                 minutes: minutes.parse().ok().filter(|m| (0..24 * 60).contains(m))?,
                 days: Days(days.parse().ok().filter(|d| (1..128).contains(d))?),
+                // 0.44 has written none
+                name: tidy(part().unwrap_or_default()),
                 on: on == "on",
                 // Nothing may be so large that adding to it fails
                 next: next.parse().ok().filter(|&n: &u64| n < 1 << 53)?,
@@ -245,6 +338,24 @@ impl Alarms {
         }
         alarms
     }
+}
+
+/// Does everything an AI wants of the timers and the alarms here, or nothing of it.
+pub fn fulfil(
+    timers: &mut Timers,
+    alarms: &mut Alarms,
+    wishes: &[Wish],
+    now: u64,
+    offset: Offset,
+) -> Result<(), Problem> {
+    let (mut new_timers, mut new_alarms) = (timers.clone(), alarms.clone());
+    for wish in wishes {
+        if !new_alarms.grant(wish, now, offset)? {
+            new_timers.fulfil(slice::from_ref(wish), now, offset)?;
+        }
+    }
+    (*timers, *alarms) = (new_timers, new_alarms);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -270,7 +381,7 @@ mod tests {
 
     fn set(minutes: i64, days: Days) -> Alarms {
         let mut alarms = Alarms::default();
-        assert!(alarms.set(minutes, days, NOW, &istanbul));
+        assert!(alarms.set(minutes, days, "", NOW, &istanbul));
         alarms
     }
 
@@ -327,7 +438,7 @@ mod tests {
         let mut alarms = Alarms::default();
         // Saturday, 2027-03-27, 21:00 in Berlin
         let evening = 1_806_195_600_000 - 5 * HOUR;
-        alarms.set(7 * 60, Days::DAILY, evening, &berlin);
+        alarms.set(7 * 60, Days::DAILY, "", evening, &berlin);
         let sunday = evening + 9 * HOUR;
         assert_eq!(alarms.update(sunday, &berlin), [(1, sunday)]);
         assert_eq!(alarms.update(sunday + DAY, &berlin), [(1, sunday + DAY)]);
@@ -356,7 +467,7 @@ mod tests {
     #[test]
     fn a_deleted_one_can_be_brought_back_for_a_moment() {
         let mut alarms = set(LUNCH, Days::DAILY);
-        alarms.set(LUNCH, Days::WEEKEND, NOW, &istanbul);
+        alarms.set(LUNCH, Days::WEEKEND, "", NOW, &istanbul);
         assert!(alarms.press(1, Press::Remove, NOW, &istanbul));
         assert!(!alarms.press(1, Press::Switch, NOW, &istanbul));
         assert_eq!(alarms.to_text().lines().count(), 1);
@@ -366,31 +477,98 @@ mod tests {
         alarms.update(NOW + 11_000, &istanbul);
         assert!(!alarms.press(1, Press::Undo, NOW + 11_000, &istanbul));
         let rows: Vec<_> = alarms.rows().collect();
-        assert_eq!(rows, ["", "2\t12:30\tweekend\ton", ""], "keeps its place");
+        assert_eq!(rows, ["", "2\t12:30\tweekend\ton\t", ""], "keeps its place");
     }
 
     #[test]
     fn there_is_room_for_three_and_none_twice() {
         let mut alarms = set(LUNCH, Days::DAILY);
         alarms.press(1, Press::Switch, NOW, &istanbul);
-        assert!(alarms.set(LUNCH, Days::DAILY, NOW, &istanbul));
-        assert_eq!(alarms.rows().next().unwrap(), "1\t12:30\tdaily\ton");
-        assert!(alarms.set(0, Days::DAILY, NOW, &istanbul) && !alarms.is_full());
-        assert!(alarms.set(1, Days::DAILY, NOW, &istanbul) && alarms.is_full());
-        assert!(!alarms.set(2, Days::DAILY, NOW, &istanbul));
+        assert!(alarms.set(LUNCH, Days::DAILY, "", NOW, &istanbul));
+        assert_eq!(alarms.rows().next().unwrap(), "1\t12:30\tdaily\ton\t");
+        assert!(alarms.set(0, Days::DAILY, "", NOW, &istanbul) && !alarms.is_full());
+        assert!(alarms.set(1, Days::DAILY, "", NOW, &istanbul) && alarms.is_full());
+        assert!(!alarms.set(2, Days::DAILY, "", NOW, &istanbul));
         assert!(alarms.press(2, Press::Remove, NOW, &istanbul));
-        assert!(alarms.set(2, Days::DAILY, NOW, &istanbul));
+        assert!(alarms.set(2, Days::DAILY, "", NOW, &istanbul));
         assert!(!alarms.press(2, Press::Undo, NOW, &istanbul));
+    }
+
+    fn wish(days: &[&str], time: &str, name: &str) -> Wish {
+        Wish::Repeat {
+            days: days.iter().map(ToString::to_string).collect(),
+            time: time.into(),
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    fn an_ai_sets_and_changes_them_together_with_timers() {
+        let (mut timers, mut alarms) = (Timers::default(), Alarms::default());
+        let mut ask = |wishes: &[Wish]| {
+            let done = fulfil(&mut timers, &mut alarms, wishes, NOW, &istanbul);
+            let lines = [timers.describe(NOW, &istanbul), alarms.describe()].concat();
+            (done, lines, alarms.rows().next().unwrap())
+        };
+        let tea = Wish::Countdown {
+            seconds: 300,
+            name: "".into(),
+        };
+        let (done, lines, row) = ask(&[wish(&["tue", "sun"], "14:00", "Çöp \"at\""), tea]);
+        assert_eq!(done, Ok(()));
+        let countdown = "timer 1, countdown: 5:00 left";
+        let trash = "timer 10001, repeat \"Çöp 'at'\": rings at 14:00 on tue, sun";
+        assert_eq!(lines, [countdown, trash]);
+        assert_eq!(row, "1\t14:00\t2 0\ton\tÇöp \"at\"");
+
+        let paused = format!("{trash}, paused");
+        for (change, expected) in [
+            (Wish::Pause(10_001), &*paused),
+            (Wish::Pause(10_001), &*paused),
+            (Wish::Resume(10_001), trash),
+            (Wish::Resume(10_001), trash),
+        ] {
+            let (done, lines, _) = ask(&[change]);
+            assert_eq!((done, &*lines[1]), (Ok(()), expected));
+        }
+        // All or nothing, also across both
+        for wrong in [
+            Wish::Remove(10_002),
+            Wish::Lap(10_001),
+            wish(&[], "14:00", ""),
+            wish(&["tuesday"], "14:00", ""),
+            wish(&["tue"], "24:00", ""),
+        ] {
+            let (done, lines, _) = ask(&[Wish::Remove(1), Wish::Remove(10_001), wrong]);
+            assert_eq!(done, Err(Problem::Unknown));
+            assert_eq!(lines, [countdown, trash]);
+        }
+        // Moved to another time
+        let (done, lines, _) = ask(&[Wish::Remove(10_001), wish(&["mon"], "9:05", "")]);
+        assert_eq!(done, Ok(()));
+        assert_eq!(lines[1], "timer 10002, repeat: rings at 09:05 on mon");
+        let many = ["10:00", "11:00", "12:00"].map(|time| wish(&["mon"], time, ""));
+        assert_eq!(ask(&many).0, Err(Problem::ManyRepeats));
+    }
+
+    #[test]
+    fn the_same_one_again_takes_only_a_new_name() {
+        let mut alarms = Alarms::default();
+        for (name, expected) in [("Ilaç", "Ilaç"), ("", "Ilaç"), ("Su", "Su")] {
+            assert!(alarms.set(LUNCH, Days::DAILY, name, NOW, &istanbul));
+            assert_eq!(alarms.name(1), expected);
+        }
     }
 
     #[test]
     fn survives_being_written_down() {
         let mut alarms = set(LUNCH, Days::DAILY);
-        alarms.set(0, Days::WEEKEND, NOW, &istanbul);
+        alarms.set(0, Days::WEEKEND, "Öğle  uykusu", NOW, &istanbul);
         alarms.press(2, Press::Switch, NOW, &istanbul);
         assert_eq!(Alarms::parse(&alarms.to_text()), alarms);
+        assert_eq!(alarms.name(2), "Öğle uykusu");
         let damaged = "450\n1440 127 on 5\n-1 127 on 5\n450 0 on 5\n450 128 on 5\n\
-                       450 31 on 99999999999999999\n450 31 on 5 5\n\u{0}\n450 31 on 5";
+                       450 31 on 99999999999999999\n450 31 on\n\u{0}\n450 31 on 5";
         assert_eq!(Alarms::parse(damaged).there().count(), 1);
         assert_eq!(Alarms::parse(&"450 31 on 5\n".repeat(9)).there().count(), 3);
     }

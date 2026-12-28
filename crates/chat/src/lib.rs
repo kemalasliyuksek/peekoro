@@ -5,6 +5,7 @@ use std::time::Duration;
 use std::{fmt, thread};
 
 use peekoro_core::acts::{self, SHOWS};
+use peekoro_core::alarms;
 use peekoro_core::chat::{Question, Reply, Speaker, Trouble, tidy};
 use peekoro_core::control::{Deed, Level, PRESSES};
 use peekoro_core::music::{ORDERS, Order};
@@ -316,6 +317,17 @@ fn schema(remembers: bool) -> Value {
             "alarm",
             &[("date", &text), ("time", &text), ("name", &text)],
         ),
+        action(
+            "repeat",
+            &[
+                (
+                    "days",
+                    &json!({"type": "array", "items": one_of(alarms::NAMES.to_vec())}),
+                ),
+                ("time", &text),
+                ("name", &text),
+            ],
+        ),
         action("stopwatch", &[("name", &text)]),
         action("focus", &[("minutes", &number)]),
         action("extend", &[("timer", &number), ("seconds", &number)]),
@@ -389,6 +401,11 @@ enum Action {
     },
     Alarm {
         date: String,
+        time: String,
+        name: String,
+    },
+    Repeat {
+        days: Vec<String>,
         time: String,
         name: String,
     },
@@ -470,6 +487,7 @@ impl Action {
         let wish = match self {
             Action::Countdown { seconds, name } => Wish::Countdown { seconds, name },
             Action::Alarm { date, time, name } => Wish::Alarm { date, time, name },
+            Action::Repeat { days, time, name } => Wish::Repeat { days, time, name },
             Action::Stopwatch { name } => Wish::Stopwatch { name },
             Action::Focus { minutes } => Wish::Focus { minutes },
             Action::Extend { timer, seconds } => Wish::Extend { timer, seconds },
@@ -778,6 +796,7 @@ mod tests {
                     (Value::String(name), _) => json!(name),
                     (_, Some("integer")) => json!(1),
                     (_, Some("number")) => json!(1.5),
+                    (_, Some("array")) => json!([field["items"]["enum"][0]]),
                     _ => json!("x"),
                 };
             }
@@ -809,6 +828,13 @@ mod tests {
         ];
         assert_eq!(told(two).unwrap().wishes, expected);
         assert_eq!(told("[]").unwrap().wishes, []);
+        let weekly = r#"[{"action":"repeat","days":["mon","sat"],"time":"07:30","name":""}]"#;
+        let expected = Wish::Repeat {
+            days: vec!["mon".into(), "sat".into()],
+            time: "07:30".into(),
+            name: "".into(),
+        };
+        assert_eq!(told(weekly).unwrap().wishes, [expected]);
         let most = told(r#"[{"action":"usage","of":"ram"}]"#).unwrap();
         assert_eq!(most.usage, Some(Part::Ram));
         let most = told(r#"[{"action":"usage","of":"igpu"}]"#).unwrap();

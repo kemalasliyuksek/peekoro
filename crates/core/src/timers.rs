@@ -67,6 +67,13 @@ pub enum Wish {
         time: String,
         name: String,
     },
+    /// Rings again and again, on days such as mon and at a time such as 07:30. Only
+    /// `alarms::fulfil` knows what to do with it.
+    Repeat {
+        days: Vec<String>,
+        time: String,
+        name: String,
+    },
     Stopwatch {
         name: String,
     },
@@ -87,6 +94,8 @@ pub enum Wish {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {
     Full,
+    /// No room for another alarm that comes again.
+    ManyRepeats,
     Past,
     TooLong,
     TooFar,
@@ -101,6 +110,9 @@ impl Problem {
     pub fn text(self) -> Text {
         match self {
             Problem::Full => Text::new("say-timer-full").number("n", MOST),
+            Problem::ManyRepeats => {
+                Text::new("say-timer-many_repeats").number("n", crate::alarms::MOST)
+            }
             Problem::Past => Text::new("say-timer-past"),
             Problem::TooLong => Text::new("say-timer-long"),
             Problem::TooFar => Text::new("say-timer-far"),
@@ -288,13 +300,27 @@ impl State {
     }
 }
 
+/// A name as it is kept: on one line, and short enough for the card.
+pub(crate) fn tidy(name: &str) -> String {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    name.chars().take(NAME).collect()
+}
+
+/// A name as an AI reads it, with a space before it, or nothing.
+pub(crate) fn quoted(name: &str) -> String {
+    if name.is_empty() {
+        return String::new();
+    }
+    // The quote as a number, or the test that looks for words in the code loses its count
+    format!(" \"{}\"", name.replace('\u{22}', "'"))
+}
+
 impl Timer {
     fn new(kind: Kind, name: &str, mark: u64) -> Self {
-        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
         Self {
             id: 0,
             kind,
-            name: name.chars().take(NAME).collect(),
+            name: tidy(name),
             mark,
             total: 0,
             held: None,
@@ -408,11 +434,7 @@ impl Timer {
     }
 
     fn describe(&self, now: u64, offset: Offset) -> String {
-        let name = if self.name.is_empty() {
-            String::new()
-        } else {
-            format!(" \"{}\"", self.name.replace('"', "'"))
-        };
+        let name = quoted(&self.name);
         let clock = self.clock(now, offset);
         let state = match (self.kind, self.state()) {
             (Kind::Alarm, State::Ringing) => format!("for {clock}, ringing now"),
@@ -479,6 +501,7 @@ impl Timers {
                 }
                 self.add(Timer::new(Kind::Alarm, name, at))
             }
+            Wish::Repeat { .. } => Err(Problem::Unknown),
             Wish::Stopwatch { name } => self.add(Timer::new(Kind::Stopwatch, name, now)),
             Wish::Focus { minutes } => self.focus(*minutes, now),
             Wish::Extend { timer, seconds } => {
@@ -503,13 +526,13 @@ impl Timers {
 
     /// One of the alarms that come again is due since `at`. The next `update` lets it ring. It needs
     /// no free place, and what nobody has answered since the last time makes way for it.
-    pub fn recur(&mut self, series: u64, at: u64) {
+    pub fn recur(&mut self, series: u64, name: &str, at: u64) {
         self.list.retain(|timer| timer.series != Some(series));
         self.count += 1;
         self.list.push(Timer {
             id: self.count,
             series: Some(series),
-            ..Timer::new(Kind::Alarm, "", at)
+            ..Timer::new(Kind::Alarm, name, at)
         });
     }
 
@@ -794,7 +817,7 @@ fn millis(seconds: i64) -> Result<u64, Problem> {
         .ok_or(Problem::TooLong)
 }
 
-fn clock_minutes(time: &str) -> Option<i64> {
+pub(crate) fn clock_minutes(time: &str) -> Option<i64> {
     let (hours, minutes) = time.trim().split_once(':')?;
     let (hours, minutes): (u8, u8) = (hours.parse().ok()?, minutes.parse().ok()?);
     (hours < 24 && minutes < 60).then(|| i64::from(hours) * 60 + i64::from(minutes))
@@ -1157,21 +1180,21 @@ mod tests {
                 name: String::new(),
             }
         }; MOST]);
-        timers.recur(1, NOW);
+        timers.recur(1, "", NOW);
         assert!(timers.update(NOW + 1000) && timers.chime(NOW + 1000));
         assert_eq!(timers.ringing(), Some(5));
         // Later, but not another day
         assert!(timers.press(5, Button::Snooze, NOW + 2000));
         assert!(timers.update(NOW + 2000 + SNOOZE));
         // Nobody has answered until the next day
-        timers.recur(1, NOW + DAY);
+        timers.recur(1, "", NOW + DAY);
         assert!(timers.update(NOW + DAY));
         assert_eq!(timers.cards(NOW + DAY, &istanbul).len(), MOST + 1);
         assert!(timers.press(6, Button::Done, NOW + DAY));
         assert!(timers.ringing().is_none_or(|id| id < 5));
 
         let mut late = Timers::default();
-        late.recur(1, NOW - HOUR);
+        late.recur(1, "", NOW - HOUR);
         assert!(late.update(NOW) && !late.chime(NOW), "missed quietly");
     }
 

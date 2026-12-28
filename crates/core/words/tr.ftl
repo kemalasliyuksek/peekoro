@@ -283,6 +283,7 @@ say-rings-alarm_missed = { $time } alarmını kaçırdım. Ben yoktum.
 say-rings-focus_missed = Odak { $time } gibi bitti. Ben yoktum.
 # Kurulamayınca
 say-timer-full = En çok { $n } tane tutabiliyorum. Birini silsek?
+say-timer-many_repeats = En çok { $n } tekrarlayan alarm olur. Birini sil.
 say-timer-past = O saat çoktan geçti.
 say-timer-long = O çok uzun. En çok 24 saat sayarım.
 say-timer-far = O çok uzak. En çok bir yıl sonrası olur.

@@ -629,7 +629,9 @@ Item {
         readonly property string line: panel.pet.alarms[index] ?? ""
         readonly property bool there: line !== ""
         /// Keeps the last it knew while it fades.
-        property var told: ["", "", "", ""]
+        property var told: ["", "", "", "", ""]
+        /// Several days that have no word of their own are too long to be written out.
+        readonly property string days: words[told[2]] ?? told[2].split(" ").map((day, _, all) => Qt.locale(panel.words.locale).dayName(Number(day), all.length > 1 ? Locale.ShortFormat : Locale.LongFormat)).join(" ")
         readonly property bool removed: told[3] === "removed"
         readonly property bool on: told[3] === "on"
 
@@ -679,9 +681,19 @@ Item {
             Label {
                 height: parent.height
                 verticalAlignment: Text.AlignVCenter
-                text: again.words[again.told[2]] ?? ""
+                text: again.days
                 color: panel.soft
                 font.weight: Font.DemiBold
+            }
+            Label {
+                // Up to the switch
+                width: Math.max(0, 206 - x)
+                height: parent.height
+                visible: width > 20
+                verticalAlignment: Text.AlignVCenter
+                text: again.told[4]
+                color: panel.soft
+                elide: Text.ElideRight
             }
         }
         MouseArea {
@@ -693,7 +705,7 @@ Item {
             onClicked: panel.pet.pressAlarm(again.told[0], "switch")
 
             Accessible.role: Accessible.CheckBox
-            Accessible.name: again.told[1] + " " + (again.words[again.told[2]] ?? "")
+            Accessible.name: [again.told[1], again.days, again.told[4]].join(" ")
             Accessible.checked: again.on
             Accessible.onPressAction: panel.pet.pressAlarm(again.told[0], "switch")
 

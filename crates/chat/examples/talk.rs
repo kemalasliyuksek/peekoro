@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use std::{env, thread};
 
 use peekoro_chat::{Key, answer, key, look_up};
+use peekoro_core::alarms::{self, Alarms};
 use peekoro_core::chat::{Personality, Sight, Talk, Trouble};
 use peekoro_core::memory::Notes;
 use peekoro_core::rates::Money;
@@ -57,7 +58,7 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
     let mut sampler = Sampler::default();
     sampler.look_closely();
     let mut talk = Talk::default();
-    let mut timers = Timers::default();
+    let (mut timers, mut repeats) = (Timers::default(), Alarms::default());
     let looks = Settings::default().looks(|thing| Shells::default().has(thing));
     loop {
         print!("You: ");
@@ -69,7 +70,7 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
         // The load is a difference between two readings
         sampler.sample();
         thread::sleep(Duration::from_millis(400));
-        let running = timers.describe(NOW, &|_| 0);
+        let running = [timers.describe(NOW, &|_| 0), repeats.describe()].concat();
         let sight = Sight {
             timers: &running,
             vitals: sampler.sample(),
@@ -110,7 +111,8 @@ fn talk(mut notes: Option<Notes>) -> io::Result<()> {
                 if !(wishes.is_empty() && conversions.is_empty() && apps.is_empty()) {
                     println!("{wishes:?} {conversions:?} {apps:?}");
                 }
-                if let Err(problem) = timers.fulfil(wishes, NOW, &|_| 0) {
+                if let Err(problem) = alarms::fulfil(&mut timers, &mut repeats, wishes, NOW, &|_| 0)
+                {
                     println!("Not done: {}", words.say(&problem.text()));
                 }
                 let inquiry = reply.search.as_deref();
