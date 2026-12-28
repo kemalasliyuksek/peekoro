@@ -1,0 +1,21 @@
+{
+  "name": "peekoro-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/assets.ts",
+    "dev": "pnpm assets && astro dev",
+    "build": "pnpm assets && astro build",
+    "preview": "astro preview",
+    "check": "pnpm assets && astro check"
+  },
+  "dependencies": {
+    "@fontsource-variable/noto-sans": "^6.0.1",
+    "astro": "^7.5.3"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@types/node": "^26.6.12",
+    "typescript": "^6.0.3"
+  }
+}

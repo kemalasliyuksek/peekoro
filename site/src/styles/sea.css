@@ -1,0 +1,441 @@
+/* The sea around everything. --s is a pixel of it, --water and --deep come from the part of the page. */
+:root {
+  --s: 4px;
+}
+section {
+  --ground-colour: color-mix(in oklab, light-dark(#f0d6ab, #77636b), var(--deep) var(--fog));
+  --ground-light: color-mix(in oklab, var(--ground-colour), white 38%);
+  --ground-dark: color-mix(in oklab, var(--ground-colour), var(--deep) 34%);
+}
+.kit {
+  position: absolute;
+}
+.sea {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.far,
+.near,
+.sand,
+.sand::before,
+.ripples,
+.fades {
+  position: absolute;
+  inset: auto 0 0;
+}
+.far {
+  height: calc(60 * var(--s));
+  bottom: calc(26 * var(--s));
+  background: color-mix(in oklab, var(--deep), var(--water) 45%);
+  mask: var(--mask-far) center bottom / calc(400 * var(--s)) 100% repeat-x;
+}
+.far::after {
+  content: "";
+}
+.near {
+  height: calc(50 * var(--s));
+  background: color-mix(in oklab, var(--deep), var(--ground-colour) 22%);
+  mask: var(--mask-near) 180px bottom / calc(400 * var(--s)) 100% repeat-x;
+}
+.sand {
+  height: calc(32 * var(--s));
+  background: linear-gradient(var(--ground-colour) 40%, var(--ground-dark));
+  mask: var(--mask-rim) center bottom / calc(400 * var(--s)) 100% repeat-x;
+}
+/* Lit from above: the rim is what the lower strip leaves free */
+.sand {
+  background: var(--ground-light);
+}
+.sand::before {
+  content: "";
+  height: 100%;
+  background: linear-gradient(var(--ground-colour) 45%, var(--ground-dark));
+  mask: var(--mask-sand) center bottom / calc(400 * var(--s)) 100% repeat-x;
+}
+.ripples {
+  height: calc(20 * var(--s));
+  background: var(--ground-dark);
+  opacity: 0.6;
+  mask: var(--mask-ripples) center bottom / calc(400 * var(--s)) 100% repeat-x;
+}
+.fades {
+  height: calc(14 * var(--s));
+  background: var(--deep);
+  mask: var(--mask-dither) left bottom / calc(4 * var(--s)) 100% repeat-x;
+}
+.last .fades {
+  display: none;
+}
+
+.prop {
+  display: block;
+  --d: calc(var(--s) * var(--size));
+  width: calc(var(--wide) * var(--d));
+  height: calc(var(--high) * var(--d));
+  --a: color-mix(in oklab, var(--hue), var(--deep) var(--fog));
+  --b: color-mix(in oklab, var(--a), color-mix(in oklab, var(--deep), #1a1238 55%) 38%);
+  --c: color-mix(in oklab, var(--a), white 34%);
+  --k: color-mix(in oklab, var(--a), #1a1238 68%);
+}
+.sea > .prop {
+  position: absolute;
+  overflow: hidden;
+}
+.prop svg {
+  display: block;
+  width: 100%;
+  height: calc(100% * var(--round));
+  shape-rendering: crispEdges;
+}
+.mirrored {
+  transform: scaleX(-1);
+}
+.ka {
+  fill: var(--a);
+}
+.kb {
+  fill: var(--b);
+}
+.kc {
+  fill: var(--c);
+}
+.kd {
+  fill: var(--k);
+}
+.kg {
+  fill: color-mix(in oklab, var(--glow-of, #ffd36b), var(--deep) calc(var(--fog) * 0.25));
+}
+.kw {
+  fill: #fff6e6;
+}
+.sways {
+  overflow: hidden;
+}
+.sways svg {
+  animation: sway 2.4s steps(8) infinite;
+}
+@keyframes sway {
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+.swims {
+  position: absolute;
+  left: 0;
+  animation: swim var(--time) linear var(--wait) infinite;
+}
+.swims.back {
+  animation-direction: reverse;
+}
+@keyframes swim {
+  from {
+    transform: translateX(-140px);
+  }
+  to {
+    transform: translateX(calc(100vw + 40px));
+  }
+}
+.floats {
+  position: absolute;
+  animation: float 7s ease-in-out var(--wait) infinite alternate;
+}
+@keyframes float {
+  to {
+    transform: translateY(-46px);
+  }
+}
+.bubble {
+  position: absolute;
+  bottom: calc(16 * var(--s));
+  width: calc((var(--big) + 1) * var(--s));
+  height: calc((var(--big) + 1) * var(--s));
+  opacity: 0;
+  border: var(--s) solid color-mix(in oklab, var(--water), white 55%);
+  animation: rise var(--time) linear var(--wait) infinite;
+}
+@keyframes rise {
+  5%,
+  70% {
+    opacity: 0.65;
+  }
+  50% {
+    translate: 12px 0;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-86vh);
+  }
+}
+.still .sea * {
+  animation-play-state: paused;
+}
+/* Paused is not enough: whatever has a movement is a picture of its own on the graphics card, and
+   with those of all parts at once the page went blank for a moment while one scrolled quickly */
+section:not(.seen) :is(.sea, .falls, .show, .sky, .rays, .notes) :is(*, ::before, ::after),
+section:not(.seen) :is(.sky, .rays):is(::before, ::after) {
+  animation: none;
+  will-change: auto;
+}
+
+/* What grows up from far below ends in the dark, not at a line */
+.sea.open::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 90px;
+  background: linear-gradient(transparent, var(--deep));
+}
+.ledge {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(8 * var(--s));
+  left: 0;
+}
+.ledge.right {
+  left: auto;
+  right: 0;
+}
+[href="#sea-ledge"] {
+  --glow-of: light-dark(#ecd0a4, #8a727a);
+}
+.ledge .actor {
+  --p: 4px;
+  position: absolute;
+  bottom: calc(20.5 * var(--s));
+  left: calc(20 * var(--s));
+}
+.ledge.right .actor {
+  left: auto;
+  right: calc(34 * var(--s));
+}
+
+/* The weather comes over the whole part */
+.falls,
+.falls i,
+.dim,
+.show {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.falls,
+.show {
+  overflow: hidden;
+}
+.falls i {
+  inset: -240px 0 0;
+  background: var(--drops) 0 0 / 240px 240px;
+  will-change: transform;
+  animation: fall 0.9s linear infinite;
+}
+.falls .only-rain {
+  --drops: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60' shape-rendering='crispEdges'%3E%3Cpath fill='%23b9d4ff' fill-opacity='.6' d='M4 6h1v5h-1zM17 30h1v4h-1zM28 12h1v6h-1zM39 44h1v5h-1zM48 20h1v4h-1zM55 2h1v5h-1zM10 48h1v6h-1zM24 52h1v4h-1zM34 33h1v3h-1z'/%3E%3C/svg%3E");
+}
+.falls .only-snow {
+  --drops: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60' shape-rendering='crispEdges'%3E%3Cpath fill='white' fill-opacity='.8' d='M4 6h2v2h-2zM17 30h1v1h-1zM28 12h2v2h-2zM39 44h1v1h-1zM48 20h2v2h-2zM55 2h1v1h-1zM10 48h2v2h-2zM24 52h1v1h-1zM34 33h2v2h-2z'/%3E%3C/svg%3E");
+  animation-duration: 7s;
+}
+.falls .only-clear {
+  background: repeating-linear-gradient(112deg, transparent 0 120px, light-dark(rgb(255 244 200 / 0.28), rgb(255 230 160 / 0.12)) 120px 210px, transparent 210px 330px);
+  mask: linear-gradient(#000, transparent 80%);
+  animation: none;
+}
+@keyframes fall {
+  to {
+    transform: translateY(240px);
+  }
+}
+/* It reads by a light of its own */
+.dim {
+  --night: rgb(16 8 40 / 0.2);
+  background:
+    radial-gradient(circle at 76% 44%, transparent 330px, var(--night) 330px),
+    radial-gradient(circle at 76% 44%, transparent 450px, var(--night) 450px),
+    radial-gradient(circle at 76% 44%, transparent 590px, var(--night) 590px);
+  opacity: 0;
+  transition: opacity 0.8s;
+}
+[data-state="focus"] .dim {
+  opacity: 1;
+}
+/* A stage with its lights */
+.show > i {
+  position: absolute;
+  top: -60px;
+  left: 50%;
+  width: 460px;
+  height: 100%;
+  margin-left: -230px;
+  /* A picture and no clip-path: that would be cut out anew for every frame */
+  background: var(--beam) center / 100% 100%;
+  will-change: transform;
+  transform-origin: 50% 0;
+  animation: beam 5s ease-in-out infinite alternate;
+  --beam: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3ClinearGradient id='g' x2='0' y2='1'%3E%3Cstop stop-color='%23ffd66b' stop-opacity='.42'/%3E%3Cstop offset='.88' stop-color='%23ffd66b' stop-opacity='0'/%3E%3C/linearGradient%3E%3Cpath fill='url(%23g)' d='M46 0h8l46 100H0z'/%3E%3C/svg%3E");
+}
+.show > i:nth-child(2) {
+  --beam: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3ClinearGradient id='g' x2='0' y2='1'%3E%3Cstop stop-color='%23ff80b2' stop-opacity='.4'/%3E%3Cstop offset='.88' stop-color='%23ff80b2' stop-opacity='0'/%3E%3C/linearGradient%3E%3Cpath fill='url(%23g)' d='M46 0h8l46 100H0z'/%3E%3C/svg%3E");
+  rotate: 30deg;
+  animation-delay: -2s;
+}
+.show > i:nth-child(3) {
+  --beam: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3ClinearGradient id='g' x2='0' y2='1'%3E%3Cstop stop-color='%237ad0ff' stop-opacity='.36'/%3E%3Cstop offset='.88' stop-color='%237ad0ff' stop-opacity='0'/%3E%3C/linearGradient%3E%3Cpath fill='url(%23g)' d='M46 0h8l46 100H0z'/%3E%3C/svg%3E");
+  rotate: -30deg;
+  animation-delay: -3.5s;
+}
+@keyframes beam {
+  from {
+    transform: rotate(-7deg);
+  }
+  to {
+    transform: rotate(7deg);
+  }
+}
+.show > span {
+  position: absolute;
+  bottom: 120px;
+  color: #ffd36b;
+  opacity: 0;
+  animation: rise 11s linear var(--wait) infinite;
+}
+.still :is(.falls, .show) * {
+  animation-play-state: paused;
+}
+
+/* More Peekos on the sand */
+.below {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(10 * var(--s));
+}
+.below .actor {
+  --p: 4px;
+}
+
+/* The surface */
+.sky {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 150px;
+  background: light-dark(#fff4e4, #171630);
+}
+.sky::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(32 * var(--s));
+  bottom: calc(-6 * var(--s));
+  background: var(--water);
+  mask: var(--mask-sand) 0 bottom / calc(400 * var(--s)) 100% repeat-x;
+  animation: drift 40s linear infinite;
+}
+.sky::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(32 * var(--s));
+  bottom: calc(-4 * var(--s));
+  background: color-mix(in oklab, var(--water), white 45%);
+  mask: var(--mask-sand) 0 bottom / calc(400 * var(--s)) 100% repeat-x;
+  animation: drift 27s linear infinite reverse;
+}
+@keyframes drift {
+  to {
+    mask-position: calc(400 * var(--s)) bottom;
+  }
+}
+.still .sky::before,
+.still .sky::after {
+  animation: none;
+}
+.sky .px {
+  position: absolute;
+  top: 18px;
+  left: 7%;
+}
+.moon,
+:root[data-mode="dark"] .sun {
+  display: none;
+}
+:root[data-mode="dark"] .moon {
+  display: block;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode="light"]) .sun {
+    display: none;
+  }
+  :root:not([data-mode="light"]) .moon {
+    display: block;
+  }
+}
+.rays {
+  position: absolute;
+  inset: 130px 0 0;
+  overflow: hidden;
+}
+.rays i {
+  position: absolute;
+  top: -10%;
+  height: 100%;
+  width: 130px;
+  left: 14%;
+  background: linear-gradient(transparent, light-dark(rgb(255 255 255 / 0.36), rgb(255 255 255 / 0.09)) 12%, transparent 85%);
+  transform: skewX(-22deg);
+  animation: shine 6s ease-in-out infinite alternate;
+}
+.rays i:nth-child(2) {
+  left: 34%;
+  width: 60px;
+  animation-delay: -2s;
+}
+.rays i:nth-child(3) {
+  left: 58%;
+  width: 180px;
+  animation-delay: -4s;
+}
+.rays i:nth-child(4) {
+  left: 86%;
+  width: 80px;
+  animation-delay: -1s;
+}
+@keyframes shine {
+  to {
+    opacity: 0.35;
+  }
+}
+
+@media (max-width: 1179px) {
+  .wide-only {
+    display: none !important;
+  }
+}
+@media (max-width: 899px) {
+  :root {
+    --s: 3px;
+  }
+  .below .actor {
+    --p: 3px;
+  }
+  .below {
+    left: 50% !important;
+    translate: -50% 0;
+  }
+  .below.second {
+    display: none;
+  }
+  .ledge {
+    --s: 2.4px;
+  }
+  .ledge .actor {
+    --p: 3px;
+  }
+  .dim {
+    background: var(--night);
+  }
+  .sky {
+    height: 118px;
+  }
+}

@@ -1,0 +1,27 @@
+---
+import { HUE, KIT, type Thing } from "../data/sea.ts";
+
+interface Props {
+  thing: Thing;
+  /** Where it stands: from the left in percent, above the bottom in pixels of the drawing. */
+  x?: number;
+  y?: number;
+  size?: number | undefined;
+  hue?: string | undefined;
+  mirrored?: boolean | undefined;
+  class?: string | undefined;
+}
+const { thing, x, y = 0, size = 1, hue = HUE[thing], mirrored, class: own } = Astro.props;
+const frames = KIT[thing];
+const wide = frames[0]![0]!.length;
+const high = frames[0]!.length;
+const place = x === undefined ? "" : `left:${x}%;bottom:calc(${y}*var(--s));`;
+---
+
+<span
+  class:list={["prop", { sways: frames.length > 1, mirrored }, own]}
+  style={`${place}--hue:${hue};--size:${size};--wide:${wide};--high:${high};--round:${frames.length}`}
+  aria-hidden="true"
+>
+  <svg style={`animation-delay:-${(((x ?? 0) * 37) % 9) * 300}ms`}><use href={`#sea-${thing}`} /></svg>
+</span>

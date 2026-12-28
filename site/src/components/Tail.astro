@@ -1,0 +1,22 @@
+---
+// Points at the one who speaks, like Tail.qml
+interface Props {
+  rows: number[];
+  mirrored?: boolean;
+}
+const { rows, mirrored = false } = Astro.props;
+const most = rows[0]! + 2;
+const at = (index: number) => (mirrored ? rows.length - index : index);
+---
+
+<svg
+  class:list={["px tail", { mirrored }]}
+  viewBox={`0 0 ${rows.length + 1} ${most}`}
+  style={`width:calc(${rows.length + 1}*var(--p));height:calc(${most}*var(--p))`}
+  aria-hidden="true"
+>
+  {rows.map((row, i) => <rect x={at(i)} y={(most - row - 2) / 2} width="1" height={row + 2} fill="var(--rim)" />)}
+  {rows.map((row, i) => <rect x={at(i)} y={(most - row) / 2} width="1" height={row} fill="var(--tint)" />)}
+  <!-- The app leaves the tip open, which on a page this pale looks like a hole -->
+  <rect x={mirrored ? 0 : rows.length} y={(most - 1) / 2} width="1" height="1" fill="var(--rim)"></rect>
+</svg>

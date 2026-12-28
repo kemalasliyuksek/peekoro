@@ -3,7 +3,7 @@ name: Build
 on:
   push:
     branches: [main]
-    paths-ignore: ["design/**", "spikes/**", "**.md"]
+    paths-ignore: ["design/**", "site/**", "spikes/**", "**.md"]
   pull_request:
   workflow_dispatch:
 

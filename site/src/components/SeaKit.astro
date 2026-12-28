@@ -1,0 +1,27 @@
+---
+// Every drawing of the sea once. Prop.astro shows them from here.
+import { trace } from "../data/icons.ts";
+import { GROUND, KIT } from "../data/sea.ts";
+
+const LETTERS = "abcdgw";
+const masks = Object.entries(GROUND)
+  .map(([name, image]) => `--mask-${name}:${image}`)
+  .join(";");
+---
+
+<svg width="0" height="0" class="kit" aria-hidden="true">
+  {
+    Object.entries(KIT).map(([name, frames]) => {
+      // The pictures of a round hang below each other
+      const rows = frames.flat();
+      return (
+        <symbol id={`sea-${name}`} viewBox={`0 0 ${rows[0]!.length} ${rows.length}`}>
+          {[...LETTERS]
+            .filter((letter) => rows.some((row) => row.includes(letter)))
+            .map((letter) => <path class={`k${letter}`} d={trace(rows, letter)} />)}
+        </symbol>
+      );
+    })
+  }
+</svg>
+<style is:inline set:html={`:root{${masks}}`} />

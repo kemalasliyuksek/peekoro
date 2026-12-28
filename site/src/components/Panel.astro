@@ -1,0 +1,499 @@
+---
+// One page of the panel Peeko stands on, written anew after Panel.qml.
+// Sizes are those of the app: --p is a pixel of Peeko, --u what is one pixel there.
+import { FAN, ICONS, type Icon } from "../data/icons.ts";
+import { COPY, app, type Language } from "../data/copy.ts";
+import Pixels from "./Pixels.astro";
+import Reading from "./Reading.astro";
+
+const { language, page } = Astro.props as { language: Language; page: "computer" | "agents" | "weather" | "rates" | "tools" | "chat" };
+const say = (key: string, fill?: Record<string, string>) => app(language, key, fill);
+const copy = COPY[language];
+const percent = say("page-percent", { n: "{ $n }" });
+const FINE = "calc(2 * var(--u))";
+const TABS: Icon[] = ["computer", "agents", "rates", "weather", "tools"];
+const locale = say("page-locale").replace("_", "-");
+const decimal = (n: number, digits = 2) => n.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const weekday = (offset: number) => new Date(Date.UTC(2026, 0, 5 + offset)).toLocaleDateString(locale, { weekday: "short", timeZone: "UTC" });
+
+type Sky = "clear" | "cloudy" | "rain" | "snow" | "night";
+type Hour = readonly [string, Sky, number, number];
+type Day = readonly [string, Sky, number, number, number, number];
+const today = say("page-today");
+const SKIES: { state: "rain" | "snow" | "clear"; now: number; feels: string; hours: Hour[]; days: Day[] }[] = [
+  {
+    state: "rain", now: 14, feels: "12",
+    hours: [["15", "rain", 14, 60], ["18", "rain", 12, 80], ["21", "rain", 11, 70], ["00", "cloudy", 10, 30], ["03", "night", 9, 5], ["06", "night", 8, 0], ["09", "clear", 11, 0], ["12", "clear", 15, 5]],
+    days: [[today, "rain", 8, 14, 1, 9], ["", "clear", 9, 17, 2, 13], ["", "clear", 10, 19, 4, 13]],
+  },
+  {
+    state: "snow", now: -1, feels: "-6",
+    hours: [["15", "snow", -1, 70], ["18", "snow", -2, 90], ["21", "snow", -3, 80], ["00", "cloudy", -4, 40], ["03", "cloudy", -5, 20], ["06", "night", -6, 5], ["09", "clear", -4, 0], ["12", "clear", -1, 0]],
+    days: [[today, "snow", -6, -1, 1, 7], ["", "cloudy", -5, 1, 2, 9], ["", "clear", -3, 4, 4, 13]],
+  },
+  {
+    state: "clear", now: 31, feels: "33",
+    hours: [["15", "clear", 31, 0], ["18", "clear", 29, 0], ["21", "night", 25, 0], ["00", "night", 23, 0], ["03", "night", 21, 0], ["06", "clear", 22, 0], ["09", "clear", 27, 0], ["12", "clear", 31, 0]],
+    days: [[today, "clear", 21, 31, 1, 11], ["", "clear", 22, 32, 2, 12], ["", "cloudy", 21, 29, 1, 9]],
+  },
+]; // prettier-ignore
+const RATES = [
+  ["EUR", "1223344", decimal(1.17), "+", 0.2], ["GBP", "3322233", decimal(1.34), "-", 0.1],
+  [say("money-gold"), "0112234", decimal(139.4, 1), "+", 2.4], ["BTC", "4332110", (87400).toLocaleString(locale), "-", 1.3],
+] as const; // prettier-ignore
+const change = (sign: string, n: number) => say("change", { sign: sign === "-" ? "−" : "+", n: decimal(n, 1) });
+const LEADS: Partial<Record<Icon, string>> = { tools: "focus" };
+---
+
+<div class="panel box" data-panel={page} aria-hidden="true">
+  <div class="head">
+    {TABS.map((tab) => <a class:list={["tab", { lit: tab === page }]} href={`#${LEADS[tab] ?? tab}`} tabindex="-1"><Pixels rows={ICONS[tab]} cell={FINE} /></a>)}
+    <b class="page-name">{say(`page-${page}`)}</b>
+    <a class:list={["tab", { lit: page === "chat" }]} href="#chat" tabindex="-1"><Pixels rows={ICONS.chat} cell={FINE} /></a>
+    <Pixels rows={ICONS.settings} cell={FINE} />
+    <Pixels rows={ICONS.close} cell={FINE} />
+  </div>
+  <hr />
+    {page === "computer" && (
+      <div class="page" data-page="computer">
+        <Reading id="cpu" name="CPU" value={7} percent={percent} note="48°C" />
+        <Reading id="gpu" name="GPU" value={3} percent={percent} note="44°C" />
+        <Reading id="ram" name="RAM" value={39} percent={percent} />
+        <Reading name={say("page-disk")} value={62} percent={percent} note={say("size-gb", { n: "354" })} spare />
+        <Reading name={say("page-battery")} value={80} percent={percent} spare />
+        {
+          (["down", "up"] as const).map((way) => (
+            <div class:list={["row", { spare: way === "up" }]}>
+              <b class="soft name way">
+                {say("page-network")}
+                <Pixels rows={ICONS[way]} cell={FINE} />
+              </b>
+              <span class="blocks net" data-net={way}>
+                {Array.from({ length: 17 }, () => <i><s /></i>)}
+              </span>
+              <b class="value" />
+              <span class="soft extra">{say("unit-mb")}</span>
+            </div>
+          ))
+        }
+        <div class="row fans">
+          <b class="soft name">{say("page-fans")}</b>
+          {
+            [1800, 2100].map((speed) => (
+              <span class="fan">
+                <span class="rotor">
+                  {FAN.map((rows) => (
+                    <Pixels rows={rows} cell={FINE} />
+                  ))}
+                </span>
+                <b data-fan={speed}>{speed}</b>
+              </span>
+            ))
+          }
+          <span class="soft extra">{say("page-rpm")}</span>
+        </div>
+      </div>
+    )}
+    {page === "agents" && (
+      <div class="page" data-page="agents">
+        <div class="row pair"><b>coral-reef</b><span class="soft" data-agent data-works={say("page-works")} data-waits={say("page-waits")} data-done={say("page-asleep")}>{say("page-works")}</span></div>
+        <div class="row pair"><b>shell-shop</b><span class="soft">{say("page-works")}</span></div>
+        <Reading id="session" name={say("limit-session")} value={62} percent={percent} note="16:00" />
+        <Reading name={say("limit-week")} value={52} percent={percent} note={weekday(3)} />
+      </div>
+    )}
+    {page === "rates" && (
+      <div class="page" data-page="rates">
+        {
+          RATES.map(([name, graph, price, sign, n]) => (
+            <div class="row rate">
+              <b class="soft">{name}</b>
+              <span class="graph">{[...graph].map((level) => <i style={`--level:${level}`} />)}</span>
+              <b class="price">{price}</b>
+              <span class="soft">{change(sign, n)}</span>
+            </div>
+          ))
+        }
+        <small class="soft sample">{copy.peeko.sample} · USD · {say("page-graph_only")}</small>
+      </div>
+    )}
+    {page === "tools" && (
+      <div class="page" data-page="tools">
+        <div class="row clock"><span data-now></span><span class="soft" data-date></span></div>
+        {
+          [
+            ["page-focus", `25 ${say("page-minutes")}`, "page-start"],
+            ["page-countdown", `10 ${say("page-minutes")}`, "page-start"],
+            ["page-alarm", "07:30", "page-set_alarm"],
+            ["page-stopwatch", "", "page-start"],
+          ].map(([name, value, action]) => (
+            <div class="tool">
+              <b class="soft">{say(name!)}</b>
+              {value && (
+                <span class="dial">
+                  <Pixels rows={ICONS.previous} />
+                  <b>{value}</b>
+                  <Pixels rows={ICONS.next} />
+                </span>
+              )}
+              <span class="key small" data-start={name === "page-focus" ? "" : undefined}>
+                {say(action!)}
+              </span>
+            </div>
+          ))
+        }
+      </div>
+    )}
+    {page === "weather" && <div class="skies">{SKIES.map(({ state, now, feels, hours, days }) => (
+      <div class={`page only only-${state}`} data-page="weather">
+        <div class="now">
+          <Pixels rows={ICONS[state]} cell="calc(2 * var(--p))" />
+          <b>{now}°</b>
+          <span><b>İzmir</b><br /><span class="soft">{say("sky-feels", { sky: say(`sky-${state}`), feels })}</span></span>
+        </div>
+        <hr />
+        <div class="hours">
+          {hours.map(([hour, sky, temp, chance]) => (
+            <span>
+              <small class="soft">{hour}</small>
+              <Pixels rows={ICONS[sky]} cell={FINE} />
+              <b>{temp}°</b>
+              <small class={chance >= 50 ? "wet" : "soft"}><Pixels rows={ICONS.drop} cell="var(--u)" />{percent.replace("{ $n }", String(chance))}</small>
+            </span>
+          ))}
+        </div>
+        <hr />
+        {days.map(([name, sky, low, high, from, to], day) => (
+          <div class="row day">
+            <b class="soft name" data-day={day || undefined}>{name}</b>
+            <Pixels rows={ICONS[sky]} cell={FINE} />
+            <span class="soft low">{low}°</span>
+            <span class="blocks">{Array.from({ length: 13 }, (_, i) => <i class:list={{ on: i >= from && i < to }} />)}</span>
+            <b class="high">{high}°</b>
+          </div>
+        ))}
+        <small class="soft sample">{copy.peeko.sample}</small>
+      </div>
+    ))}</div>}
+    {page === "chat" && (
+      <div class="page" data-page="chat">
+        <div class="log" data-log></div>
+        <div class="write"><span class="soft">{say("page-write")}</span><span class="key small">{say("page-send")}</span></div>
+      </div>
+    )}
+</div>
+
+<style is:global>
+  .panel {
+    width: calc(111 * var(--p));
+    padding: calc(12 * var(--u)) calc(17 * var(--u)) calc(14 * var(--u));
+    font-size: calc(13 * var(--u));
+    line-height: 1.3;
+    font-feature-settings: "tnum" 1;
+    user-select: none;
+  }
+  .panel small {
+    font-size: calc(11 * var(--u));
+  }
+  .panel b {
+    font-weight: 600;
+  }
+  .soft {
+    color: var(--soft);
+  }
+  small.wet {
+    color: var(--wet);
+  }
+  .panel hr {
+    border: 0;
+    height: calc(2 * var(--u));
+    margin: calc(5 * var(--u)) 0;
+    background: var(--empty);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    height: calc(22 * var(--u));
+    gap: calc(6 * var(--u));
+    color: var(--soft);
+  }
+  .tab {
+    color: inherit;
+    transition: color 0.12s;
+  }
+  .tab:hover {
+    color: var(--ink);
+  }
+  .tab.lit,
+  .tab.lit:hover,
+  .page-name {
+    color: var(--bar);
+  }
+  .page-name {
+    margin-left: auto;
+  }
+  .page {
+    display: grid;
+    gap: calc(5 * var(--u));
+  }
+  .page > hr {
+    margin: 0;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    height: calc(17 * var(--u));
+  }
+  .pair {
+    display: flex;
+    justify-content: space-between;
+  }
+  .row .name {
+    width: calc(58 * var(--u));
+    white-space: nowrap;
+  }
+  .blocks {
+    display: flex;
+    gap: calc(3 * var(--u));
+  }
+  .blocks i {
+    width: calc(6 * var(--u));
+    height: calc(9 * var(--u));
+    background: var(--empty);
+    transition: background-color 0.12s;
+  }
+  .blocks i.on {
+    background: var(--bar);
+  }
+  .alarming .blocks i.on {
+    background: var(--alarm);
+  }
+  .alarming .extra {
+    color: var(--alarm);
+    font-weight: 600;
+  }
+  .value {
+    width: calc(46 * var(--u));
+    text-align: right;
+  }
+  .fine {
+    font-size: calc(11 * var(--u));
+  }
+  .extra {
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .way {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-right: calc(8 * var(--u));
+  }
+  .way svg {
+    color: var(--soft);
+  }
+  .net i {
+    display: flex;
+    align-items: end;
+  }
+  .net s {
+    width: 100%;
+    height: calc(var(--level, 0) * 3 * var(--u));
+    background: color-mix(in srgb, var(--fill), var(--bar) 45%);
+  }
+  .net i:last-child s {
+    background: var(--bar);
+  }
+  .fan {
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--u));
+    margin-right: calc(16 * var(--u));
+  }
+  .rotor {
+    display: flex;
+    width: calc(18 * var(--u));
+    overflow: hidden;
+    color: var(--bar);
+  }
+  .rotor svg {
+    animation: turn 0.48s steps(4) infinite;
+  }
+  [data-state="hot"] .rotor svg {
+    animation-duration: 0.32s;
+  }
+  .still .rotor svg,
+  section:not(.seen) .rotor svg {
+    animation: none;
+  }
+  @keyframes turn {
+    to {
+      transform: translateX(-400%);
+    }
+  }
+  [data-agent] {
+    transition: color 0.12s;
+  }
+  [data-agent].waits {
+    color: var(--alarm);
+    font-weight: 600;
+  }
+  .now {
+    display: flex;
+    align-items: center;
+    gap: calc(12 * var(--u));
+    height: calc(48 * var(--u));
+  }
+  .now > b {
+    font-size: calc(38 * var(--u));
+    line-height: 1;
+  }
+  .hours {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+  }
+  .hours > span {
+    display: grid;
+    justify-items: center;
+    gap: calc(3 * var(--u));
+  }
+  .hours small {
+    display: flex;
+    align-items: center;
+    gap: calc(2 * var(--u));
+  }
+  .page[data-page="weather"] .px {
+    color: var(--soft);
+  }
+  .page[data-page="weather"] .wet .px {
+    color: inherit;
+  }
+  .facts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: calc(5 * var(--u)) calc(13 * var(--u));
+  }
+  .day .low {
+    width: calc(62 * var(--u));
+    text-align: right;
+    margin-right: calc(12 * var(--u));
+  }
+  .day .high {
+    margin-left: auto;
+  }
+  .rate {
+    display: grid;
+    grid-template-columns: calc(70 * var(--u)) calc(81 * var(--u)) 1fr calc(70 * var(--u));
+  }
+  .rate > :nth-child(n + 3) {
+    text-align: right;
+  }
+  .graph {
+    display: flex;
+    gap: calc(3 * var(--u));
+    height: calc(15 * var(--u));
+  }
+  .graph i {
+    width: calc(9 * var(--u));
+    height: calc(3 * var(--u));
+    margin-top: calc((4 - var(--level)) * 3 * var(--u));
+    background: color-mix(in srgb, var(--fill), var(--bar) 45%);
+  }
+  .graph i:last-child {
+    background: var(--bar);
+  }
+  .clock {
+    height: calc(27 * var(--u));
+    justify-content: space-between;
+    --cell: var(--p);
+  }
+  .tool {
+    display: grid;
+    grid-template-columns: calc(95 * var(--u)) 1fr calc(60 * var(--u));
+    align-items: center;
+    height: calc(21 * var(--u));
+  }
+  .tool .key {
+    grid-column: 3;
+    padding-inline: 0;
+  }
+  .dial {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 calc(8 * var(--u));
+    color: var(--soft);
+  }
+  .dial b {
+    color: var(--ink);
+  }
+  [data-clock],
+  [data-now] {
+    display: flex;
+    gap: var(--cell);
+    color: var(--ink);
+  }
+
+  /* Of several things in one place only the one that fits is there */
+  .only {
+    display: grid;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.35s, visibility 0.35s;
+  }
+  .card .only {
+    grid-area: 1 / 1;
+  }
+  .skies .only {
+    grid-area: 1 / 1;
+  }
+  .skies,
+  .card {
+    display: grid;
+    grid-template-columns: 100%;
+  }
+  [data-state="rain"] .only-rain,
+  [data-state="snow"] .only-snow,
+  [data-state="clear"] .only-clear,
+  [data-state="focus"] .only-focus,
+  [data-state="break"] .only-break,
+  [data-state="alarm"] .only-alarm {
+    opacity: 1;
+    visibility: visible;
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+  .log {
+    height: calc(118 * var(--u));
+    display: flex;
+    flex-direction: column;
+    justify-content: end;
+    gap: calc(6 * var(--u));
+    overflow: hidden;
+  }
+  .log p {
+    margin: 0;
+    max-width: 82%;
+    width: fit-content;
+    padding: calc(4 * var(--u)) calc(8 * var(--u));
+    font-size: calc(13 * var(--u));
+    line-height: 1.35;
+    background: var(--empty);
+    animation: appear 0.25s;
+  }
+  .log .mine {
+    align-self: end;
+    background: var(--mine);
+    color: var(--mineInk);
+  }
+  .write {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: calc(4 * var(--u)) calc(4 * var(--u)) calc(4 * var(--u)) calc(9 * var(--u));
+    box-shadow: inset 0 0 0 calc(2 * var(--u)) var(--empty);
+  }
+</style>

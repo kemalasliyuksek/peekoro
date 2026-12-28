@@ -1,0 +1,27 @@
+---
+// One Peeko. main.ts finds it and plays what `loop` says, for as long as it can be seen.
+import type { Step } from "../data/copy.ts";
+import Tail from "./Tail.astro";
+
+interface Props {
+  loop?: Step[] | undefined;
+  /** Says something in a bubble beside it. */
+  talks?: boolean;
+  label?: string;
+  class?: string;
+}
+const { loop = [], talks = false, label, class: own } = Astro.props;
+---
+
+<div class:list={["actor", own]} data-actor data-loop={JSON.stringify(loop)}>
+  {
+    talks && (
+      <div class="speech box" data-off aria-hidden="true">
+        <span class="text" />
+        <Tail rows={[7, 5, 3, 1]} />
+      </div>
+    )
+  }
+  <canvas width="56" height="62" aria-hidden="true"></canvas>
+  {label && <button class="touch" type="button" aria-label={label}></button>}
+</div>

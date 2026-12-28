@@ -1,0 +1,397 @@
+---
+import "../styles/site.css";
+import "../styles/sea.css";
+import colours from "../generated/colours.json";
+import items from "../generated/items.json";
+import sheets from "../generated/sheets.json";
+import shop from "../generated/shop.json";
+import { THEMES, WEAR, type Place, type Theme } from "../data/cast.ts";
+import { CHOICES, COPY, DOWNLOAD, LANGUAGES, MORE, PASTIMES, PLANT, ROOMS, app, type Language, type Room } from "../data/copy.ts";
+import { ICONS, NAME, type Icon } from "../data/icons.ts";
+import { DIGITS, digits } from "../data/icons.ts";
+import Panel from "./Panel.astro";
+import Peeko from "./Peeko.astro";
+import Pixels from "./Pixels.astro";
+import Prop from "./Prop.astro";
+import Scenery, { type Placed } from "./Scenery.astro";
+import SeaKit from "./SeaKit.astro";
+
+const { language } = Astro.props as { language: Language };
+const copy = COPY[language];
+const say = (key: string, fill?: Record<string, string>) => app(language, key, fill);
+const other: Language = language === "en" ? "tr" : "en";
+
+// The water gets darker from one part of the page to the next, and has the colour of the theme
+const DEPTHS = 15;
+const WATER: Record<Theme, { from: number; to: number; rich: number }> = {
+  rose: { from: 345, to: 278, rich: 1 },
+  lavender: { from: 312, to: 284, rich: 1 },
+  gold: { from: 92, to: 232, rich: 0.95 },
+  mint: { from: 162, to: 222, rich: 0.95 },
+  ocean: { from: 225, to: 264, rich: 1.15 },
+  coal: { from: 300, to: 285, rich: 0.3 },
+};
+function water(theme: Theme, depth: number) {
+  const { from, to, rich } = WATER[theme];
+  const at = depth / (DEPTHS - 1);
+  // Away from the skin of Peeko early on, or it would be hard to see
+  const hue = from + (to - from) * Math.pow(at, 0.55);
+  const shade = (light: number, colour: number) => `oklch(${light.toFixed(3)} ${(colour * rich).toFixed(3)} ${hue.toFixed(0)})`;
+  return `light-dark(${shade(0.9 - 0.6 * Math.pow(at, 0.9), 0.045 + 0.055 * Math.sin(Math.PI * Math.min(1, at + 0.12)))},${shade(0.33 - 0.17 * at, 0.05 + 0.02 * Math.sin(Math.PI * at))})`;
+}
+
+// Every colour is registered, so that all of them fade over at once when the theme changes
+const names = Object.keys(colours.rose);
+const depths = Array.from({ length: DEPTHS }, (_, i) => `w${i}`);
+const palette = [
+  ...names.map((name) => `@property --${name}{syntax:"<color>";inherits:true;initial-value:${colours.rose[name as "ink"][0]}}`),
+  ...depths.map((name) => `@property --${name}{syntax:"<color>";inherits:true;initial-value:#cde}`),
+  `:root{transition:${[...names, ...depths].map((name) => `--${name} .3s`).join()}}`,
+  ...THEMES.map((theme) => {
+    const shades = Object.entries(colours[theme]).map(([name, [day, night]]) => `--${name}:light-dark(${day},${night})`);
+    const waters = depths.map((name, i) => `--${name}:${water(theme, i)}`);
+    return `${theme === "rose" ? ":root," : ""}:root[data-theme=${theme}]{${[...shades, ...waters].join(";")}}`;
+  }),
+].join("\n");
+
+const both = (key: string) => [say(`${key}.a`), say(`${key}.b`)];
+const lines = {
+  ...Object.fromEntries(
+    ["giggle", "love", "jump", "wave", "surprise", "dizzy", "work", "ask", "done", "rain", "snow", "cold", "sun", "rise", "sink", "hungry", "fed", "music", "stretch", "shell", "sit", "dream"]
+      .map((act) => [act, both(`act-${act}`)]),
+  ),
+  // The other line speaks of calm rates, and one of them is about to jump
+  toss: [say("act-toss.a")],
+  doze: [say("act-doze")],
+  hot: both("say-hot_cpu"),
+  most: [say("say-most-hot", { temp: "94", name: language === "tr" ? "derleyici" : "the compiler" })],
+  calm: ["a", "b", "c", "d", "e"].map((one) => say(`say-calm.${one}`)),
+  waits: [say("say-waits", { name: "coral-reef" })],
+  finished: [say("say-done", { name: "coral-reef" })],
+  rainSoon: [say("say-rain-soon")],
+  gold: [say("say-gold-rose", { change: say("number", { n: language === "tr" ? "2,4" : "2.4" }), price: language === "tr" ? "139,4" : "139.4", home: "USD" })],
+  break: both("break-ask"),
+  alarm: [say("say-rings-alarm", { time: "07:30" })],
+  quiet: [say("act-doze")],
+  thinking: [say("say-chat-thinking")],
+  chat: [say("say-chat-hello")],
+  wardrobe: [say("page-line_wardrobe")],
+  hello: [copy.peeko.hello],
+  end: [copy.peeko.end],
+  asleep: [say("act-snore")],
+};
+const data = { language: say("page-locale").replace("_", "-"), lines, choices: CHOICES, asks: copy.chat.asks, tracks: copy.tracks, edgeLines: copy.peeko.edgeLines, sheets };
+const places: [Place, string][] = [["head", copy.wardrobe.head], ["face", copy.wardrobe.face], ["neck", copy.wardrobe.neck]];
+const themeWord = { rose: "rose", lavender: "lavender", gold: "golden", mint: "mint", ocean: "ocean", coal: "coal" } as const;
+const MENU: [keyof typeof copy.menu, Icon][] = [
+  ["computer", "computer"], ["agents", "agents"], ["weather", "weather"], ["rates", "rates"], ["focus", "tools"], ["music", "music"], ["chat", "chat"],
+  ["more", "more"], ["pastimes", "play_time"], ["garden", "garden"], ["wardrobe", "wardrobe"], ["privacy", "lock"],
+]; // prettier-ignore
+
+const ORDER = ["hello", ...MENU.map(([name]) => name), "end"];
+/** Which water a part of the page lies in. */
+const depth = (name: string) => {
+  const at = ORDER.indexOf(name);
+  return `--water:var(--w${at});--deep:var(--w${at + 1});--fog:${Math.round(8 + at * 4)}%`;
+};
+
+const AROUND: Record<string, { behind: Placed[]; front: Placed[]; fish?: number; jellies?: number; bubbles?: number; above?: boolean; open?: boolean }> = {
+  hello: {
+    behind: [["kelp", -0.5, 20], ["weed", 6, 22, { wide: true }], ["fan", 32, 22], ["branch", 42, 22, { wide: true }], ["rock", 78, 20, { size: 1.3 }], ["kelp", 94, 20], ["weed", 90, 22, { mirrored: true, wide: true }]],
+    front: [["brain", 12, 12], ["twig", 22, 14, { wide: true }], ["starfish", 36, 5], ["tubes", 92, 8], ["grass", 54, 12, { wide: true }], ["anemone", 3, 5]],
+    fish: 4, bubbles: 14, above: true,
+  },
+  computer: {
+    behind: [["rock", -2, 18, { size: 1.4 }], ["vent", 7, 20, { size: 1.5 }], ["chimney", 20, 20, { size: 1.2 }], ["vent", 88, 20, { size: 1.3, mirrored: true }], ["boulder", 60, 20, { wide: true }]],
+    front: [["pebble", 34, 8], ["boulder", 44, 6, { wide: true }], ["pebble", 82, 5], ["tubes", 1, 6, { hue: "#d86a55" }], ["pebble", 96, 9]],
+    bubbles: 22, fish: 1,
+  },
+  agents: { open: true, behind: [["kelp", -1, -12, { size: 1.7 }], ["kelp", 5, -20, { size: 1.5, mirrored: true }], ["weed", 12, -8, { size: 1.4 }], ["kelp", 44, -34, { size: 1.5, wide: true }], ["weed", 50, -14, { size: 1.3, wide: true }]], front: [], fish: 9 },
+  weather: { open: true, behind: [["kelp", 90, -20, { size: 1.6 }], ["kelp", 95, -8, { size: 1.8, mirrored: true }], ["weed", 58, -16, { size: 1.4, wide: true }]], front: [], fish: 4 },
+  rates: {
+    behind: [["rock", 84, 18, { size: 1.6 }], ["rock", -3, 18, { size: 1.2, mirrored: true }], ["branch", 48, 21, { hue: "#f3b45c" }], ["kelp", 96, 20]],
+    front: [["chest", 58, 7, { size: 1.3 }], ["pebble", 52, 6], ["twig", 74, 12], ["brain", 86, 6], ["starfish", 80, 3], ["anemone", 4, 6, { hue: "#f3b45c" }], ["grass", 28, 11, { wide: true }]],
+    fish: 3,
+  },
+  focus: { open: true, behind: [["kelp", 92, -14, { size: 1.7 }], ["weed", 86, -10, { size: 1.5 }], ["weed", 52, -22, { size: 1.4, wide: true }]], front: [], fish: 2, jellies: 2 },
+  music: {
+    behind: [["tubes", 3, 20, { size: 1.5 }], ["pipes", 12, 20, { size: 1.4 }], ["tubes", 84, 20, { size: 1.3, mirrored: true }], ["pipes", 93, 20, { size: 1.6 }], ["weed", 52, 20, { wide: true }]],
+    front: [["anemone", 9, 6], ["anemone", 48, 7, { hue: "#8f86e6", wide: true }], ["anemone", 60, 6, { hue: "#f3b45c" }], ["branchy", 74, 10], ["starfish", 40, 4]],
+    fish: 5, jellies: 1,
+  },
+  chat: { open: true, behind: [["kelp", 88, -22, { size: 1.6 }], ["kelp", 95, -8, { size: 1.7, mirrored: true }]], front: [], fish: 5, jellies: 1 },
+  more: { open: true, behind: [["kelp", -1, -10, { size: 1.8 }], ["kelp", 94, -10, { size: 1.8, mirrored: true }]], front: [], fish: 5, jellies: 4 },
+  pastimes: { open: true, behind: [], front: [], fish: 5, jellies: 6, bubbles: 16 },
+  garden: { behind: [["kelp", 90, 20], ["weed", 95, 20], ["branch", 82, 20], ["fan", 46, 21, { wide: true }], ["weed", 1, 20]], front: [["grass", 6, 12], ["grass", 18, 11], ["anemone", 30, 7], ["starfish", 56, 4], ["grass", 66, 12], ["branchy", 92, 9]], fish: 3, jellies: 1 },
+  wardrobe: { behind: [["pillar", 1, 18, { size: 1.4 }], ["pillar", 93, 18, { size: 1.4 }], ["branchy", 50, 20, { wide: true }]], front: [["chest", 8, 7], ["pebble", 20, 7], ["dome", 60, 7, { wide: true }], ["starfish", 84, 4], ["anemone", 96, 6]], fish: 2, jellies: 2 },
+  privacy: { open: true, behind: [], front: [], fish: 1, jellies: 5 },
+  end: { behind: [["vent", 4, 20, { size: 1.2 }], ["rock", 80, 18, { size: 1.8 }], ["branch", 22, 20, { hue: "#79d6d0" }], ["fan", 68, 21, { hue: "#b493ea" }]], front: [["anemone", 12, 6, { hue: "#79d6d0" }], ["brain", 30, 6], ["bottle", 74, 7], ["starfish", 62, 4], ["tubes", 92, 7, { hue: "#8f86e6" }]], fish: 2, jellies: 5 },
+}; // prettier-ignore
+
+const PAGES = { computer: "computer", agents: "agents", weather: "weather", rates: "rates", focus: "tools", chat: "chat" } as const;
+type Loop = NonNullable<Parameters<typeof Peeko>[0]["loop"]>;
+/** More of it, down on the sand. */
+const BELOW: Partial<Record<Room, { loop: Loop; x: number }[]>> = {
+  computer: [{ x: 26, loop: [["calm-game", null, 1500]] }, { x: 62, loop: [["calm-cocoa", null, 2400]] }],
+  rates: [{ x: 68, loop: [["calm-ball", null, 1800]] }, { x: 12, loop: [["calm-shell", null, 2600]] }],
+  music: [{ x: 74, loop: [["calm-ukulele", null, 1500]] }, { x: 10, loop: [["calm-somersault", null, 900], ["calm-magic", null, 1600]] }],
+};
+/** Or on a ledge, where the water is open. */
+const LEDGES: Partial<Record<Room, { loop: Loop; side: "left" | "right" }>> = {
+  agents: { side: "right", loop: [["calm-hungry", null, 1200], ["calm-fed", null, 2500]] },
+  weather: { side: "left", loop: [["calm-kite", null, 1800], ["calm-snow_peeko", null, 2500]] },
+  focus: { side: "left", loop: [["calm-painting", null, 1600]] },
+  chat: { side: "left", loop: [["calm-plane", null, 2600]] },
+};
+---
+
+<!doctype html>
+<html lang={language}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{copy.title}</title>
+    <meta name="description" content={copy.description} />
+    <meta property="og:title" content={copy.title} />
+    <meta property="og:description" content={copy.description} />
+    <meta property="og:type" content="website" />
+    {
+      Astro.site && (
+        <>
+          <link rel="canonical" href={new URL(LANGUAGES[language].path, Astro.site)} />
+          {Object.entries(LANGUAGES).map(([code, { path }]) => (
+            <link rel="alternate" hreflang={code} href={new URL(path, Astro.site)} />
+          ))}
+          <meta property="og:image" content={new URL("/peeko/icon-256.png", Astro.site)} />
+        </>
+      )
+    }
+    <link rel="icon" href="/peeko/icon-32.png" sizes="32x32" type="image/png" />
+    <link rel="icon" href="/peeko/icon-256.png" sizes="256x256" type="image/png" />
+    <style is:inline set:html={palette} />
+    <noscript><style is:inline>.needs-script{display:none!important}</style></noscript>
+  </head>
+  <body>
+    <a class="skip key" href="#words">{copy.controls.skip}</a>
+    <header class="top">
+      <div class="bar box">
+        <a class="home" href="#hello" aria-label="Peekoro"><Pixels rows={NAME} cell="2px" /></a>
+        <nav aria-label={copy.controls.menu}>
+          {MENU.map(([name, icon]) => (
+            <a href={`#${name}`} data-lead={name} aria-label={copy.menu[name]} title={copy.menu[name]}><Pixels rows={ICONS[icon]} cell="2px" /><span aria-hidden="true">{copy.menu[name]}</span></a>
+          ))}
+        </nav>
+        <details class="menu">
+          <summary class="key">{copy.controls.parts}</summary>
+          <ul class="box">{MENU.map(([name, icon]) => <li><a href={`#${name}`}><Pixels rows={ICONS[icon]} cell="2px" />{copy.menu[name]}</a></li>)}</ul>
+        </details>
+        <button class="key needs-script" type="button" id="still" data-still={copy.controls.still} data-lively={copy.controls.lively}>{copy.controls.still}</button>
+        <button class="key needs-script" type="button" id="mode" data-dark={copy.controls.dark} data-light={copy.controls.light}>{copy.controls.dark}</button>
+        <a class="key" id="language" href={LANGUAGES[other].path} hreflang={other} lang={other}>{copy.controls.language}</a>
+      </div>
+    </header>
+    <SeaKit />
+
+    <main id="words">
+      <section class="hero" id="hello" style={depth("hello")}>
+        <div class="sky" aria-hidden="true"><Pixels rows={ICONS.clear} cell="6px" class="sun" /><Pixels rows={ICONS.night} cell="6px" class="moon" /></div>
+        <div class="rays" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <Scenery {...AROUND.hello} />
+        <div class="inside">
+          <div class="welcome">
+            <Pixels rows={NAME} cell="var(--name)" label="Peekoro" />
+            <h1>{copy.hero.title}</h1>
+            <p>{copy.hero.text}</p>
+            <p class="keys"><a class="key strong big" href="#computer">{copy.hero.tour}</a><a class="key big needs-script" href="#wardrobe">{copy.hero.dress}</a></p>
+            <p class="soon">{copy.hero.soon}</p>
+          </div>
+          <Peeko talks class="huge" label={copy.peeko.pet} loop={[["calm-wave", "hello", 1800], ["calm-bubbles", null, 1200], ["calm-butterfly", null, 1500], ["calm-look", "calm", 1600], ["calm-shell", "shell", 1600], ["calm-somersault", null, 1500]]} />
+        </div>
+      </section>
+
+      {ROOMS.map((room, index) => {
+        const part = copy.rooms[room];
+        const ledge = LEDGES[room];
+        return (
+          <section class:list={["room", { swapped: index % 2, open: ledge }]} id={room} data-state={room in CHOICES ? CHOICES[room as "computer"][0]!.state : undefined} style={depth(room)}>
+            <Scenery {...AROUND[room]} />
+            {room === "weather" && <div class="falls" aria-hidden="true"><i class="only only-rain"></i><i class="only only-snow"></i><i class="only only-clear"></i></div>}
+            {room === "focus" && <div class="dim" aria-hidden="true"></div>}
+            {room === "music" && <div class="show" aria-hidden="true"><i></i><i></i><i></i>{[12, 26, 66, 82, 91].map((x, at) => <span style={`left:${x}%;--wait:-${at * 2.3}s`}><Pixels rows={ICONS.music} cell="4px" /></span>)}</div>}
+            {BELOW[room]?.map(({ x, loop }, at) => <div class:list={["below", { second: at }]} style={`left:${x}%`}><Peeko loop={loop} /></div>)}
+            {ledge && <div class:list={["ledge", ledge.side]}><Prop thing="ledge" mirrored={ledge.side === "right"} /><Peeko loop={ledge.loop} /></div>}
+            <div class="inside">
+              <div class="tell box">
+                <h2>{part.title}</h2>
+                <p>{part.text}</p>
+                {part.choices && (
+                  <div class="asks needs-script" role="group" aria-label={part.title}>
+                    {part.choices.map((choice, at) => <button class="key" type="button" data-choice={at} aria-pressed={at === 0}>{choice}</button>)}
+                  </div>
+                )}
+                {part.points && <ul class="can">{part.points.map((point) => <li>{point}</li>)}</ul>}
+                {part.note && <p class="note">{part.note}</p>}
+                {room === "chat" && (
+                  <>
+                  <h3 class="small-title needs-script">{copy.chat.ask}</h3>
+                  <div class="asks needs-script" role="group" aria-label={copy.chat.ask}>
+                    {copy.chat.asks.map((ask, at) => <button class="key" type="button" data-ask={at}>{ask.text}</button>)}
+                  </div>
+                  </>
+                )}
+              </div>
+              <div class="perch">
+                <Peeko talks label={copy.peeko.pet} loop={room in CHOICES ? [...CHOICES[room as "computer"][0]!.steps] : [["calm-idle", room === "music" ? "music" : "chat", 5000], ["calm-look", null, 4000]]} />
+                {room === "music" ? (
+                  <div class="player box playing" id="player" data-track="0">
+                    <div class="cover">{(["jelly", "fan", "small"] as const).map((thing, at) => <Prop thing={thing} class={`c${at}`} />)}</div>
+                    <div class="song"><b data-title>{copy.tracks[0]![0]}</b><span class="soft" data-artist>{copy.tracks[0]![1]}</span></div>
+                    <div class="track"><i></i></div>
+                    <div class="times soft"><span data-at>0:41</span><span>3:04</span></div>
+                    <div class="buttons">
+                      <button class="key" type="button" id="back" aria-label={copy.player.back}><Pixels rows={ICONS.back} cell="2px" /></button>
+                      <button class="key strong" type="button" id="play" aria-label={copy.player.pause} data-play={copy.player.play} data-pause={copy.player.pause}><Pixels rows={ICONS.pause} cell="2px" class="to-pause" /><Pixels rows={ICONS.play} cell="2px" class="to-play" /></button>
+                      <button class="key" type="button" id="next" aria-label={copy.player.next}><Pixels rows={ICONS.skip} cell="2px" /></button>
+                      <span class="notes" aria-hidden="true">{[3, 5, 2, 6, 4, 7, 3, 5].map((high, at) => <i style={`--high:${high};--wait:-${at * 0.17}s`} />)}</span>
+                    </div>
+                  </div>
+                ) : <Panel language={language} page={PAGES[room]} />}
+                {room === "focus" && (
+                  <div class="card box" aria-hidden="true">
+                    <i class="cord"></i><i class="cord"></i>
+                    <div class="only only-focus"><span class="soft">{say("note-focus")}</span><span data-left></span></div>
+                    <div class="only only-break"><span class="soft">{say("page-focus_break")}</span><span data-rest></span></div>
+                    <div class="only only-alarm"><span class="soft">{say("note-alarm")} · {say("page-weekdays")}</span><span data-alarm></span></div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        );
+      })}
+
+      <section class="wide" id="more" style={depth("more")}>
+        <Scenery {...AROUND.more} />
+        <div class="inside">
+          <div class="tell box"><h2>{copy.more.title}</h2><p>{copy.more.text}</p></div>
+          <ul class="cards">
+            {MORE.map(([name, sheet], at) => (
+              <li class="box">
+                <Peeko loop={[[sheet, null, 1500 + (at % 4) * 500]]} />
+                <h3>{copy.more.cards[name][0]}</h3>
+                <p>{copy.more.cards[name][1]}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section class="wide" id="pastimes" style={depth("pastimes")}>
+        <Scenery {...AROUND.pastimes} />
+        <div class="inside">
+          <div class="tell box"><h2>{copy.pastimes.title}</h2><p>{copy.pastimes.text}</p></div>
+          <ul class="tanks">
+            {PASTIMES.map((name, at) => (
+              <li class="box">
+                <div class="glass"><Peeko label={`${copy.peeko.pet}: ${copy.pastimes.names[name]}`} loop={[[`calm-${name}`, null, 900 + (at % 5) * 400]]} /></div>
+                <b>{copy.pastimes.names[name]}</b>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section class="room swapped" id="garden" style={depth("garden")}>
+        <Scenery {...AROUND.garden} />
+        <div class="inside">
+          <div class="tell box">
+            <h2>{copy.garden.title}</h2>
+            <p>{copy.garden.text}</p>
+            <div class="stages needs-script" role="group" aria-label={copy.garden.title}>
+              {PLANT.map((sheet, at) => <button class="key" type="button" data-stage={`calm-${sheet}`} aria-pressed={at === 0}>{copy.garden.stages[at]}</button>)}
+            </div>
+            <h3 class="small-title">{copy.garden.prices}</h3>
+            <ul class="shop">
+              {Object.entries(shop).map(([thing, price]) => (
+                <li><img src={`/peeko/worn/${thing}/item.png`} alt={say(`value-${thing}`)} loading="lazy" width={items[thing as "crown"][0]! * 2} height={items[thing as "crown"][1]! * 2} /><span><img src="/peeko/shell.png" alt={copy.garden.shells} width="20" height="20" />{price}</span></li>
+              ))}
+            </ul>
+            <p class="note">{copy.garden.note}</p>
+          </div>
+          <div class="perch mound"><Peeko talks class="large" label={copy.peeko.pet} loop={[["calm-sprout", null, 1200]]} /></div>
+        </div>
+      </section>
+
+      <section class="room" id="wardrobe" style={depth("wardrobe")}>
+        <Scenery {...AROUND.wardrobe} />
+        <div class="inside">
+          <div class="tell box">
+            <h2>{copy.wardrobe.title}</h2>
+            <p>{copy.wardrobe.text}</p>
+            <div class="needs-script">
+              <fieldset class="group">
+                <legend>{copy.wardrobe.colour}</legend>
+                <div>
+                  {THEMES.map((theme) => (
+                    <button class="key swatch" type="button" data-colour={theme} aria-pressed={theme === "rose"} aria-label={say(`value-${themeWord[theme]}`)} title={say(`value-${themeWord[theme]}`)}><i style={`--own:${colours[theme].bar[0]}`} /></button>
+                  ))}
+                </div>
+              </fieldset>
+              {places.map(([place, title]) => (
+                <fieldset class="group">
+                  <legend>{title}</legend>
+                  <div>
+                    {WEAR[place].map((thing) => (
+                      <button class="key thing" type="button" data-place={place} data-thing={thing} aria-pressed="false" aria-label={say(`value-${thing}`)} title={say(`value-${thing}`)}><img src={`/peeko/worn/${thing}/item.png`} alt="" loading="lazy" width={items[thing][0]! * 2} height={items[thing][1]! * 2} /></button>
+                    ))}
+                  </div>
+                </fieldset>
+              ))}
+            </div>
+          </div>
+          <div class="perch stand"><Peeko talks class="huge" label={copy.peeko.pet} loop={[["calm-look", "wardrobe", 2600], ["calm-idle", null, 4000], ["calm-wave", null, 3000]]} /></div>
+        </div>
+      </section>
+
+      <section class="room swapped open" id="privacy" style={depth("privacy")}>
+        <Scenery {...AROUND.privacy} />
+        <div class="inside">
+          <div class="tell box">
+            <h2>{copy.privacy.title}</h2>
+            <p>{copy.privacy.text}</p>
+            <ul class="points">{copy.privacy.points.map((point) => <li>{point}</li>)}</ul>
+          </div>
+          <div class="perch bed"><Prop thing="ledge" size={2.2} class="under" /><Peeko talks class="large" label={copy.peeko.pet} loop={[["asleep", "doze", 3000], ["calm-dream", "asleep", 5000], ["calm-idle", null, 4000]]} /></div>
+        </div>
+      </section>
+
+      <section class="last" id="end" style={depth("end")}>
+        <Scenery {...AROUND.end} />
+        <div class="inside">
+          <div class="tell box">
+            <h2>{copy.end.title}</h2>
+            <p>{copy.end.text}</p>
+            {DOWNLOAD ? <p class="keys"><a class="key strong big" href={DOWNLOAD}>{copy.end.download}</a></p> : <p class="soon">{copy.end.soon}</p>}
+            <p class="keys"><a class="key big" href="#hello">{copy.end.top}</a></p>
+            <p class="note">{copy.footer}</p>
+          </div>
+          <Peeko talks class="huge" label={copy.peeko.pet} loop={[["calm-wave", "end", 2600], ["calm-love", null, 2000], ["calm-telescope", null, 2200], ["calm-somersault", null, 2000]]} />
+        </div>
+      </section>
+    </main>
+
+    <div class="edge needs-script" id="edge">
+      <div class="speech box" data-off aria-hidden="true"><span class="text"></span></div>
+      <canvas width="56" height="62" aria-hidden="true"></canvas>
+      <button type="button" aria-label={copy.peeko.edge}></button>
+    </div>
+    <p class="sr" aria-live="polite" aria-label={copy.peeko.live} id="spoken"></p>
+    <template id="digits">
+      {Object.keys(DIGITS).map((sign) => <Pixels rows={digits(sign)} cell="var(--cell)" class={`d${sign === ":" ? "x" : sign}`} />)}
+    </template>
+    <script type="application/json" id="data" is:inline set:html={JSON.stringify(data).replaceAll("<", "\\u003c")} />
+    <script>
+      import "../scripts/main.ts";
+    </script>
+  </body>
+</html>

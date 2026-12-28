@@ -1,0 +1,19 @@
+---
+interface Props {
+  name: string;
+  value: number;
+  /** How the language writes a percentage. */
+  percent: string;
+  note?: string;
+  id?: string;
+  spare?: boolean;
+}
+const { name, value, percent, note = "", id, spare } = Astro.props;
+---
+
+<div class:list={["row reading", { spare }]} data-reading={id} data-percent={percent}>
+  <b class="soft name">{name}</b>
+  <span class="blocks">{Array.from({ length: 17 }, (_, i) => <i class:list={{ on: i < Math.max(1, Math.round((value * 17) / 100)) }} />)}</span>
+  <b class="value">{percent.replace("{ $n }", String(value))}</b>
+  <span class:list={["soft extra", { fine: note.length > 5 }]}>{note}</span>
+</div>

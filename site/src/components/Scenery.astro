@@ -1,0 +1,47 @@
+---
+// What stands around a part of the page: hills far away, plants and stones, the sand, and who swims by.
+import type { Thing } from "../data/sea.ts";
+import Prop from "./Prop.astro";
+
+export type Placed = [thing: Thing, x: number, y: number, more?: { size?: number; hue?: string; mirrored?: boolean; wide?: boolean }];
+interface Props {
+  behind?: Placed[];
+  front?: Placed[];
+  fish?: number;
+  jellies?: number;
+  bubbles?: number;
+  /** The fish stay near the surface, away from the words. */
+  above?: boolean;
+  /** Open water, with no ground in sight. */
+  open?: boolean;
+}
+const { behind = [], front = [], fish = 2, jellies = 0, bubbles = 8, above = false, open = false } = Astro.props;
+const HUES = ["#f4a24f", "#6fb8e0", "#e77fa6", "#8fce8a", "#b493ea"];
+const seed = behind.length * 7 + front.length * 3 + fish;
+---
+
+<div class:list={["sea", { open }]} aria-hidden="true">
+  {!open && <><div class="far"></div><div class="near"></div></>}
+  {behind.map(([thing, x, y, { wide, ...more } = {}]) => <Prop thing={thing} x={x} y={y} class={wide ? "wide-only" : undefined} {...more} />)}
+  {
+    Array.from({ length: fish }, (_, i) => (
+      <span class:list={["swims", { back: (i + seed) % 2 }]} style={`top:${above ? 15 + i * 2.2 : 12 + ((i * 29 + seed * 11) % 48)}%;--time:${38 + ((i * 17 + seed * 5) % 30)}s;--wait:-${(i * 23 + seed * 7) % 50}s`}>
+        <Prop thing={i % 2 ? "small" : "fish"} hue={HUES[(i + seed) % HUES.length]} mirrored={(i + seed) % 2 === 0} />
+      </span>
+    ))
+  }
+  {
+    Array.from({ length: jellies }, (_, i) => (
+      <span class="floats" style={`left:${i % 2 ? 90 - i * 3 : 3 + i * 9}%;top:${14 + ((i * 31) % 46)}%;--wait:-${i * 3.7}s`}>
+        <Prop thing="jelly" size={i % 3 ? 0.75 : 1} hue={HUES[(i + 2) % HUES.length]} />
+      </span>
+    ))
+  }
+  {
+    Array.from({ length: bubbles }, (_, i) => (
+      <i class="bubble" style={`left:${(i * 41 + seed * 13) % 97}%;--big:${1 + (i % 3)};--time:${11 + ((i * 7) % 9)}s;--wait:-${(i * 5.3) % 17}s`} />
+    ))
+  }
+  {!open && <><div class="sand"><div class="ripples"></div></div><div class="fades"></div></>}
+  {front.map(([thing, x, y, { wide, ...more } = {}]) => <Prop thing={thing} x={x} y={y + 5} class={wide ? "wide-only" : undefined} {...more} />)}
+</div>
