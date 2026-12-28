@@ -215,13 +215,15 @@ QtObject {
         width: 1
         height: 1
         takesFocus: true
-        visible: root.ready && root.pet.talking && (asking.typing || root.touched && root.pet.closesOutside)
+        visible: root.ready && root.pet.talking && (asking.typing || panel.entering !== "" || root.touched && root.pet.closesOutside)
         onVisibleChanged: held = false
         onActiveChanged: {
             if (active)
                 held = true;
-            else if (held && visible)
+            else if (held && visible) {
+                panel.settle();
                 Qt.callLater(root.pet.closesOutside ? root.pet.close : asking.stopTyping);
+            }
         }
 
         TextInput {
@@ -231,6 +233,33 @@ QtObject {
             readOnly: !asking.typing
             maximumLength: asking.longest
             Keys.onEscapePressed: asking.called = false
+        }
+        // A number for the tools
+        TextInput {
+            id: number
+
+            maximumLength: 5
+            validator: RegularExpressionValidator {
+                regularExpression: /[0-9:]*/
+            }
+            Keys.onEscapePressed: panel.leave()
+            onAccepted: panel.settle()
+            onTextEdited: panel.typed()
+        }
+        Connections {
+            target: panel
+            function onEnteringChanged() {
+                if (panel.entering !== "")
+                    asking.stopTyping();
+                (panel.entering !== "" ? number : written).forceActiveFocus();
+            }
+        }
+        Connections {
+            target: asking
+            function onTypingChanged() {
+                if (asking.typing)
+                    panel.settle();
+            }
         }
     }
 
@@ -365,6 +394,7 @@ QtObject {
 
             pet: root.pet
             chatting: asking.shown
+            digits: number
             onWanted: section => root.openWindow(section)
             onChatPushed: asking.called = !asking.called
             // Next time Peeko may have something to say

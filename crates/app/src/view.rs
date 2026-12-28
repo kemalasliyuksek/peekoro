@@ -308,8 +308,9 @@ pub mod ffi {
         /// Whether there is no room for another card.
         #[qproperty(bool, timers_full, READ, NOTIFY)]
         /// What the tools are set to: a focus, a countdown, the hour and the minute of the alarm.
-        /// The last one says on which days: `daily`, `weekdays`, `weekend`, or for one that rings
-        /// once `today` or `tomorrow`.
+        /// The one after them says on which days: `daily`, `weekdays`, `weekend`, or for one that rings
+        /// once `today` or `tomorrow`. Other days are numbers such as `1 4`, with 0 for Sunday. The
+        /// last one has the number of each day that is picked, with 0 for Monday.
         #[qproperty(QStringList, dials, READ, NOTIFY)]
         /// The alarms that come again, as `Alarms::rows` tells them.
         #[qproperty(QStringList, alarms, READ, NOTIFY)]
@@ -517,6 +518,14 @@ pub mod ffi {
         /// One step up or down, by the name it has in `Dial`. `far` while the button is held.
         #[qinvokable]
         fn turn_dial(self: Pin<&mut Self>, dial: &QString, up: bool, far: bool);
+
+        /// Takes what was typed for one of them.
+        #[qinvokable]
+        fn enter_dial(self: Pin<&mut Self>, dial: &QString, text: &QString);
+
+        /// Picks a day for the alarm, 0 for Monday, or takes it away again.
+        #[qinvokable]
+        fn toggle_day(self: Pin<&mut Self>, day: i32);
 
         /// What there is to press on an alarm that comes again: switch, remove or undo.
         #[qinvokable]
@@ -1906,6 +1915,21 @@ impl ffi::PetView {
         }
     }
 
+    fn enter_dial(mut self: Pin<&mut Self>, dial: &QString, text: &QString) {
+        if let Some(dial) = Dial::from_name(&dial.to_string()) {
+            let mut rust = self.as_mut().rust_mut();
+            rust.turned.enter(dial, &text.to_string());
+            self.publish();
+        }
+    }
+
+    fn toggle_day(mut self: Pin<&mut Self>, day: i32) {
+        if let Ok(day) = usize::try_from(day) {
+            self.as_mut().rust_mut().turned.toggle_day(day);
+            self.publish();
+        }
+    }
+
     fn start_tool(mut self: Pin<&mut Self>, tool: &QString) {
         let (dials, now) = (self.turned, now_millis());
         let mut rust = self.as_mut().rust_mut();
@@ -2723,9 +2747,12 @@ impl ffi::PetView {
             (None, Some((_, true))) => "tomorrow".into(),
             (None, _) => "today".into(),
         };
+        let picked = self.turned.days().map_or(String::new(), |days| {
+            days.each().map(|day| day.to_string()).collect()
+        });
         let dials = [Dial::Focus, Dial::Countdown, Dial::Hour, Dial::Minute]
             .map(|dial| self.language.say(&self.turned.written(dial)));
-        let dials = list(dials.into_iter().chain([day.to_owned()]));
+        let dials = list(dials.into_iter().chain([day, picked]));
         update!(dials, dials_changed, dials);
         update!(alarms, alarms_changed, list(self.repeats.rows()));
         update!(alarms_full, alarms_full_changed, self.repeats.is_full());

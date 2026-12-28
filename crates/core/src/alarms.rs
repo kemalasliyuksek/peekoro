@@ -42,8 +42,25 @@ impl Days {
         (days > 0).then_some(Self(days))
     }
 
+    /// As `NAMES` has them, with commas. Nothing if one does not exist or there is none.
+    pub fn parse(text: &str) -> Option<Self> {
+        let names: Vec<_> = text.split(',').map(String::from).collect();
+        Self::from_names(&names)
+    }
+
+    pub fn to_text(self) -> String {
+        let names: Vec<_> = self.each().map(|day| NAMES[day]).collect();
+        names.join(",")
+    }
+
+    /// With this day, 0 for Monday, or without it if it was there. Nothing if none is left.
+    pub fn toggled(days: Option<Self>, day: usize) -> Option<Self> {
+        let days = days.map_or(0, |days| days.0) ^ (1 << (day % 7));
+        (days > 0).then_some(Self(days))
+    }
+
     /// The days from Monday on, with 0 for Monday.
-    fn each(self) -> impl Iterator<Item = usize> {
+    pub fn each(self) -> impl Iterator<Item = usize> {
         (0..7).filter(move |day| self.0 >> day & 1 == 1)
     }
 
@@ -557,6 +574,23 @@ mod tests {
         for (name, expected) in [("Ilaç", "Ilaç"), ("", "Ilaç"), ("Su", "Su")] {
             assert!(alarms.set(LUNCH, Days::DAILY, name, NOW, &istanbul));
             assert_eq!(alarms.name(1), expected);
+        }
+    }
+
+    #[test]
+    fn days_are_picked_one_by_one() {
+        let pick = |days, picked: &[usize]| picked.iter().fold(days, |d, i| Days::toggled(d, *i));
+        assert_eq!(pick(None, &[0, 1, 2, 3, 4]), Some(Days::WEEKDAYS));
+        assert_eq!(pick(Some(Days::WEEKDAYS), &[5, 6]), Some(Days::DAILY));
+        assert_eq!(pick(Some(Days::WEEKEND), &[5, 6]), None);
+        let some = pick(None, &[1, 6]).unwrap();
+        assert_eq!(
+            (some.name(), some.to_text()),
+            ("2 0".into(), "tue,sun".into())
+        );
+        assert_eq!(Days::parse("tue,sun"), Some(some));
+        for wrong in ["", "tue,", "tue sun", "2"] {
+            assert_eq!(Days::parse(wrong), None, "{wrong}");
         }
     }
 

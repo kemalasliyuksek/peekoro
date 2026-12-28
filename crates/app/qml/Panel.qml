@@ -28,6 +28,39 @@ Item {
     signal chatPushed
     property bool chatting: false
 
+    /// Takes what is typed for a dial, because this window never has the keyboard.
+    required property TextInput digits
+    /// The dial whose number is being typed.
+    property string entering: ""
+
+    function enter(dial) {
+        settle();
+        digits.text = "";
+        entering = dial;
+    }
+    /// Without what was typed.
+    function leave() {
+        entering = "";
+    }
+    /// With it.
+    function settle() {
+        const dial = entering;
+        entering = "";
+        if (dial !== "" && digits.text !== "")
+            pet.enterDial(dial, digits.text);
+    }
+    /// A time of day goes on by itself once a number cannot become longer: 745 is 07:45.
+    function typed() {
+        const text = digits.text;
+        if (entering === "hour") {
+            if (text.endsWith(":") || text.length > 1 || text > "2") {
+                digits.text = text.replace(":", "");
+                enter("minute");
+            }
+        } else if (entering === "minute" && (text.length > 1 || text > "5"))
+            settle();
+    }
+
     /// The height it has or is about to have.
     readonly property real goal: Math.ceil(content.room / p) * p
     /// Turns to the page it opens with next time. The last one is never the weather, which is the
@@ -63,6 +96,9 @@ Item {
     }
     Connections {
         target: panel.pet
+        function onTalkingChanged() {
+            panel.settle();
+        }
         function onOpensWithChanged() {
             panel.turnBack();
         }
@@ -500,10 +536,13 @@ Item {
         required property string dial
         required property string what
         required property string value
+        /// Stands behind a number while it is typed.
+        property string unit: ""
         /// For the value, and for each arrow.
         property real room: 83
         property real reach: 28
         property real wheeled: 0
+        readonly property bool entered: panel.entering === dial.dial
 
         width: room + 2 * reach
         height: 21
@@ -512,6 +551,8 @@ Item {
         onWheel: wheel => {
             // A touchpad sends many small ones
             wheeled += wheel.angleDelta.y;
+            if (dial.entered)
+                panel.leave();
             for (; Math.abs(wheeled) >= 120; wheeled -= 120 * Math.sign(wheeled))
                 panel.pet.turnDial(dial.dial, wheeled > 0, false);
         }
@@ -528,14 +569,65 @@ Item {
             up: false
             onStepped: held => panel.pet.turnDial(dial.dial, false, held)
         }
+        Stepped {
+            x: dial.reach - 1
+            width: dial.room + 2
+            height: parent.height
+            step: panel.fine
+            tint: panel.empty
+            opacity: dial.entered ? 1 : writing.containsMouse ? 0.5 : 0
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 120
+                }
+            }
+        }
         Label {
+            id: number
+
+            /// What was there stays until the first digit.
+            readonly property bool fresh: dial.entered && panel.digits.text !== ""
+
+            x: dial.reach + (dial.room - width) / 2
+            height: parent.height
+            verticalAlignment: Text.AlignVCenter
+            text: fresh ? panel.digits.text : dial.value
+            opacity: dial.entered && !fresh ? 0.4 : 1
+            font.weight: Font.DemiBold
+        }
+        Rectangle {
+            // Where the next digit goes. It does not blink: that would draw the panel all the time
+            x: number.fresh ? number.x + number.width : number.x - width
+            y: 4
+            width: panel.fine
+            height: 13
+            visible: dial.entered
+            color: panel.bar
+        }
+        Label {
+            x: number.x + number.width + 5
+            height: parent.height
+            verticalAlignment: Text.AlignVCenter
+            visible: number.fresh && !panel.digits.text.includes(":")
+            text: dial.unit
+            opacity: 0.4
+            font.weight: Font.DemiBold
+        }
+        MouseArea {
+            id: writing
+
             x: dial.reach
             width: dial.room
             height: parent.height
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: dial.value
-            font.weight: Font.DemiBold
+            enabled: panel.pet.talking
+            hoverEnabled: true
+            cursorShape: Qt.IBeamCursor
+            onClicked: panel.enter(dial.dial)
+
+            Accessible.role: Accessible.EditableText
+            Accessible.name: dial.what + " " + dial.value
+            Accessible.onPressAction: panel.enter(dial.dial)
         }
         Arrow {
             x: dial.reach + dial.room
@@ -556,6 +648,8 @@ Item {
         /// one. What is in the middle makes room for the longest, and does not move with them.
         property var notes: ({})
         property string note: ""
+        /// Stands there if it is none of them.
+        property string other: ""
         signal notePushed
         readonly property real squeeze: Math.max(0, Math.ceil(title.width + 5 + Math.max(0, ...Object.values(notes).map(word => letters.advanceWidth(word)))) - 97)
         property string action: panel.words.start
@@ -579,7 +673,7 @@ Item {
             x: title.width + 5
             height: parent.height
             visible: text !== ""
-            text: tool.notes[tool.note] ?? ""
+            text: tool.notes[tool.note] ?? tool.other
             calm: panel.ink
             font.underline: hovered
             onPushed: tool.notePushed()
@@ -616,6 +710,48 @@ Item {
                 id: resting
 
                 interval: 500
+            }
+        }
+    }
+
+    /// The seven days, to pick those on which an alarm comes again.
+    component Week: Item {
+        id: week
+
+        property bool shown: false
+
+        width: 299
+        height: shown ? 22 : 0
+        enabled: shown && panel.pet.talking
+
+        // Not the week itself, whose opacity belongs to the column it stands in
+        Row {
+            id: days
+
+            spacing: 4
+            opacity: week.shown ? 1 : 0
+            visible: opacity > 0
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 120
+                }
+            }
+            Repeater {
+                model: 7
+                Pill {
+                    required property int index
+                    readonly property bool picked: panel.pet.dials[5].includes(index)
+
+                    // A key ends on a whole pixel of the screen, which may be a little further
+                    width: (week.width - 1 - 6 * days.spacing) / 7
+                    text: Qt.locale(panel.words.locale).dayName((index + 1) % 7, Locale.ShortFormat)
+                    strong: picked
+                    onPushed: panel.pet.toggleDay(index)
+
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.checked: picked
+                }
             }
         }
     }
@@ -1655,6 +1791,7 @@ Item {
                                     dial: "focus"
                                     what: panel.words.focus
                                     value: panel.pet.dials[0]
+                                    unit: panel.words.minutes
                                     enabled: panel.pet.focusButton === "begin"
                                 }
                             }
@@ -1670,6 +1807,7 @@ Item {
                                     dial: "countdown"
                                     what: panel.words.countdown
                                     value: panel.pet.dials[1]
+                                    unit: panel.words.minutes
                                     enabled: !panel.pet.timersFull
                                 }
                             }
@@ -1690,7 +1828,12 @@ Item {
                                         weekdays: panel.words.weekdays,
                                         weekend: panel.words.weekend
                                     })
+                                // Those that have no word together: two by name, more only counted
+                                readonly property var picked: panel.pet.dials[4].split(" ")
+                                readonly property string some: picked.length > 2 ? picked.length + " " + panel.words.days : picked.map(day => Qt.locale(panel.words.locale).dayName(Number(day), Locale.ShortFormat)).join(" ")
+
                                 note: panel.pet.dials[4]
+                                other: repeats ? some : ""
                                 usable: repeats ? !panel.pet.alarmsFull : !panel.pet.timersFull
                                 onNotePushed: panel.pet.turnDial("days", true, false)
                                 action: panel.words.set_alarm
@@ -1721,6 +1864,9 @@ Item {
                                     room: 20
                                     reach: 17
                                 }
+                            }
+                            Week {
+                                shown: waking.repeats
                             }
                         }
                         Piece {
@@ -1963,6 +2109,16 @@ Item {
             picture: [".#########.", "###########", "##.......##", "##.#.#.#.##", "##.......##", "###########", ".#########.", "..###......", "..##......."]
             lit: panel.chatting
             onPushed: panel.chatPushed()
+        }
+    }
+
+    // Whatever is clicked first gets the number that is still being typed
+    MouseArea {
+        anchors.fill: parent
+        enabled: panel.entering !== ""
+        onPressed: mouse => {
+            panel.settle();
+            mouse.accepted = false;
         }
     }
 }
