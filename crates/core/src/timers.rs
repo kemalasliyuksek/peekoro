@@ -352,6 +352,8 @@ impl Timer {
     }
 
     fn card(&self, now: u64, offset: Offset) -> Card {
+        // A deleted one stands still. Brought back, it goes on as if nothing had happened
+        let now = self.removed.unwrap_or(now);
         let tenths = self.kind == Kind::Stopwatch && self.length(now) < HOUR;
         Card {
             id: self.id,
@@ -1219,6 +1221,25 @@ mod tests {
         assert!(timers.press(1, Button::Remove, NOW + 6000));
         timers.update(NOW + 12_000);
         assert!(timers.is_empty());
+    }
+
+    #[test]
+    fn a_deleted_one_stands_still_until_it_is_brought_back() {
+        let stopwatch = Wish::Stopwatch {
+            name: String::new(),
+        };
+        let mut timers = set(&[countdown(300, ""), stopwatch]);
+        timers.focus(25, NOW).unwrap();
+        for id in 1..=3 {
+            assert!(timers.press(id, Button::Remove, NOW + 10_300));
+        }
+        let before = timers.cards(NOW + 10_300, &istanbul);
+        assert_eq!(timers.cards(NOW + 15_900, &istanbul), before);
+        let shown = |card: &Card| card.clock.clone() + &card.tenths;
+        assert_eq!(shown(&before[1]), "0:10.3");
+        // Whoever only slipped has lost nothing
+        assert!(timers.press(2, Button::Undo, NOW + 16_000));
+        assert_eq!(shown(&timers.cards(NOW + 16_000, &istanbul)[1]), "0:16.0");
     }
 
     #[test]

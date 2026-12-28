@@ -549,6 +549,10 @@ Item {
 
         required property string name
         property string note: ""
+        /// The longest the note can become. What is in the middle makes room for that, and does not
+        /// move when the note changes.
+        property string longestNote: ""
+        readonly property real squeeze: longestNote ? Math.max(0, Math.ceil(title.width + 5 + longest.advanceWidth) - 97) : 0
         property string action: panel.words.start
         property bool usable: !panel.pet.timersFull
         default property alias parts: middle.data
@@ -572,12 +576,19 @@ Item {
             verticalAlignment: Text.AlignVCenter
             text: tool.note
             color: panel.ink
-            font.pixelSize: 11
+            font.weight: Font.DemiBold
         }
         Row {
             id: middle
 
-            x: 95 + (139 - width) / 2
+            // The right end stays below that of the other rows
+            x: 95 + (139 - width + tool.squeeze) / 2
+        }
+        TextMetrics {
+            id: longest
+
+            font: title.font
+            text: tool.longestNote
         }
         Pill {
             anchors.right: parent.right
@@ -1539,7 +1550,10 @@ Item {
                             name: "alarm"
 
                             Tool {
+                                id: waking
+
                                 name: panel.words.alarm
+                                longestNote: panel.words.tomorrow
                                 note: panel.pet.dials[4] ? panel.words.tomorrow : panel.words.today_alarm
                                 action: panel.words.set_alarm
                                 onPushed: panel.pet.startTool("alarm")
@@ -1554,7 +1568,7 @@ Item {
                                 }
                                 Label {
                                     // Keeps the arrows on both sides apart
-                                    width: 20
+                                    width: 20 - waking.squeeze
                                     height: 21
                                     horizontalAlignment: Text.AlignHCenter
                                     verticalAlignment: Text.AlignVCenter

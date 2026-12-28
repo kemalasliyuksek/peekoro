@@ -8,9 +8,9 @@ Item {
     property color tint: App.card
     property color rim: "transparent"
     /// Size of a step, and how many there are.
-    property int step: 3
+    property real step: 3
     property int steps: 1
-    property int thick: step > 2 ? 2 : 1
+    property real thick: step > 2 ? 2 : 1
 
     // Its parts overlap, which would show while it is half transparent
     layer.enabled: opacity > 0 && opacity < 1
