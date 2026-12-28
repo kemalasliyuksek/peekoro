@@ -6,10 +6,17 @@ pub enum Page {
     Agents,
     Rates,
     Weather,
+    Tools,
 }
 
 impl Page {
-    pub const ALL: [Page; 4] = [Page::Computer, Page::Agents, Page::Rates, Page::Weather];
+    pub const ALL: [Page; 5] = [
+        Page::Computer,
+        Page::Agents,
+        Page::Rates,
+        Page::Weather,
+        Page::Tools,
+    ];
 
     /// Its name in the file.
     pub fn key(self) -> &'static str {
@@ -18,6 +25,7 @@ impl Page {
             Page::Agents => "panel_agents",
             Page::Rates => "panel_rates",
             Page::Weather => "panel_weather",
+            Page::Tools => "panel_tools",
         }
     }
 
@@ -28,6 +36,7 @@ impl Page {
             Page::Agents => "agents",
             Page::Rates => "rates",
             Page::Weather => "weather",
+            Page::Tools => "tools",
         }
     }
 
@@ -54,6 +63,11 @@ pub enum Piece {
     Hours,
     Facts,
     Days,
+    Clock,
+    Focus,
+    Countdown,
+    Alarm,
+    Stopwatch,
 }
 
 /// What stands in front of a hidden one, in the file and for QML.
@@ -61,7 +75,7 @@ const HIDDEN: char = '-';
 
 impl Piece {
     /// As they are without any changes, page by page.
-    const ALL: [Piece; 15] = [
+    const ALL: [Piece; 20] = [
         Piece::Cpu,
         Piece::Integrated,
         Piece::Gpu,
@@ -77,6 +91,11 @@ impl Piece {
         Piece::Hours,
         Piece::Facts,
         Piece::Days,
+        Piece::Clock,
+        Piece::Focus,
+        Piece::Countdown,
+        Piece::Alarm,
+        Piece::Stopwatch,
     ];
 
     fn page(self) -> Page {
@@ -92,6 +111,9 @@ impl Piece {
             Piece::Sessions | Piece::Limits => Page::Agents,
             Piece::Graph | Piece::Change => Page::Rates,
             Piece::Hours | Piece::Facts | Piece::Days => Page::Weather,
+            Piece::Clock | Piece::Focus | Piece::Countdown | Piece::Alarm | Piece::Stopwatch => {
+                Page::Tools
+            }
         }
     }
 
@@ -113,6 +135,11 @@ impl Piece {
             Piece::Hours => "hours",
             Piece::Facts => "facts",
             Piece::Days => "days",
+            Piece::Clock => "clock",
+            Piece::Focus => "focus",
+            Piece::Countdown => "countdown",
+            Piece::Alarm => "alarm",
+            Piece::Stopwatch => "stopwatch",
         }
     }
 
@@ -302,26 +329,26 @@ mod tests {
             layout.read_tabs(text);
             layout.tabs().collect::<Vec<_>>().join(", ")
         };
-        let own = "weather, rates, computer, agents";
+        let own = "weather, rates, tools, computer, agents";
         assert_eq!(read(own), own);
-        assert_eq!(read(""), "computer, agents, rates, weather");
+        assert_eq!(read(""), "computer, agents, rates, weather, tools");
         assert_eq!(
             read("rates, cpu, rates"),
-            "computer, agents, rates, weather"
+            "computer, agents, rates, weather, tools"
         );
         assert_eq!(
             read("weather, computer"),
-            "weather, computer, agents, rates"
+            "weather, tools, computer, agents, rates"
         );
 
         let mut layout = Layout::default();
         layout.shift_tab(Page::Computer, true);
-        layout.shift_tab(Page::Weather, false);
+        layout.shift_tab(Page::Tools, false);
         assert_eq!(layout, Layout::default());
         layout.shift_tab(Page::Weather, true);
         layout.shift_tab(Page::Computer, false);
         let tabs: Vec<_> = layout.tabs().collect();
-        assert_eq!(tabs, ["agents", "computer", "weather", "rates"]);
+        assert_eq!(tabs, ["agents", "computer", "weather", "rates", "tools"]);
     }
 
     #[test]
@@ -331,6 +358,7 @@ mod tests {
         layout.shift(Piece::Sessions, true);
         layout.shift(Piece::Cpu, true);
         layout.shift(Piece::Days, false);
+        layout.shift(Piece::Clock, true);
         assert_eq!(layout, Layout::default());
         for _ in 0..10 {
             layout.shift(Piece::Fans, true);

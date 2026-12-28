@@ -542,11 +542,22 @@ page-track_place = Parçadaki yer
 page-live = Canlı
 page-resume = Devam et
 page-delete = Sil
-# In the settings of the panel, before the numbers to choose from
-page-focus = Odaklan (dk)
-page-focus_on = Odak sürüyor
+# Araçlar sayfasında. Düğmelere 8 karakter sığar.
+page-tools = Araçlar
+# Qt tarihi böyle yazar: d gün, MMMM ay, dddd haftanın günü
+page-date = d MMMM dddd
+page-focus = Odak
+page-countdown = Geri sayım
+page-alarm = Alarm
+page-stopwatch = Kronometre
+page-alarm_hour = Alarmın saati
+page-alarm_minute = Alarmın dakikası
+page-start = Başlat
+page-set_alarm = Kur
 page-focus_end = Bitir
-page-focus_full = Kartlarda yer yok
+page-today_alarm = bugün
+page-tomorrow = yarın
+page-tools_full = En çok dört kart tutabiliyorum. Önce birini sil.
 # When it is over
 page-focus_more = 5 dk daha
 page-focus_break = Mola
@@ -591,6 +602,7 @@ page-piece_change = Bir önceki güne göre değişim
 page-piece_hours = Önümüzdeki saatler
 page-piece_facts = Ayrıntılar
 page-piece_days = Haftalık tahmin
+page-piece_clock = Saat ve tarih
 page-move_up = Yukarı taşı: %1
 page-move_down = Aşağı taşı: %1
 page-more_sides = Üstteki fiyatın solunda, alttaki sağında durur.

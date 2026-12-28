@@ -14,6 +14,8 @@ const MINUTE: u64 = 60 * SECOND;
 const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
 const LONGEST: u64 = DAY;
+/// The same in minutes.
+pub(crate) const LONGEST_COUNTDOWN: i64 = (LONGEST / MINUTE) as i64;
 /// An alarm further away belongs into a calendar.
 const FURTHEST: u64 = 366 * DAY;
 /// The sound comes again and again for this long. The card rings until somebody answers.
@@ -25,7 +27,7 @@ const LATE: u64 = MINUTE;
 const UNDO_FOR: u64 = 6 * SECOND;
 const SNOOZE: u64 = 5 * MINUTE;
 /// Nobody can keep it up for longer, and an AI may have misheard.
-const LONGEST_FOCUS: i64 = 180;
+pub(crate) const LONGEST_FOCUS: i64 = 180;
 /// The longest pause between two looks at the clock. After the computer has slept, it takes that
 /// long to notice.
 const LOOK_EVERY: u64 = 5 * SECOND;
@@ -153,6 +155,18 @@ fn moment(date: Date, minutes: i64, offset: Offset) -> Option<u64> {
     utc(offset(near))
 }
 
+/// When a clock shows this time next, in minutes since midnight, and whether that is tomorrow.
+pub fn next_time(minutes: i64, now: u64, offset: Offset) -> Option<(u64, bool)> {
+    let today = local(now, offset).0;
+    [(today, false), (today + 1, true)]
+        .into_iter()
+        .find_map(|(day, tomorrow)| {
+            let (year, month, day) = civil(day);
+            let at = moment((year as u16, month as u8, day as u8), minutes, offset)?;
+            (at > now).then_some((at, tomorrow))
+        })
+}
+
 /// Howard Hinnant's civil_from_days.
 fn civil(day: i64) -> (i64, i64, i64) {
     let day = day + 719_468;
@@ -166,7 +180,7 @@ fn civil(day: i64) -> (i64, i64, i64) {
     (year, month, doy - (153 * mp + 2) / 5 + 1)
 }
 
-fn written_minutes(minutes: i64) -> String {
+pub(crate) fn written_minutes(minutes: i64) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
@@ -207,7 +221,7 @@ fn written_seconds(seconds: u64) -> String {
 }
 
 /// Hours and minutes, or only minutes.
-fn span(length: u64) -> Text {
+pub(crate) fn span(length: u64) -> Text {
     let minutes = length.div_ceil(MINUTE);
     match (minutes / 60, minutes % 60) {
         (0, minutes) => Text::new("note-minutes").count("minutes", minutes),
@@ -471,6 +485,17 @@ impl Timers {
         }
     }
 
+    /// Rings when the clock shows this time next, in minutes since midnight.
+    pub fn alarm(&mut self, minutes: i64, now: u64, offset: Offset) -> Result<(), Problem> {
+        let (at, _) = next_time(minutes, now, offset).ok_or(Problem::Past)?;
+        self.add(Timer::new(Kind::Alarm, "", at))
+    }
+
+    /// Whether there is no room for another card.
+    pub fn is_full(&self) -> bool {
+        self.there().count() >= MOST
+    }
+
     /// Begins to focus. The one before has to be over.
     pub fn focus(&mut self, minutes: i64, now: u64) -> Result<(), Problem> {
         if self.focusing().is_some() && !self.is_focus_over() {
@@ -516,7 +541,7 @@ impl Timers {
     pub fn focus_button(&self) -> &'static str {
         if self.focusing().is_some() {
             "end"
-        } else if self.there().count() >= MOST {
+        } else if self.is_full() {
             "full"
         } else {
             "begin"
@@ -537,7 +562,7 @@ impl Timers {
     }
 
     fn add(&mut self, mut timer: Timer) -> Result<(), Problem> {
-        if self.there().count() >= MOST {
+        if self.is_full() {
             return Err(Problem::Full);
         }
         // Its place is needed
@@ -1079,6 +1104,27 @@ mod tests {
         assert_eq!(note("2026-12-24", "10:42"), "today, 1 min");
         assert_eq!(note("2026-12-24", "12:41"), "today, 2 h");
         assert_eq!(note("2026-12-27", "00:00"), "in 3 days");
+    }
+
+    #[test]
+    fn an_alarm_from_the_panel_rings_today_or_tomorrow() {
+        // It is 10:41
+        let next = |minutes| next_time(minutes, NOW, &istanbul).unwrap();
+        assert_eq!(next(10 * 60 + 42), (NOW + MINUTE, false));
+        assert_eq!(next(10 * 60 + 41), (NOW + DAY, true), "not at once");
+        assert_eq!(next(0), (NOW + 13 * HOUR + 19 * MINUTE, true));
+        let mut timers = Timers::default();
+        for _ in 0..MOST {
+            assert!(!timers.is_full());
+            timers.alarm(7 * 60, NOW, &istanbul).unwrap();
+        }
+        assert!(timers.is_full());
+        assert_eq!(timers.alarm(7 * 60, NOW, &istanbul), Err(Problem::Full));
+        assert!(timers.press(1, Button::Remove, NOW) && !timers.is_full());
+        // The night the clocks go forward: 07:00 is 9 hours after 21:00
+        let evening = 1_806_195_600_000 - 5 * HOUR;
+        let next = next_time(7 * 60, evening, &berlin).unwrap();
+        assert_eq!(next, (evening + 9 * HOUR, true));
     }
 
     #[test]

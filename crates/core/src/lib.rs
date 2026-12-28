@@ -10,6 +10,7 @@ pub mod chat;
 pub mod chime;
 pub mod control;
 pub mod corners;
+pub mod dials;
 pub mod disk;
 mod hats;
 pub mod layout;

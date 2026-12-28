@@ -587,11 +587,22 @@ page-track_place = Place in the track
 page-live = Live
 page-resume = Go on
 page-delete = Delete
-# In the settings of the panel, before the numbers to choose from
-page-focus = Focus (min)
-page-focus_on = Focusing
-page-focus_end = End it
-page-focus_full = No room for a card
+# On the page with the tools. The buttons have room for 8 characters.
+page-tools = Tools
+# How Qt writes the date: d the day, MMMM the month, dddd the day of the week
+page-date = dddd, d MMMM
+page-focus = Focus
+page-countdown = Countdown
+page-alarm = Alarm
+page-stopwatch = Stopwatch
+page-alarm_hour = Hour of the alarm
+page-alarm_minute = Minute of the alarm
+page-start = Start
+page-set_alarm = Set
+page-focus_end = End
+page-today_alarm = today
+page-tomorrow = tomorrow
+page-tools_full = Four cards are all I can hold. Delete one first.
 # When it is over
 page-focus_more = 5 more min
 page-focus_break = Break
@@ -638,6 +649,7 @@ page-piece_change = Change from the day before
 page-piece_hours = The next hours
 page-piece_facts = Details
 page-piece_days = The week
+page-piece_clock = Clock and date
 page-move_up = Move up: %1
 page-move_down = Move down: %1
 page-more_sides = The upper one stands to the left of the price, the lower one to the right.

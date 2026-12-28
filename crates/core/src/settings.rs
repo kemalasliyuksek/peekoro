@@ -224,6 +224,7 @@ const OPENS: &Choices<Option<Page>> = &[
     (Some(Page::Agents), "agents", "page-agents"),
     (Some(Page::Rates), "rates", "page-rates"),
     (Some(Page::Weather), "weather", "page-weather"),
+    (Some(Page::Tools), "tools", "page-tools"),
 ];
 /// Percent from the top of the screen.
 const POSITION: Range = Range(5, 95, 5);

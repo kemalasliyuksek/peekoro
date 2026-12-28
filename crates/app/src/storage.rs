@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
 use peekoro_core::budget::Purse;
+use peekoro_core::dials::Dials;
 use peekoro_core::memory::Notes;
 use peekoro_core::plant::Plant;
 use peekoro_core::rates::{Date, date, written_day};
@@ -150,6 +151,18 @@ pub fn load_timers() -> Timers {
 
 pub fn save_timers(timers: &Timers) -> io::Result<()> {
     save_private(TIMERS, &timers.to_text())
+}
+
+const DIALS: &str = "dials";
+
+/// How long the last focus and countdown were, and when the last alarm rang.
+pub fn load_dials() -> Dials {
+    let text = memory().and_then(|folder| fs::read_to_string(folder.join(DIALS)).ok());
+    Dials::parse(&text.unwrap_or_default())
+}
+
+pub fn save_dials(dials: Dials) -> io::Result<()> {
+    save_private(DIALS, &dials.to_text())
 }
 
 const SPENT: &str = "spent";

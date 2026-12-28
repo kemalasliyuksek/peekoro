@@ -403,12 +403,18 @@ mod tests {
     fn the_tabs_fit_beside_the_buttons_of_the_panel() {
         for language in Language::ALL {
             let words = Words::new(language);
-            let tabs = ["page-computer", "page-agents", "page-rates", "page-weather"];
-            let all: usize = tabs
-                .map(|id| width(&words.say(&Text::new(id))))
-                .iter()
-                .sum();
-            assert!(all <= 30, "{language:?}: {all}");
+            let tabs = [
+                "page-computer",
+                "page-agents",
+                "page-rates",
+                "page-weather",
+                "page-tools",
+            ];
+            // One name at a time stands between the pictures and the buttons
+            for tab in tabs {
+                let name = words.say(&Text::new(tab));
+                assert!(width(&name) <= 10, "{language:?}: {name}");
+            }
         }
     }
 

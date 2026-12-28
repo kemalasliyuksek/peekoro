@@ -18,6 +18,7 @@ use peekoro_core::breaks::Breaks;
 use peekoro_core::budget::{Month, Purse};
 use peekoro_core::chat::{Access, Chat, Offer, Reply, Sight, Trouble};
 use peekoro_core::control::{self, Deed, Refusal};
+use peekoro_core::dials::{Dial, Dials};
 use peekoro_core::disk::Disk;
 use peekoro_core::layout::{Page, Piece};
 use peekoro_core::memory::{Change, Notes};
@@ -31,7 +32,7 @@ use peekoro_core::research::Inquiry;
 use peekoro_core::settings::{Closing, Restyle, Setting, Settings, Theme, Wear};
 use peekoro_core::shells::{SHOP, Shells};
 use peekoro_core::speech::Speech;
-use peekoro_core::timers::{self, Button, Timers};
+use peekoro_core::timers::{self, Button, Timers, Wish};
 use peekoro_core::tips::{Scene, Tipster};
 use peekoro_core::usage::{self, Part, Usage};
 use peekoro_core::vitals::{Gpu, Heat, HeatWatch, Trace, Vitals, speed};
@@ -303,6 +304,11 @@ pub mod ffi {
         #[qproperty(bool, calling_break, READ, NOTIFY)]
         /// What the button to focus can do: begin, end, or nothing because it is full.
         #[qproperty(QString, focus_button, READ, NOTIFY)]
+        /// Whether there is no room for another card.
+        #[qproperty(bool, timers_full, READ, NOTIFY)]
+        /// What the tools are set to: a focus, a countdown, the hour and the minute of the alarm.
+        /// The last one is `tomorrow` if it would ring only then, or else empty.
+        #[qproperty(QStringList, dials, READ, NOTIFY)]
         /// Whether there is any countdown, alarm or stopwatch.
         #[qproperty(bool, timing, READ, NOTIFY)]
         /// Their cards. Each line has, with tabs in between: number, kind, state, title, clock, tenths
@@ -502,6 +508,14 @@ pub mod ffi {
         #[qinvokable]
         fn begin_focus(self: Pin<&mut Self>, minutes: i32);
 
+        /// One step up or down, by the name it has in `Dial`. `far` while the button is held.
+        #[qinvokable]
+        fn turn_dial(self: Pin<&mut Self>, dial: &QString, up: bool, far: bool);
+
+        /// Starts what the tools are set to: focus, countdown, alarm or stopwatch.
+        #[qinvokable]
+        fn start_tool(self: Pin<&mut Self>, tool: &QString);
+
         #[qinvokable]
         fn end_focus(self: Pin<&mut Self>);
 
@@ -650,6 +664,8 @@ pub struct PetViewRust {
     timing: bool,
     calling_break: bool,
     focus_button: QString,
+    timers_full: bool,
+    dials: QStringList,
     timer_cards: QStringList,
     app_card: QStringList,
     measures: bool,
@@ -735,6 +751,7 @@ pub struct PetViewRust {
     chat: Chat,
     memory: Notes,
     timers: Timers,
+    turned: Dials,
     purse: Purse,
     conversation: Option<Conversation>,
     /// The last change could not be written down.
@@ -1366,6 +1383,8 @@ impl Default for PetViewRust {
             timing: false,
             calling_break: false,
             focus_button: QString::default(),
+            timers_full: false,
+            dials: QStringList::default(),
             timer_cards: QStringList::default(),
             app_card: QStringList::default(),
             measures: peekoro_apps::measures(),
@@ -1431,6 +1450,7 @@ impl Default for PetViewRust {
             chat: Chat::default(),
             memory,
             timers: storage::load_timers(),
+            turned: storage::load_dials(),
             purse: storage::load_purse(),
             conversation: None,
             not_saved: false,
@@ -1852,6 +1872,50 @@ impl ffi::PetView {
         if begun.is_ok() {
             self.save_timers();
             self.close();
+        }
+    }
+
+    fn turn_dial(mut self: Pin<&mut Self>, dial: &QString, up: bool, far: bool) {
+        if let Some(dial) = Dial::from_name(&dial.to_string()) {
+            self.as_mut().rust_mut().turned.turn(dial, up, far);
+            self.publish();
+        }
+    }
+
+    fn start_tool(mut self: Pin<&mut Self>, tool: &QString) {
+        let (dials, now) = (self.turned, now_millis());
+        let mut rust = self.as_mut().rust_mut();
+        let name = String::new();
+        let wish = match &*tool.to_string() {
+            "focus" => {
+                if rust.timers.focus(dials.focus(), now).is_ok() {
+                    self.save_timers();
+                    self.save_dials();
+                    self.close();
+                }
+                return;
+            }
+            "countdown" => {
+                let seconds = dials.countdown() * 60;
+                rust.timers
+                    .fulfil(&[Wish::Countdown { seconds, name }], now, &offset)
+            }
+            "alarm" => rust.timers.alarm(dials.alarm(), now, &offset),
+            "stopwatch" => rust
+                .timers
+                .fulfil(&[Wish::Stopwatch { name }], now, &offset),
+            _ => return,
+        };
+        if wish.is_ok() {
+            self.save_timers();
+            self.save_dials();
+            self.publish();
+        }
+    }
+
+    fn save_dials(&self) {
+        if let Err(error) = storage::save_dials(self.turned) {
+            eprintln!("peekoro: the tools are not saved: {error}");
         }
     }
 
@@ -2593,6 +2657,14 @@ impl ffi::PetView {
         update!(tag_shown, tag_shown_changed, self.pet.is_tag_shown());
         let button = QString::from(self.timers.focus_button());
         update!(focus_button, focus_button_changed, button);
+        update!(timers_full, timers_full_changed, self.timers.is_full());
+        let next = timers::next_time(self.turned.alarm(), millis, &offset);
+        let tomorrow = next.is_some_and(|(_, tomorrow)| tomorrow);
+        let dials = [Dial::Focus, Dial::Countdown, Dial::Hour, Dial::Minute]
+            .map(|dial| self.language.say(&self.turned.written(dial)));
+        let day = if tomorrow { "tomorrow" } else { "" };
+        let dials = list(dials.into_iter().chain([day.to_owned()]));
+        update!(dials, dials_changed, dials);
         update!(timing, timing_changed, !self.timers.is_empty());
         let cards = self.timers.cards(millis, &offset);
         let cards = cards.iter().map(|card| {

@@ -433,8 +433,9 @@ Item {
         }
         Arrow {
             visible: !quick.toggles
-            quick: quick
+            what: quick.option.name
             up: false
+            onStepped: quick.step(false)
         }
         Label {
             visible: !quick.toggles
@@ -447,26 +448,30 @@ Item {
         }
         Arrow {
             visible: !quick.toggles
-            quick: quick
+            what: quick.option.name
             up: true
+            onStepped: quick.step(true)
         }
     }
 
     component Arrow: PixelButton {
         id: arrow
 
-        required property Quick quick
+        /// What it changes.
+        required property string what
         required property bool up
+        /// `held` while it stays down.
+        signal stepped(bool held)
 
         width: 28
         height: 21
         anchors.verticalCenter: parent.verticalCenter
-        name: quick.option.name + (up ? ": next" : ": previous")
+        name: what + (up ? ": next" : ": previous")
         picture: up ? ["#..", ".#.", "..#", ".#.", "#.."] : ["..#", ".#.", "#..", ".#.", "..#"]
         pictureX: 3
         pictureY: 1
         onPushed: if (!repeating.used)
-            quick.step(up)
+            stepped(false)
         onPressed: repeating.used = false
 
         Timer {
@@ -479,8 +484,155 @@ Item {
             running: arrow.pressed
             onTriggered: {
                 used = true;
-                arrow.quick.step(arrow.up);
+                arrow.stepped(true);
             }
+        }
+    }
+
+    /// A value of the tools between two arrows. The wheel turns it too.
+    component Dial: MouseArea {
+        id: dial
+
+        required property string dial
+        required property string what
+        required property string value
+        /// For the value, and for each arrow.
+        property real room: 83
+        property real reach: 28
+        property real wheeled: 0
+
+        width: room + 2 * reach
+        height: 21
+        acceptedButtons: Qt.NoButton
+        opacity: enabled ? 1 : 0.4
+        onWheel: wheel => {
+            // A touchpad sends many small ones
+            wheeled += wheel.angleDelta.y;
+            for (; Math.abs(wheeled) >= 120; wheeled -= 120 * Math.sign(wheeled))
+                panel.pet.turnDial(dial.dial, wheeled > 0, false);
+        }
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 120
+            }
+        }
+        Arrow {
+            width: dial.reach
+            pictureX: (dial.reach / panel.p - 3) / 2
+            what: dial.what
+            up: false
+            onStepped: held => panel.pet.turnDial(dial.dial, false, held)
+        }
+        Label {
+            x: dial.reach
+            width: dial.room
+            height: parent.height
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: dial.value
+            font.weight: Font.DemiBold
+        }
+        Arrow {
+            x: dial.reach + dial.room
+            width: dial.reach
+            pictureX: (dial.reach / panel.p - 3) / 2
+            what: dial.what
+            up: true
+            onStepped: held => panel.pet.turnDial(dial.dial, true, held)
+        }
+    }
+
+    /// One of the tools: its name, what it is set to, and the button that starts it.
+    component Tool: Item {
+        id: tool
+
+        required property string name
+        property string note: ""
+        property string action: panel.words.start
+        property bool usable: !panel.pet.timersFull
+        default property alias parts: middle.data
+        signal pushed
+
+        width: 299
+        height: 21
+
+        Label {
+            id: title
+
+            height: parent.height
+            verticalAlignment: Text.AlignVCenter
+            text: tool.name
+            color: panel.soft
+            font.weight: Font.DemiBold
+        }
+        Label {
+            x: title.width + 5
+            height: parent.height
+            verticalAlignment: Text.AlignVCenter
+            text: tool.note
+            color: panel.ink
+            font.pixelSize: 11
+        }
+        Row {
+            id: middle
+
+            x: 95 + (139 - width) / 2
+        }
+        Pill {
+            anchors.right: parent.right
+            width: 60
+            text: tool.action
+            enabled: panel.pet.talking && tool.usable && !resting.running
+            opacity: tool.usable ? 1 : 0.4
+            onPushed: {
+                resting.restart();
+                tool.pushed();
+            }
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 120
+                }
+            }
+            // A double click would start two
+            Timer {
+                id: resting
+
+                interval: 500
+            }
+        }
+    }
+
+    component Clock: Item {
+        id: clock
+
+        property date now: new Date()
+
+        width: 299
+        height: 9 * panel.p
+
+        Digits {
+            id: hands
+
+            anchors.verticalCenter: parent.verticalCenter
+            time: Qt.formatTime(clock.now, "HH:mm")
+        }
+        Label {
+            anchors.right: parent.right
+            height: parent.height
+            verticalAlignment: Text.AlignVCenter
+            text: Qt.locale(panel.words.locale).toString(clock.now, panel.words.date)
+            color: panel.soft
+        }
+        // The words only change with the minute, so nothing is drawn in between. After the
+        // computer has slept it is right again soon.
+        Timer {
+            interval: Math.min(5000, 60010 - clock.now.getTime() % 60000)
+            repeat: true
+            triggeredOnStart: true
+            running: panel.visible && pages.current === "tools" && !panel.settingsShown
+            onTriggered: clock.now = new Date()
         }
     }
 
@@ -522,7 +674,7 @@ Item {
         readonly property int rank: panel.pet.tabs.indexOf(page)
 
         // No gaps, or the name would flicker on the way from one to the next
-        width: 10 * panel.p
+        width: 9 * panel.p
         x: tabs.shown.filter(tab => tab.rank < rank).length * width
         visible: on
         lit: pages.current === page
@@ -935,7 +1087,7 @@ Item {
             Item {
                 id: tabs
 
-                readonly property var leaves: [first, second, third, fourth]
+                readonly property var leaves: [first, second, third, fourth, fifth]
                 readonly property var shown: leaves.filter(tab => tab.on)
                 /// The one whose name is there: below the pointer, or else the open one.
                 readonly property PageTab named: shown.find(tab => tab.containsMouse) ?? shown.find(tab => tab.lit) ?? null
@@ -977,6 +1129,14 @@ Item {
                     on: panel.pet.sky !== ""
                     name: panel.words.weather
                     picture: ["...###.....", "..#####....", "..#####.##.", ".##########", "###########", "###########", "###########", ".#########."]
+                }
+                // An alarm clock, or it would look like the coin
+                PageTab {
+                    id: fifth
+
+                    page: "tools"
+                    name: panel.words.tools
+                    picture: ["##.......##", "#..#####..#", "..##...##..", ".##..#..##.", ".##..#..##.", ".##..##.##.", ".##.....##.", "..##...##..", "...#####...", "..#.....#.."]
                 }
             }
             Repeater {
@@ -1031,11 +1191,11 @@ Item {
             id: pages
 
             property string wanted: "computer"
-            readonly property string current: wanted === "agents" && panel.pet.agentsShown || wanted === "rates" && panel.pet.ratesShown || wanted === "weather" && panel.pet.sky !== "" ? wanted : "computer"
+            readonly property string current: wanted === "agents" && panel.pet.agentsShown || wanted === "rates" && panel.pet.ratesShown || wanted === "weather" && panel.pet.sky !== "" || wanted === "tools" ? wanted : "computer"
 
             visible: !panel.settingsShown
             width: parent.width
-            height: current === "weather" ? weather.height : current === "agents" ? others.height : current === "rates" ? money.height : computer.height
+            height: current === "tools" ? tools.height : current === "weather" ? weather.height : current === "agents" ? others.height : current === "rates" ? money.height : computer.height
 
             Item {
                 // On a scale like 1.25 the last letter of a row reaches a pixel further
@@ -1328,57 +1488,122 @@ Item {
                         }
                     }
                 }
+                Page {
+                    id: tools
+
+                    current: pages.current === "tools"
+
+                    Pieces {
+                        id: kit
+
+                        Piece {
+                            name: "clock"
+
+                            Clock {}
+                        }
+                        Piece {
+                            name: "focus"
+
+                            Tool {
+                                readonly property bool runs: panel.pet.focusButton === "end"
+
+                                name: panel.words.focus
+                                action: runs ? panel.words.focus_end : panel.words.start
+                                usable: runs || !panel.pet.timersFull
+                                onPushed: runs ? panel.pet.endFocus() : panel.pet.startTool("focus")
+
+                                Dial {
+                                    dial: "focus"
+                                    what: panel.words.focus
+                                    value: panel.pet.dials[0]
+                                    enabled: panel.pet.focusButton === "begin"
+                                }
+                            }
+                        }
+                        Piece {
+                            name: "countdown"
+
+                            Tool {
+                                name: panel.words.countdown
+                                onPushed: panel.pet.startTool("countdown")
+
+                                Dial {
+                                    dial: "countdown"
+                                    what: panel.words.countdown
+                                    value: panel.pet.dials[1]
+                                    enabled: !panel.pet.timersFull
+                                }
+                            }
+                        }
+                        Piece {
+                            name: "alarm"
+
+                            Tool {
+                                name: panel.words.alarm
+                                note: panel.pet.dials[4] ? panel.words.tomorrow : panel.words.today_alarm
+                                action: panel.words.set_alarm
+                                onPushed: panel.pet.startTool("alarm")
+
+                                Dial {
+                                    dial: "hour"
+                                    what: panel.words.alarm_hour
+                                    value: panel.pet.dials[2]
+                                    enabled: !panel.pet.timersFull
+                                    room: 20
+                                    reach: 17
+                                }
+                                Label {
+                                    // Keeps the arrows on both sides apart
+                                    width: 20
+                                    height: 21
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: ":"
+                                    font.weight: Font.DemiBold
+                                }
+                                Dial {
+                                    dial: "minute"
+                                    what: panel.words.alarm_minute
+                                    value: panel.pet.dials[3]
+                                    enabled: !panel.pet.timersFull
+                                    room: 20
+                                    reach: 17
+                                }
+                            }
+                        }
+                        Piece {
+                            name: "stopwatch"
+
+                            Tool {
+                                name: panel.words.stopwatch
+                                onPushed: panel.pet.startTool("stopwatch")
+                            }
+                        }
+                    }
+                    Nothing {
+                        visible: kit.height === 0
+                    }
+                    Label {
+                        // Takes no room while there is nothing to say
+                        height: panel.pet.timersFull ? 17 : 0
+                        opacity: panel.pet.timersFull ? 1 : 0
+                        verticalAlignment: Text.AlignVCenter
+                        text: panel.words.tools_full
+                        color: panel.soft
+
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: 120
+                            }
+                        }
+                    }
+                }
             }
         }
         Column {
             visible: panel.settingsShown
             spacing: parent.spacing + 2
 
-            Row {
-                height: 21
-
-                Label {
-                    width: 140
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: panel.pet.focusButton === "end" ? panel.words.focus_on : panel.words.focus
-                    color: panel.soft
-                    font.weight: Font.DemiBold
-                }
-                Item {
-                    width: 159
-                    height: parent.height
-
-                    Row {
-                        anchors.centerIn: parent
-                        spacing: 6
-                        visible: panel.pet.focusButton === "begin"
-
-                        Repeater {
-                            model: App.focusTimes
-                            Pill {
-                                required property int modelData
-
-                                text: modelData
-                                enabled: panel.pet.talking
-                                onPushed: panel.pet.beginFocus(modelData)
-                            }
-                        }
-                    }
-                    Pill {
-                        anchors.centerIn: parent
-                        visible: panel.pet.focusButton === "end"
-                        text: panel.words.focus_end
-                        enabled: panel.pet.talking
-                        onPushed: panel.pet.endFocus()
-                    }
-                    Label {
-                        anchors.centerIn: parent
-                        visible: panel.pet.focusButton === "full"
-                        text: panel.words.focus_full
-                        color: panel.soft
-                    }
-                }
-            }
             Quick {
                 key: "position"
             }

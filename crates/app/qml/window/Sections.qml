@@ -167,7 +167,8 @@ Item {
                     computer: App.words.computer,
                     agents: App.words.agents,
                     rates: App.words.rates,
-                    weather: App.words.weather
+                    weather: App.words.weather,
+                    tools: App.words.tools
                 })
             off: [App.pet.agentsShown ? "" : "agents", App.pet.ratesShown ? "" : "rates", App.pet.sky !== "" ? "" : "weather"]
         }
@@ -231,6 +232,16 @@ Item {
                     hours: App.words.piece_hours,
                     facts: App.words.piece_facts,
                     days: App.words.piece_days
+                })
+        }
+        Order {
+            title: App.words.tools
+            names: ({
+                    clock: App.words.piece_clock,
+                    focus: App.words.focus,
+                    countdown: App.words.countdown,
+                    alarm: App.words.alarm,
+                    stopwatch: App.words.stopwatch
                 })
         }
         Phrase {
