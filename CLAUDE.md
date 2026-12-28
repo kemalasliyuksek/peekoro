@@ -20,6 +20,8 @@ Read `design/README.md` before touching Peeko's looks, movements or words. It ha
 
 `site/` is the landing page (Astro, no framework, English at `/` and Turkish at `/tr/`), not published yet. It sinks from the surface of the sea to its floor, and each part has its own ground and its own Peeko. `scripts/assets.ts` takes the drawings, colours, prices and Peeko's words from `crates/` before every build, so nothing of them is copied by hand; a drawing it needs has to be in `src/data/cast.ts`. `sea.ts` draws the plants, stones and animals, which are not part of the app. `Page.astro` puts it all together, and what stands where is in `AROUND` there. `peeko.ts` plays the sheets as `pet.rs` does, `main.ts` gives each Peeko something to do while it can be seen. `copy.ts` has all texts, what Peeko does in each part (`CHOICES`), and `DOWNLOAD`, which is empty until there is a release. `Panel.astro` is written anew after `Panel.qml`: after changing how that looks, look at the site too. What it claims about the app has to be true, so a feature that changes may change a text there.
 
+What moves on the site has flickered and stuttered before. Turn the animations of parts that are out of sight off (`animation: none`), since pausing them still keeps their pictures on the graphics card. Give nothing that keeps moving a `mask` or a `clip-path`: it is cut out anew for every frame. Peeko goes from one drawing to another through `#soften` in `peeko.ts`, because not every movement begins where another one ends.
+
 `spikes/` is an experiment, but `tools/hidden/run.sh` needs its `probe` and `run.sh`.
 
 ## Commands
