@@ -58,6 +58,7 @@ pub enum Piece {
     Fans,
     Sessions,
     Limits,
+    Gemini,
     Graph,
     Change,
     Hours,
@@ -76,7 +77,7 @@ const HIDDEN: char = '-';
 
 impl Piece {
     /// As they are without any changes, page by page.
-    const ALL: [Piece; 21] = [
+    const ALL: [Piece; 22] = [
         Piece::Cpu,
         Piece::Integrated,
         Piece::Gpu,
@@ -87,6 +88,7 @@ impl Piece {
         Piece::Fans,
         Piece::Sessions,
         Piece::Limits,
+        Piece::Gemini,
         Piece::Graph,
         Piece::Change,
         Piece::Hours,
@@ -110,7 +112,7 @@ impl Piece {
             | Piece::Battery
             | Piece::Network
             | Piece::Fans => Page::Computer,
-            Piece::Sessions | Piece::Limits => Page::Agents,
+            Piece::Sessions | Piece::Limits | Piece::Gemini => Page::Agents,
             Piece::Graph | Piece::Change => Page::Rates,
             Piece::Hours | Piece::Facts | Piece::Days => Page::Weather,
             Piece::Clock
@@ -135,6 +137,7 @@ impl Piece {
             Piece::Fans => "fans",
             Piece::Sessions => "sessions",
             Piece::Limits => "limits",
+            Piece::Gemini => "gemini",
             Piece::Graph => "graph",
             Piece::Change => "change",
             Piece::Hours => "hours",
@@ -315,7 +318,7 @@ mod tests {
         assert_eq!(read(Page::Computer, "days, limits, nonsense, , --"), usual);
         assert_eq!(
             read(Page::Agents, "-limits, limits, sessions"),
-            "-limits, sessions"
+            "-limits, gemini, sessions"
         );
     }
 

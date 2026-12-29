@@ -191,11 +191,15 @@ say-done = { $name } bitti. Gel de bak!
 say-limit-low = { $limit ->
     [session] Dikkat, 5 saatlik limit %{ $percent } doldu.
     [week] Dikkat, haftalık limit %{ $percent } doldu.
+    [gemini_session] Dikkat, 5 saatlik Gemini limiti %{ $percent } doldu.
+    [gemini_week] Dikkat, haftalık Gemini limiti %{ $percent } doldu.
    *[other] Dikkat, { $name } limiti %{ $percent } doldu.
 }
 say-limit-anew = { $limit ->
     [session] Afiyet olsun, 5 saatlik limit yenilendi!
     [week] Afiyet olsun, haftalık limit yenilendi!
+    [gemini_session] Afiyet olsun, 5 saatlik Gemini limiti yenilendi!
+    [gemini_week] Afiyet olsun, haftalık Gemini limiti yenilendi!
    *[other] Afiyet olsun, { $name } limiti yenilendi!
 }
 
@@ -323,6 +327,8 @@ note-and_idle = ve dinlenen { $idle } oturum
 note-and_busy = ve çalışan { $busy } oturum daha
 note-and_both = ve { $busy } çalışan, { $idle } dinlenen daha
 note-no_claude = Claude Code'u bulamadım.
+note-no_antigravity = Antigravity'yi bulamadım.
+note-antigravity_silent = Antigravity söylemiyor.
 note-asking = Soruyorum...
 note-rates = { $home } olarak, { $date }.
 note-rates_coins = { $home } olarak, { $date }, coin { $coins }.
@@ -375,6 +381,7 @@ set-cpu_limit = CPU sıcak sınırı
 set-gpu_limit = GPU sıcak sınırı
 set-shows_rain = Yağmurdan önce haber ver
 set-watches_claude = Claude Code'u izle
+set-watches_gemini = Gemini limitlerini izle
 set-tells_waiting = Bekleyen olunca
 set-tells_limits = Limit değişince
 set-tells_done = İş bitince
@@ -603,7 +610,8 @@ page-piece_ram = Bellek (RAM)
 page-piece_disk = Disk ve boş alan
 page-piece_network = Ağ
 page-piece_sessions = Oturumlar
-page-piece_limits = Limitler
+page-piece_limits = Claude limitleri
+page-piece_gemini = Gemini limitleri
 page-piece_graph = Son 7 günün grafiği
 page-piece_change = Bir önceki güne göre değişim
 page-piece_hours = Önümüzdeki saatler
@@ -668,6 +676,7 @@ page-more_shows_heat = Sınır aşılınca kenardan çıkıp haber veririm
 page-more_limits = Bazı dizüstü bilgisayarlar yük altında kendini 93-94°C'de tutar. Daha yüksek bir sınıra orada hiç ulaşılmaz.
 page-more_shows_rain = İki saat içinde yağmur ya da kar bekleniyorsa
 page-more_tells_waiting = Senden cevap bekliyorsa
+page-more_watches_gemini = Antigravity'ye sorarım, o da bunun için boş bir sohbet tutar
 page-more_tells_limits = Azalınca ya da yenilenince
 page-more_tells_done = En az bu kadar sürdüyse
 page-more_rates_in = Seçmezsen kurları hiç sormam

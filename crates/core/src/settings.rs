@@ -451,10 +451,11 @@ pub enum Setting {
     FifthRate,
     FocusQuiet,
     FocusWaiting,
+    WatchesGemini,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 44] = [
+    pub const ALL: [Setting; 45] = [
         Setting::Closing,
         Setting::Position,
         Setting::Energy,
@@ -499,6 +500,7 @@ impl Setting {
         Setting::FifthRate,
         Setting::FocusQuiet,
         Setting::FocusWaiting,
+        Setting::WatchesGemini,
     ];
 
     /// Its name in the file.
@@ -540,6 +542,7 @@ impl Setting {
             Setting::Breaks => "breaks",
             Setting::FocusQuiet => "focus_quiet",
             Setting::FocusWaiting => "focus_waiting",
+            Setting::WatchesGemini => "watches_gemini",
             Setting::PlaysHidden => "plays_hidden",
             Setting::OpensWith => "opens_with",
             Setting::WearsHead => "wears_head",
@@ -589,6 +592,7 @@ impl Setting {
             Setting::Breaks => "set-breaks",
             Setting::FocusQuiet => "set-focus_quiet",
             Setting::FocusWaiting => "set-focus_waiting",
+            Setting::WatchesGemini => "set-watches_gemini",
             Setting::PlaysHidden => "set-plays_hidden",
             Setting::OpensWith => "set-opens_with",
             Setting::WearsHead => "set-wears_head",
@@ -647,7 +651,8 @@ impl Setting {
             | Setting::PlaysHidden
             | Setting::ControlsComputer
             | Setting::FocusQuiet
-            | Setting::FocusWaiting => names(SWITCH),
+            | Setting::FocusWaiting
+            | Setting::WatchesGemini => names(SWITCH),
             Setting::OpensWith => names(OPENS),
             Setting::WearsHead => names(HEAD),
             Setting::WearsFace => names(FACE),
@@ -672,6 +677,8 @@ pub struct Settings {
     pub shows_rain: bool,
     /// Whether it asks Claude Code about its sessions and limits.
     pub watches_claude: bool,
+    /// Whether it asks Antigravity about the limits for Gemini.
+    pub watches_gemini: bool,
     /// What it comes out for by itself while it watches: an agent that waits for the user,
     pub tells_waiting: bool,
     /// a limit that runs low or starts anew,
@@ -736,6 +743,7 @@ impl Default for Settings {
             gpu_limit: 87,
             shows_rain: true,
             watches_claude: false,
+            watches_gemini: false,
             tells_waiting: true,
             tells_limits: true,
             tells_done: Done::Short,
@@ -901,6 +909,7 @@ impl Settings {
             Setting::ControlsComputer => Text::new(SWITCH[find(SWITCH, self.controls_computer)].2),
             Setting::FocusQuiet => Text::new(SWITCH[find(SWITCH, self.focus_quiet)].2),
             Setting::FocusWaiting => Text::new(SWITCH[find(SWITCH, self.focus_waiting)].2),
+            Setting::WatchesGemini => Text::new(SWITCH[find(SWITCH, self.watches_gemini)].2),
             Setting::Breaks => {
                 let words = Text::new(BREAKS[find(BREAKS, self.breaks)].2);
                 self.breaks.into_iter().fold(words, |w, n| w.number("n", n))
@@ -1028,6 +1037,7 @@ impl Settings {
             Setting::ControlsComputer => put(&mut self.controls_computer, read(SWITCH, value)),
             Setting::FocusQuiet => put(&mut self.focus_quiet, read(SWITCH, value)),
             Setting::FocusWaiting => put(&mut self.focus_waiting, read(SWITCH, value)),
+            Setting::WatchesGemini => put(&mut self.watches_gemini, read(SWITCH, value)),
         }
     }
 
@@ -1090,6 +1100,7 @@ impl Settings {
             Setting::ControlsComputer => self.controls_computer.to_string(),
             Setting::FocusQuiet => self.focus_quiet.to_string(),
             Setting::FocusWaiting => self.focus_waiting.to_string(),
+            Setting::WatchesGemini => self.watches_gemini.to_string(),
             Setting::Breaks => format!("\"{}\"", BREAKS[find(BREAKS, self.breaks)].1),
         }
     }
@@ -1350,7 +1361,7 @@ mod tests {
         let usual = Settings::default();
         let chats = usual.chats || usual.remembers || usual.opens_apps || usual.searches_web;
         let asks = usual.shows_music || usual.break_every().is_some();
-        let asks = asks || usual.controls_computer;
+        let asks = asks || usual.controls_computer || usual.watches_gemini;
         assert!(!chats && !asks, "off until the user wants it");
     }
 

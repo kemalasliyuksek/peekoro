@@ -202,16 +202,20 @@ say-not_saved = I couldn't save that.
 
 say-waits = { $name } waits for your answer.
 say-done = { $name } is done. Come and see!
-# $limit is "session", "week" or something else, which $name then
+# $limit is "session", "week", the same of Gemini or something else, which $name then
 # says in up to 14 characters
 say-limit-low = { $limit ->
     [session] Careful, the 5-hour limit is { $percent }% used.
     [week] Careful, the weekly limit is { $percent }% used.
+    [gemini_session] Careful, the 5-hour Gemini limit is { $percent }% used.
+    [gemini_week] Careful, the weekly Gemini limit is { $percent }% used.
    *[other] Careful, the { $name } limit is { $percent }% used.
 }
 say-limit-anew = { $limit ->
     [session] Dig in, the 5-hour limit starts anew!
     [week] Dig in, the weekly limit starts anew!
+    [gemini_session] Dig in, the 5-hour Gemini limit starts anew!
+    [gemini_week] Dig in, the weekly Gemini limit starts anew!
    *[other] Dig in, the { $name } limit starts anew!
 }
 
@@ -356,6 +360,9 @@ note-and_idle = and { $idle } resting
 note-and_busy = and { $busy } more busy
 note-and_both = and { $busy } more busy, { $idle } resting
 note-no_claude = I can't find Claude Code.
+# These stand beside the word Gemini
+note-no_antigravity = I can't find Antigravity.
+note-antigravity_silent = Antigravity won't tell me.
 note-asking = Asking around...
 # "data by Frankfurter" follows
 note-rates = In { $home } on { $date },
@@ -411,6 +418,7 @@ set-cpu_limit = CPU is hot at
 set-gpu_limit = GPU is hot at
 set-shows_rain = Tell me before it rains
 set-watches_claude = Watch Claude Code
+set-watches_gemini = Watch the Gemini limits
 set-tells_waiting = An agent waits
 set-tells_limits = A limit changes
 set-tells_done = A job is done
@@ -650,7 +658,8 @@ page-piece_ram = Memory (RAM)
 page-piece_disk = Disk, with what is free
 page-piece_network = Network
 page-piece_sessions = Sessions
-page-piece_limits = Limits
+page-piece_limits = Claude's limits
+page-piece_gemini = Gemini limits
 page-piece_graph = Graph of the last 7 days
 page-piece_change = Change from the day before
 page-piece_hours = The next hours
@@ -715,6 +724,7 @@ page-more_shows_heat = I look out from the edge when a limit is passed
 page-more_limits = Some laptops hold themselves at 93 to 94°C under any load. A higher limit is never reached there.
 page-more_shows_rain = When rain or snow is likely within two hours
 page-more_tells_waiting = It needs your answer to go on
+page-more_watches_gemini = I ask Antigravity, which keeps one empty chat for it
 page-more_tells_limits = It runs low or starts anew
 page-more_tells_done = If it took at least this long
 page-more_rates_in = Without one I never ask for rates

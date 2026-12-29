@@ -1649,6 +1649,39 @@ Item {
                                 }
                             }
                         }
+                        Piece {
+                            name: "gemini"
+
+                            Row {
+                                visible: panel.pet.geminiShown
+                                height: 17
+                                spacing: 8
+
+                                Label {
+                                    height: 17
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: "Gemini"
+                                    font.weight: Font.DemiBold
+                                }
+                                Label {
+                                    height: 17
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: panel.pet.geminiNote
+                                    color: panel.soft
+                                }
+                            }
+                            Repeater {
+                                model: panel.pet.geminiNames.length
+                                Reading {
+                                    required property int index
+
+                                    name: panel.pet.geminiNames[index] ?? ""
+                                    value: Number(panel.pet.geminiValues[index] ?? -1)
+                                    alarming: value >= 90
+                                    note: panel.moment(panel.pet.geminiResets[index] ?? "")
+                                }
+                            }
+                        }
                     }
                     Nothing {
                         visible: tasks.height === 0

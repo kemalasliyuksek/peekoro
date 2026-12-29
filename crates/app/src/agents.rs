@@ -1,9 +1,11 @@
 //! Watches the AI agents in the background.
 
+use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use peekoro_agents::antigravity::Antigravity;
 use peekoro_agents::{Error, claude};
 use peekoro_core::agents::{Limit, Session, State};
 
@@ -14,12 +16,22 @@ const SESSIONS_EVERY: Duration = Duration::from_secs(30);
 const LIMITS_EVERY: Duration = Duration::from_secs(5 * 60);
 /// When someone wants to see them.
 const LIMITS_FRESH: Duration = Duration::from_secs(60);
+/// Its conversations are many files, and nothing about them is urgent.
+const TRACE_EVERY: Duration = Duration::from_secs(30);
 
 pub enum Report {
     Sessions(Vec<Session>),
     Limits(Vec<Limit>),
     /// Neither can be found out.
     Missing,
+    /// The limits for Gemini, or why there are none.
+    Gemini(Result<Vec<Limit>, Silence>),
+}
+
+/// Why Antigravity tells nothing.
+pub enum Silence {
+    Missing,
+    Failed,
 }
 
 enum Wish {
@@ -47,8 +59,19 @@ impl Last {
     }
 }
 
+fn next_reset(limits: &[Limit]) -> Option<SystemTime> {
+    let next = limits.iter().filter_map(|limit| limit.resets).min()?;
+    Some(UNIX_EPOCH + Duration::from_secs(next))
+}
+
+/// Looks at one of them whenever it is time.
+trait Watcher {
+    /// `looking` is whether someone wants to see the limits.
+    fn glance(&mut self, looking: bool, report: &impl Fn(Report));
+}
+
 #[derive(Default)]
-struct Watch {
+struct Claude {
     trace: Option<(usize, SystemTime)>,
     asked_sessions: Last,
     /// The last reply is sometimes written down just after the work has ended.
@@ -61,8 +84,7 @@ struct Watch {
     reset: Option<SystemTime>,
 }
 
-impl Watch {
-    /// `looking` is whether someone wants to see the limits.
+impl Watcher for Claude {
     fn glance(&mut self, looking: bool, report: &impl Fn(Report)) {
         let trace = claude::trace();
         let changed = trace != self.trace || self.asked_sessions.0.is_none();
@@ -92,8 +114,7 @@ impl Watch {
             self.owes_limits = false;
             match claude::limits() {
                 Ok(limits) => {
-                    let resets = limits.iter().filter_map(|limit| limit.resets).min();
-                    self.reset = resets.map(|reset| UNIX_EPOCH + Duration::from_secs(reset));
+                    self.reset = next_reset(&limits);
                     report(Report::Limits(limits));
                 }
                 Err(error) => {
@@ -103,7 +124,9 @@ impl Watch {
             }
         }
     }
+}
 
+impl Claude {
     fn complain(&self, what: &str, error: Error, report: &impl Fn(Report)) {
         eprintln!("peekoro: no {what} of Claude Code: {error}");
         if matches!(error, Error::Missing) {
@@ -112,11 +135,79 @@ impl Watch {
     }
 }
 
+struct Gemini {
+    antigravity: Antigravity,
+    traced: Last,
+    trace: Option<SystemTime>,
+    asked: Last,
+    /// Somebody has worked with it since, or it could not be reached.
+    owed: bool,
+    reset: Option<SystemTime>,
+}
+
+impl Gemini {
+    fn new(folder: PathBuf) -> Self {
+        Self {
+            antigravity: Antigravity::new(folder),
+            traced: Last::default(),
+            trace: None,
+            asked: Last::default(),
+            owed: true,
+            reset: None,
+        }
+    }
+}
+
+impl Watcher for Gemini {
+    fn glance(&mut self, looking: bool, report: &impl Fn(Report)) {
+        if self.traced.is_over(TRACE_EVERY) {
+            self.traced.now();
+            let trace = self.antigravity.trace();
+            self.owed |= trace != self.trace;
+            self.trace = trace;
+        }
+        let reset = self.reset.is_some_and(|reset| SystemTime::now() >= reset);
+        let soon = looking || reset;
+        let pause = if soon { LIMITS_FRESH } else { LIMITS_EVERY };
+        if !(soon || self.owed) || !self.asked.is_over(pause) {
+            return;
+        }
+        self.asked.now();
+        let limits = self.antigravity.limits();
+        self.owed = matches!(limits, Err(Error::Failed(_)));
+        self.reset = limits.as_ref().ok().and_then(|limits| next_reset(limits));
+        report(Report::Gemini(limits.map_err(|error| {
+            eprintln!("peekoro: no limits of Antigravity: {error}");
+            match error {
+                Error::Missing => Silence::Missing,
+                _ => Silence::Failed,
+            }
+        })));
+    }
+}
+
 impl Agents {
-    pub fn start(watching: bool, report: impl Fn(Report) + Send + 'static) -> Self {
+    pub fn claude(watching: bool, report: impl Fn(Report) + Send + 'static) -> Self {
+        Self::start(watching, Claude::default, report)
+    }
+
+    /// `folder` is for what belongs to Peeko's questions.
+    pub fn gemini(
+        folder: PathBuf,
+        watching: bool,
+        report: impl Fn(Report) + Send + 'static,
+    ) -> Self {
+        Self::start(watching, move || Gemini::new(folder.clone()), report)
+    }
+
+    fn start<W: Watcher>(
+        watching: bool,
+        fresh: impl Fn() -> W + Send + 'static,
+        report: impl Fn(Report) + Send + 'static,
+    ) -> Self {
         let (wishes, inbox) = mpsc::channel();
         thread::spawn(move || {
-            let mut watch = watching.then(Watch::default);
+            let mut watch = watching.then(&fresh);
             let mut looking = false;
             loop {
                 if let Some(watch) = &mut watch {
@@ -129,7 +220,7 @@ impl Agents {
                     inbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
                 };
                 match wish {
-                    Ok(Wish::Watch(on)) => watch = on.then(Watch::default),
+                    Ok(Wish::Watch(on)) => watch = on.then(&fresh),
                     Ok(Wish::Look) => looking = true,
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => break,

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use std::{env, fs};
 
-use peekoro_core::agents::{Limit, SESSION, Session, State, WEEK};
+use peekoro_core::agents::{Limit, SESSION, Service, Session, State, WEEK};
 use serde::Deserialize;
 
 use crate::{Error, command, time};
@@ -15,30 +15,10 @@ use crate::{Error, command, time};
 const PATIENCE: Duration = Duration::from_secs(30);
 /// More than enough for the last reply and what is noted down after it.
 const END: u64 = 256 * 1024;
-const PROGRAM: &str = if cfg!(windows) {
-    "claude.exe"
-} else {
-    "claude"
-};
-
-fn home() -> Option<PathBuf> {
-    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    env::var_os(name).map(PathBuf::from)
-}
-
-fn program() -> Result<PathBuf, Error> {
-    let path = env::var_os("PATH").unwrap_or_default();
-    // Programs that start with the desktop often do not know the user's own folder
-    let own = home().map(|home| home.join(".local/bin"));
-    env::split_paths(&path)
-        .chain(own)
-        .map(|folder| folder.join(PROGRAM))
-        .find(|file| file.is_file())
-        .ok_or(Error::Missing)
-}
 
 fn ask(args: &[&str]) -> Result<String, Error> {
-    command::output(&program()?, args, PATIENCE).map_err(Error::Failed)
+    let program = command::find("claude").ok_or(Error::Missing)?;
+    command::output(&program, args, PATIENCE).map_err(Error::Failed)
 }
 
 /// Changes whenever a session begins, ends or does something else. Cheap enough to look at all
@@ -49,7 +29,7 @@ pub fn trace() -> Option<(usize, SystemTime)> {
 
 fn folder() -> Option<PathBuf> {
     let own = env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
-    own.or_else(|| Some(home()?.join(".claude")))
+    own.or_else(|| Some(command::home()?.join(".claude")))
 }
 
 fn trace_in(folder: &Path) -> Option<(usize, SystemTime)> {
@@ -241,6 +221,7 @@ fn limit(raw: RawLimit) -> Limit {
         (None, other) => other.into(),
     };
     Limit {
+        service: Service::Claude,
         name,
         percent: raw.percent.round().clamp(0.0, 100.0) as u8,
         resets: raw.resets_at.as_deref().and_then(time::seconds),

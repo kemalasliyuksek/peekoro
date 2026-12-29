@@ -4,7 +4,7 @@
 use std::mem;
 
 use crate::acts::Act;
-use crate::agents::{Limit, SESSION, Session, State, WEEK};
+use crate::agents::{Limit, SESSION, Service, Session, State, WEEK};
 use crate::disk::Disk;
 use crate::rates::{Date, Jump};
 use crate::settings::Settings;
@@ -57,6 +57,8 @@ pub struct Story {
     topic: Topic,
     /// The session or the limit it is about.
     about: String,
+    /// Whose limit it is, if it is about one.
+    service: Option<Service>,
     act: Act,
     line: Text,
     born: u64,
@@ -124,14 +126,17 @@ pub(crate) fn short(name: &str, most: usize) -> String {
 }
 
 /// `id` says it about a limit.
-fn about(id: &'static str, limit: &str) -> Text {
-    let kind = match limit {
-        SESSION | WEEK => limit,
+fn about(id: &'static str, limit: &Limit) -> Text {
+    let kind = match (limit.service, limit.name.as_str()) {
+        (Service::Claude, SESSION) => "session",
+        (Service::Claude, WEEK) => "week",
+        (Service::Gemini, SESSION) => "gemini_session",
+        (Service::Gemini, WEEK) => "gemini_week",
         _ => "other",
     };
     Text::new(id)
         .name("limit", kind)
-        .name("name", short(limit, LIMIT_NAME))
+        .name("name", short(&limit.name, LIMIT_NAME))
 }
 
 impl Reporter {
@@ -176,7 +181,8 @@ impl Reporter {
 
     pub fn measure(&mut self, limits: &[Limit], now: u64) {
         for limit in limits {
-            let known = self.limits.iter().position(|l| l.name == limit.name);
+            let same = |l: &Limit| l.service == limit.service && l.name == limit.name;
+            let known = self.limits.iter().position(same);
             let Some(known) = known else {
                 // Where it stands at the start is no news
                 self.limits.push(limit.clone());
@@ -188,13 +194,13 @@ impl Reporter {
                 continue;
             }
             self.stories
-                .retain(|story| story.topic != Topic::Limit || story.about != limit.name);
+                .retain(|story| story.service != Some(limit.service) || story.about != limit.name);
             if is > was {
-                let line = about("say-limit-low", &limit.name).number("percent", limit.percent);
-                self.add(Topic::Limit, &limit.name, Act::Hungry, line, now);
+                let line = about("say-limit-low", limit).number("percent", limit.percent);
+                self.warn(limit, Act::Hungry, line, now);
             } else if is == 0 && was == STAGES.len() {
-                let line = about("say-limit-anew", &limit.name);
-                self.add(Topic::Limit, &limit.name, Act::Fed, line, now);
+                let line = about("say-limit-anew", limit);
+                self.warn(limit, Act::Fed, line, now);
             }
         }
     }
@@ -266,11 +272,24 @@ impl Reporter {
         }
     }
 
+    /// Everything about Claude Code.
     pub fn forget_agents(&mut self) {
         self.jobs.clear();
-        self.limits.clear();
         self.stories
-            .retain(|story| matches!(story.topic, Topic::Disk | Topic::Rate));
+            .retain(|story| !matches!(story.topic, Topic::Waits | Topic::Done));
+        self.forget_limits(Service::Claude);
+    }
+
+    pub fn forget_limits(&mut self, service: Service) {
+        self.limits.retain(|limit| limit.service != service);
+        self.stories.retain(|story| story.service != Some(service));
+    }
+
+    fn warn(&mut self, limit: &Limit, act: Act, line: Text, now: u64) {
+        self.add(Topic::Limit, &limit.name, act, line, now);
+        if let Some(story) = self.stories.last_mut() {
+            story.service = Some(limit.service);
+        }
     }
 
     fn has_turn(&self, story: &Story) -> bool {
@@ -383,6 +402,7 @@ impl Reporter {
             id: self.count,
             topic,
             about: about.into(),
+            service: None,
             act,
             line,
             born: now,
@@ -414,6 +434,7 @@ mod tests {
 
     fn limit(percent: u8) -> Limit {
         Limit {
+            service: Service::Claude,
             name: SESSION.into(),
             percent,
             resets: None,
@@ -612,6 +633,38 @@ mod tests {
         assert_eq!(seen(2), (Some(Act::Fed), anew));
         assert_eq!(seen(85).0, Some(Act::Hungry));
         assert_eq!(seen(1), nothing, "was not used up");
+    }
+
+    #[test]
+    fn limits_of_the_same_name_are_kept_apart() {
+        let gemini = |percent| Limit {
+            service: Service::Gemini,
+            ..limit(percent)
+        };
+        let lines = |reporter: &Reporter| -> Vec<_> {
+            let words = Words::new(Language::English);
+            let lines = reporter.stories.iter().map(|story| words.say(&story.line));
+            lines.collect()
+        };
+        let mut reporter = Reporter::default();
+        reporter.measure(&[limit(10)], NOW);
+        reporter.measure(&[gemini(85)], NOW);
+        assert_eq!(lines(&reporter), [""; 0], "the first look is no news");
+        reporter.measure(&[limit(81)], NOW);
+        reporter.measure(&[gemini(96)], NOW);
+        let (claude, google) = (
+            "Careful, the 5-hour limit is 81% used.",
+            "Careful, the 5-hour Gemini limit is 96% used.",
+        );
+        assert_eq!(lines(&reporter), [claude, google]);
+
+        reporter.forget_agents();
+        assert_eq!(lines(&reporter), [google]);
+        reporter.measure(&[gemini(2)], NOW);
+        let anew = "Dig in, the 5-hour Gemini limit starts anew!";
+        assert_eq!(lines(&reporter), [anew]);
+        reporter.forget_limits(Service::Gemini);
+        assert_eq!(lines(&reporter), [""; 0]);
     }
 
     #[test]

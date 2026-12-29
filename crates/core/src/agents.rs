@@ -31,8 +31,17 @@ impl Session {
     }
 }
 
+/// Whose plan a limit belongs to. Several have a limit of a week, for example.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Service {
+    Claude,
+    /// Google's models, as Antigravity counts them.
+    Gemini,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Limit {
+    pub service: Service,
     /// `SESSION`, `WEEK` or what the service calls it.
     pub name: String,
     /// How much of it is used.
@@ -55,7 +64,7 @@ impl Limit {
     }
 }
 
-/// Rows of the bubble's page, besides the one that counts the rest.
+/// Rows about Claude on the bubble's page, besides the one that counts the rest.
 const ROWS: usize = 5;
 const MOST_LIMITS: usize = 3;
 
@@ -64,9 +73,9 @@ pub fn shown_limits(limits: &[Limit]) -> &[Limit] {
 }
 
 /// What Peeko shows about them now and then.
-pub fn acts(sessions: &[Session], limits: &[Limit]) -> Vec<Act> {
+pub fn acts<'a>(sessions: &[Session], limits: impl IntoIterator<Item = &'a Limit>) -> Vec<Act> {
     let any = |state| sessions.iter().any(|session| session.state == state);
-    let low = limits.iter().any(|limit| limit.percent >= LOW);
+    let low = limits.into_iter().any(|limit| limit.percent >= LOW);
     let cases = [
         (any(State::Waiting), Act::Ask),
         (low, Act::Hungry),
@@ -122,6 +131,7 @@ mod tests {
 
     fn limits(count: usize) -> Vec<Limit> {
         let limit = Limit {
+            service: Service::Claude,
             name: WEEK.into(),
             percent: 50,
             resets: None,

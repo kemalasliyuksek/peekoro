@@ -43,6 +43,12 @@ fn memory() -> Option<PathBuf> {
     Some(base.filter(|path| path.is_absolute())?.join("peekoro"))
 }
 
+/// For the conversation in which Antigravity is asked. Nothing else may be in there: it could read
+/// what lies around it.
+pub fn antigravity() -> Option<PathBuf> {
+    Some(memory()?.join("antigravity"))
+}
+
 const RATE_DAY: &str = "rate-day";
 
 /// The last day whose exchange rates were news.

@@ -12,7 +12,7 @@ use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QRectF, QString, QStringList, QVariant};
 use peekoro_chat::Key;
 use peekoro_core::acts::{Act, Outside};
-use peekoro_core::agents::{Limit, Session, acts, overview, shown_limits};
+use peekoro_core::agents::{Limit, Service, Session, acts, overview, shown_limits};
 use peekoro_core::alarms::{self, Alarms};
 use peekoro_core::apps::{App, Card, Desk, Kind, Plan, Press, Row, more, opening};
 use peekoro_core::breaks::Breaks;
@@ -41,7 +41,7 @@ use peekoro_core::weather::{BLOCKS, Herald, Place, Sky, Weather, blocks};
 use peekoro_core::words::{Language, Text, Words, two_letters};
 use peekoro_weather::Found;
 
-use crate::agents::{self, Agents};
+use crate::agents::{self, Agents, Silence};
 use crate::attendance::{self, Attendance};
 use crate::conversation::{self, Conversation};
 use crate::exchange::Exchange;
@@ -264,6 +264,8 @@ pub mod ffi {
         #[qproperty(QString, search_note, READ, NOTIFY)]
         /// Whether there is a page about AI agents.
         #[qproperty(bool, agents_shown, READ, NOTIFY)]
+        /// Whether Claude Code is among them.
+        #[qproperty(bool, claude_shown, READ, NOTIFY)]
         /// The busy ones: the folder of each, and whether it is waiting for the user.
         #[qproperty(QStringList, agent_folders, READ, NOTIFY)]
         #[qproperty(QStringList, agent_states, READ, NOTIFY)]
@@ -274,6 +276,13 @@ pub mod ffi {
         #[qproperty(QStringList, limit_values, READ, NOTIFY)]
         /// Seconds since 1970, or empty.
         #[qproperty(QStringList, limit_resets, READ, NOTIFY)]
+        #[qproperty(bool, gemini_shown, READ, NOTIFY)]
+        /// Why there are no limits for Gemini.
+        #[qproperty(QString, gemini_note, READ, NOTIFY)]
+        /// The same about Gemini.
+        #[qproperty(QStringList, gemini_names, READ, NOTIFY)]
+        #[qproperty(QStringList, gemini_values, READ, NOTIFY)]
+        #[qproperty(QStringList, gemini_resets, READ, NOTIFY)]
         /// Whether there is a page about exchange rates.
         #[qproperty(bool, rates_shown, READ, NOTIFY)]
         #[qproperty(QStringList, rate_names, READ, NOTIFY)]
@@ -658,12 +667,18 @@ pub struct PetViewRust {
     places: QStringList,
     search_note: QString,
     agents_shown: bool,
+    claude_shown: bool,
     agent_folders: QStringList,
     agent_states: QStringList,
     agents_note: QString,
     limit_names: QStringList,
     limit_values: QStringList,
     limit_resets: QStringList,
+    gemini_shown: bool,
+    gemini_note: QString,
+    gemini_names: QStringList,
+    gemini_values: QStringList,
+    gemini_resets: QStringList,
     rates_shown: bool,
     rate_names: QStringList,
     rate_prices: QStringList,
@@ -743,6 +758,10 @@ pub struct PetViewRust {
     sessions: Option<Vec<Session>>,
     limits: Vec<Limit>,
     claude_missing: bool,
+    gemini: Option<Agents>,
+    gemini_limits: Vec<Limit>,
+    /// Why there are none, as far as that is known.
+    gemini_silence: Option<Silence>,
     listening: Option<Listening>,
     steward: Option<Steward>,
     hush: Hush,
@@ -1387,13 +1406,19 @@ impl Default for PetViewRust {
             place_name: name_of(place.as_ref()),
             places: QStringList::default(),
             search_note: QString::default(),
-            agents_shown: settings.watches_claude,
+            agents_shown: settings.watches_claude || settings.watches_gemini,
+            claude_shown: settings.watches_claude,
             agent_folders: QStringList::default(),
             agent_states: QStringList::default(),
             agents_note: QString::default(),
             limit_names: QStringList::default(),
             limit_values: QStringList::default(),
             limit_resets: QStringList::default(),
+            gemini_shown: settings.watches_gemini,
+            gemini_note: QString::default(),
+            gemini_names: QStringList::default(),
+            gemini_values: QStringList::default(),
+            gemini_resets: QStringList::default(),
             rates_shown: false,
             rate_names: QStringList::default(),
             rate_prices: QStringList::default(),
@@ -1473,6 +1498,9 @@ impl Default for PetViewRust {
             sessions: None,
             limits: Vec::new(),
             claude_missing: false,
+            gemini: None,
+            gemini_limits: Vec::new(),
+            gemini_silence: None,
             exchange: None,
             rates: Rates::default(),
             rates_missing: false,
@@ -1770,20 +1798,31 @@ impl ffi::PetView {
     }
 
     fn meet(mut self: Pin<&mut Self>, report: agents::Report) {
-        if !self.settings.watches_claude {
+        let wanted = match report {
+            agents::Report::Gemini(_) => self.settings.watches_gemini,
+            _ => self.settings.watches_claude,
+        };
+        if !wanted {
             // Came too late
             return;
         }
         let mut rust = self.as_mut().rust_mut();
-        rust.claude_missing = false;
         match report {
+            agents::Report::Gemini(Ok(limits)) => {
+                rust.reporter.measure(&limits, now());
+                rust.gemini_limits = limits;
+                rust.gemini_silence = None;
+            }
+            agents::Report::Gemini(Err(silence)) => rust.gemini_silence = Some(silence),
             agents::Report::Sessions(sessions) => {
                 rust.reporter.meet(&sessions, now());
                 rust.sessions = Some(sessions);
+                rust.claude_missing = false;
             }
             agents::Report::Limits(limits) => {
                 rust.reporter.measure(&limits, now());
                 rust.limits = limits;
+                rust.claude_missing = false;
             }
             agents::Report::Missing => rust.claude_missing = true,
         }
@@ -1826,6 +1865,9 @@ impl ffi::PetView {
     fn look_at_agents(&self) {
         if let Some(agents) = &self.agents {
             agents.look();
+        }
+        if let Some(gemini) = &self.gemini {
+            gemini.look();
         }
     }
 
@@ -2300,6 +2342,8 @@ impl ffi::PetView {
         }
         let watching = settings.watches_claude;
         let turned = self.settings.watches_claude != watching;
+        let gemini = settings.watches_gemini;
+        let gemini_turned = self.settings.watches_gemini != gemini;
         let rates = settings.rates_in.is_some();
         if let Some(exchange) = &self.exchange
             && self.settings.rates_in.is_some() != rates
@@ -2331,6 +2375,14 @@ impl ffi::PetView {
             rust.claude_missing = false;
             if let Some(agents) = &rust.agents {
                 agents.watch(watching);
+            }
+        }
+        if gemini_turned {
+            rust.gemini_limits.clear();
+            rust.gemini_silence = None;
+            rust.reporter.forget_limits(Service::Gemini);
+            if let Some(agents) = &rust.gemini {
+                agents.watch(gemini);
             }
         }
         self.as_mut().write_down();
@@ -2513,10 +2565,20 @@ impl ffi::PetView {
         }
         if self.agents.is_none() {
             let thread = self.qt_thread();
-            let agents = Agents::start(self.settings.watches_claude, move |report| {
+            let agents = Agents::claude(self.settings.watches_claude, move |report| {
                 let _ = thread.queue(move |view| view.meet(report));
             });
             self.as_mut().rust_mut().agents = Some(agents);
+        }
+        if self.gemini.is_none()
+            && let Some(folder) = storage::antigravity()
+        {
+            let thread = self.qt_thread();
+            let watching = self.settings.watches_gemini;
+            let gemini = Agents::gemini(folder, watching, move |report| {
+                let _ = thread.queue(move |view| view.meet(report));
+            });
+            self.as_mut().rust_mut().gemini = Some(gemini);
         }
         if self.exchange.is_none() {
             let thread = self.qt_thread();
@@ -2620,7 +2682,7 @@ impl ffi::PetView {
         rust.pet
             .look_outside(Outside::new(ffi::hour_now(), today, south));
         let sessions = rust.sessions.as_deref().unwrap_or_default();
-        let mut topics = acts(sessions, &rust.limits);
+        let mut topics = acts(sessions, rust.limits.iter().chain(&rust.gemini_limits));
         if let Some(home) = settings.rates_in {
             topics.extend(rates::acts(&rust.rates.rows(home, &settings.rates)));
         }
@@ -2882,8 +2944,10 @@ impl ffi::PetView {
         update!(pieces, pieces_changed, list(settings.layout.names()));
         update!(tabs, tabs_changed, tabs(&settings));
         update!(opens_with, opens_with_changed, opens_with(&settings));
-        let shown = settings.watches_claude;
-        update!(agents_shown, agents_shown_changed, shown);
+        let (claude, gemini) = (settings.watches_claude, settings.watches_gemini);
+        update!(agents_shown, agents_shown_changed, claude || gemini);
+        update!(claude_shown, claude_shown_changed, claude);
+        update!(gemini_shown, gemini_shown_changed, gemini);
         let sessions = self.sessions.as_deref().unwrap_or_default();
         // Without them there is room for more sessions
         let limits = match settings.layout.shows(Piece::Limits) {
@@ -2897,7 +2961,9 @@ impl ffi::PetView {
             false => "working",
         });
         let states = list(states.map(str::to_owned));
-        let note = if self.claude_missing {
+        let note = if !claude {
+            None
+        } else if self.claude_missing {
             Some(Text::new("note-no_claude"))
         } else if self.sessions.is_none() {
             Some(Text::new("note-asking"))
@@ -2905,17 +2971,34 @@ impl ffi::PetView {
             rest
         };
         let note = self.said(note.as_ref());
-        let limits = shown_limits(&self.limits);
-        let names = list(limits.iter().map(|limit| self.language.say(&limit.label())));
-        let values = list(limits.iter().map(|limit| limit.percent.to_string()));
-        let resets = limits.iter().map(|limit| limit.resets);
-        let resets = list(resets.map(|reset| reset.map_or_else(String::new, |r| r.to_string())));
+        let columns = |limits: &[Limit]| {
+            let resets = limits.iter().map(|limit| limit.resets);
+            let resets = resets.map(|reset| reset.map_or_else(String::new, |r| r.to_string()));
+            (
+                list(limits.iter().map(|limit| self.language.say(&limit.label()))),
+                list(limits.iter().map(|limit| limit.percent.to_string())),
+                list(resets),
+            )
+        };
+        let (names, values, resets) = columns(shown_limits(&self.limits));
+        let (gemini_names, gemini_values, gemini_resets) = columns(&self.gemini_limits);
+        let silence = match &self.gemini_silence {
+            _ if !self.gemini_limits.is_empty() => None,
+            None => Some(Text::new("note-asking")),
+            Some(Silence::Missing) => Some(Text::new("note-no_antigravity")),
+            Some(Silence::Failed) => Some(Text::new("note-antigravity_silent")),
+        };
+        let gemini_note = self.said(silence.as_ref());
         update!(agent_states, agent_states_changed, states);
         update!(agent_folders, agent_folders_changed, folders);
         update!(agents_note, agents_note_changed, note);
         update!(limit_values, limit_values_changed, values);
         update!(limit_resets, limit_resets_changed, resets);
         update!(limit_names, limit_names_changed, names);
+        update!(gemini_note, gemini_note_changed, gemini_note);
+        update!(gemini_values, gemini_values_changed, gemini_values);
+        update!(gemini_resets, gemini_resets_changed, gemini_resets);
+        update!(gemini_names, gemini_names_changed, gemini_names);
 
         update!(
             rates_shown,

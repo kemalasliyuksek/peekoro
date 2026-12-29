@@ -100,7 +100,7 @@ Item {
             OptionLine {
                 key: "focus_waiting"
                 kind: "toggle"
-                live: App.pet.agentsShown
+                live: App.pet.claudeShown
                 about: App.words.more_focus_waiting
             }
             OptionLine {
@@ -205,7 +205,8 @@ Item {
             title: App.words.agents
             names: ({
                     sessions: App.words.piece_sessions,
-                    limits: App.words.piece_limits
+                    limits: App.words.piece_limits,
+                    gemini: App.words.piece_gemini
                 })
         }
         Order {
@@ -363,6 +364,11 @@ Item {
             OptionLine {
                 key: "watches_claude"
                 kind: "toggle"
+            }
+            OptionLine {
+                key: "watches_gemini"
+                kind: "toggle"
+                about: App.words.more_watches_gemini
                 last: true
             }
         }
@@ -372,7 +378,7 @@ Item {
             OptionLine {
                 key: "tells_waiting"
                 kind: "toggle"
-                live: App.pet.agentsShown
+                live: App.pet.claudeShown
                 about: App.words.more_tells_waiting
             }
             OptionLine {
@@ -384,7 +390,7 @@ Item {
             OptionLine {
                 key: "tells_done"
                 kind: "pick"
-                live: App.pet.agentsShown
+                live: App.pet.claudeShown
                 about: App.words.more_tells_done
                 last: true
             }
