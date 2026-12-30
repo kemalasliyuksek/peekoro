@@ -1,0 +1,16 @@
+This AppImage contains libraries that are not part of Peekoro. Only the path where they look for
+each other was changed. They lie as files of their own in usr/lib, usr/plugins and usr/qml, where
+you may replace them: "--appimage-extract" unpacks everything.
+
+Qt @QT@
+  LGPL-3.0-only, https://download.qt.io/official_releases/qt/
+LayerShellQt @LAYER@
+  LGPL-3.0-or-later, https://download.kde.org/stable/plasma/
+GThread, a part of GLib
+  LGPL-2.1-or-later, https://download.gnome.org/sources/glib/
+ICU
+  Unicode-3.0, https://github.com/unicode-org/icu
+XCB utilities
+  MIT, https://xcb.freedesktop.org/
+
+The licenses are next to this file.

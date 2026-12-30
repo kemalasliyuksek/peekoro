@@ -90,6 +90,18 @@ tools/rpm.sh          # build/rpm/peekoro-<version>-1.fc45.x86_64.rpm and the so
 
 It builds the last commit in a clean Fedora container with Fedora's own Rust, so it needs Docker, and never contains uncommitted changes. `packaging/fedora/peekoro.spec.in` is the recipe. The crates are in a second source archive, because the build has no network.
 
+## AppImage
+
+```bash
+tools/appimage.sh     # build/appimage/Peekoro-<version>-x86_64.AppImage
+```
+
+One file for other distributions, with a Qt and LayerShellQt of its own. It is built on Ubuntu 24.04 and needs glibc 2.39 or newer, so no older system can start it. Raising the base in `packaging/appimage/Dockerfile` shuts out more of them. Like the Fedora package, it contains the last commit and needs Docker.
+
+- What every desktop has is not in it, such as Wayland, fontconfig and Kerberos. `pack.sh` lists the few libraries of the system that are.
+- `AppRun` hides the variables of the AppImage from the programs that Peeko starts, and hands on where the file is. Without that, starting with the computer would point to a folder that is gone.
+- A new QML import or Qt plugin has to be added to `pack.sh`. Test the AppImage itself with `APP=` and `tools/hidden/run.sh`.
+
 ## Version
 
 It is in the root `Cargo.toml`, and the window shows it. Raise it, together with `Cargo.lock`, in the commit that changes something users notice: the last number for a fix, the middle one for something new. A version that is released also needs a `<release>` in `packaging/linux/dev.peekoro.app.metainfo.xml`, or `tools/rpm.sh` stops.
