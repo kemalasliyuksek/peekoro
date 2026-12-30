@@ -106,6 +106,10 @@ These steps make Peeko come out and talk. Everything else depends on the layout 
 - No text for the user in the code. The words are in `crates/core/words/`, one Fluent file per language; Rust passes a `Text` around and only `view.rs` turns it into words, QML takes them from `App.words`. The test that looks for them counts the quotes in the code, so write a quote as a character `'\u{22}'` and never `'"'`.
 - The window and the tray are ordinary Qt, so the app needs a `QApplication`: without one, Qt's tray icon ends the program on desktops that have no tray.
 
+## Licenses
+
+The code is under the GPL 3.0 only (`LICENSE`), the drawings are not (`ARTWORK.md`). Everything in `design/` belongs to the drawings, also the scripts, because Peeko can be made again from them. A new folder with drawings has to be named in `ARTWORK.md`. A new dependency has to fit the GPL 3.0 and be allowed in something that is sold. A package has to bring what `python3 tools/notices.py` writes. What `README.md` says about privacy has to stay true: a new service belongs into its table.
+
 ## Version
 
 It is in the root `Cargo.toml` and the window shows it below its menu. Raise it in the commit that changes something the user can notice, and `Cargo.lock` with it: the last number for a fix, the middle one for something new. Not for docs, tests or CI.

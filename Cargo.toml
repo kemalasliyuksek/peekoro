@@ -6,4 +6,6 @@ members = ["crates/agents", "crates/app", "crates/apps", "crates/chat", "crates/
 version = "0.47.0"
 edition = "2024"
 rust-version = "1.100"
+license = "GPL-3.0-only"
+repository = "https://github.com/kemalasliyuksek/peekoro"
 publish = false
