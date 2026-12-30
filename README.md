@@ -83,8 +83,10 @@ Bug reports, code, drawings and translations are welcome, and you do not have to
 
 ## License
 
-- **Code:** [GPL 3.0](LICENSE), with a [permission](ARTWORK.md#together-with-the-gpl) to combine it with the drawings
-- **Drawings:** [CC BY-NC-SA 4.0](ARTWORK.md). Draw Peeko, dress it up, remix it and share it, just don't sell it. Because of that last condition, the drawings are not open source in the strict sense. The code is.
+- **Code:** [GPL 3.0](LICENSE)
+- **Drawings:** [CC BY-SA 4.0](ARTWORK.md)
+
+You are welcome to fork Peekoro. Please give your fork a name of its own, so that nobody takes it for this one.
 
 Weather data by [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), places from [GeoNames](https://www.geonames.org/). Peekoro is not affiliated with Anthropic, Google or KDE.
 

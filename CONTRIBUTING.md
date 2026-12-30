@@ -48,7 +48,7 @@ You may use them, as this project does. You are responsible for what you submit:
 
 You keep the copyright to your work and publish it under the license of the part you change:
 
-- code and texts under the [GPL 3.0](LICENSE), with the permission in [ARTWORK.md](ARTWORK.md#together-with-the-gpl) to combine them with the artwork
-- drawings and everything in `design/` under [CC BY-NC-SA 4.0 with additional permissions](ARTWORK.md). You also allow Kemal Aslıyüksek, who maintains Peekoro, to include them in official builds that cost money, for example in an app store. That could help pay for the project one day. The source stays free.
+- code and texts under the [GPL 3.0](LICENSE)
+- drawings and everything in `design/` under [CC BY-SA 4.0](ARTWORK.md)
 
 Only submit what you made yourself or may publish under these terms, and name your sources.
