@@ -3,7 +3,7 @@ name: Build
 on:
   push:
     branches: [main]
-    paths-ignore: ["design/**", "site/**", "spikes/**", "**.md"]
+    paths-ignore: ["design/**", "site/**", "tools/**", "**.md"]
   pull_request:
   workflow_dispatch:
 
@@ -33,7 +33,7 @@ jobs:
       - run: cargo build --locked --release
       - run: .github/smoke.sh target/release/peekoro
 
-  # These runners cost more of the monthly minutes, so not on every push
+  # Slower, so only for pull requests and by hand
   desktop:
     if: github.event_name != 'push'
     strategy:

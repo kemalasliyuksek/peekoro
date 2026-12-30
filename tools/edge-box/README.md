@@ -1,6 +1,6 @@
-# Edge box experiment
+# Edge box
 
-A plain box stands in for the pet, to test how it can live on a KDE Wayland screen edge. Not product code.
+A plain box stands in for Peeko, to test how a window can live on a KDE Wayland screen edge. Run it again when a new KWin behaves differently. `tools/hidden/run.sh` uses its `probe` and `run.sh` for the real app.
 
 `box` is the pet. `probe` plays the user with a fake pointer and the window underneath.
 `run.sh <build dir> <mode> [scale]` runs both in a hidden KWin session and prints what each one received.

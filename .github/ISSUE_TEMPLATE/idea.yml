@@ -1,0 +1,17 @@
+name: Idea
+description: A feature, a drawing or something for Peeko to do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: Say what it would be good for. Sketches and GIFs are welcome.
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to work on it?
+      options:
+        - label: Yes, with some guidance if needed

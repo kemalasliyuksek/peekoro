@@ -21,13 +21,13 @@ When there is nothing to say, it stays behind the edge and minds its own busines
 <img src="design/panel.png" width="333" align="right" alt="Peeko holds up a shell. The panel below shows processor, graphics cards, memory, disk, battery, network and fans">
 
 - **Computer:** processor, graphics card, memory, disk, battery, network and fans. When the processor gets too hot, Peeko turns red and tells you what keeps it so busy.
-- **AI agents:** a robot fish swims around while Claude Code works, and knocks when it needs your answer. The panel shows what is left of your limits, for Gemini in Antigravity too.
+- **AI agents:** a robot fish swims around while Claude Code works, and knocks when it needs your answer. The panel shows what is left of your limits, also those for Gemini in Antigravity.
 - **Weather:** a warning up to two hours before rain, snow or a storm, the next hours and the week.
 - **Exchange rates:** up to five currencies, gold or coins. They are daily reference rates, never live ones.
 - **Time:** countdowns, stopwatches, alarms, breaks, and a time to focus in which Peeko reads a book and keeps back the news that can wait.
 - **Music:** what is playing, with buttons and the volume of that app.
 - **Chat:** Claude answers as Peeko. If you allow it, Peeko also sets alarms, opens apps, looks things up on the web, or locks the screen.
-- **And the rest of an axolotl's life:** it paints, flies a kite, waters a plant and collects shells. Shells buy hats. Money does not buy shells.
+- **Everything else:** it paints, flies a kite, waters a plant, and collects shells to buy hats with.
 
 It speaks English and Turkish.
 
@@ -37,18 +37,18 @@ It speaks English and Turkish.
 
 ## Privacy
 
-There is no account, no tracking and no server of ours. Whatever asks the internet or another program is off until you turn it on, and sends as little as possible:
+Peekoro has no account, no tracking and no server of its own. Whatever asks the internet or another program is off until you turn it on, and sends as little as possible:
 
 | What | Who is asked | What is sent |
 | --- | --- | --- |
 | Weather | [Open-Meteo](https://open-meteo.com/) | The city you type, and where it is |
 | Exchange rates | [Frankfurter](https://frankfurter.dev/) | The same question for everybody, not what you picked |
-| Chat and web search | [Claude API](https://platform.claude.com/) | The chat, what Peeko sees at that moment and, if you turned them on, its notes about you |
-| Limits of your agents | Claude Code and Antigravity on your computer | Nothing by Peekoro. They ask their own service |
+| Chat and web search | [Claude API](https://platform.claude.com/) | The chat and what Peeko sees at that moment: time, operating system, readings of the computer, the forecast without the name of your city, your exchange rates, your timers with their names, and how Peeko looks. Its notes about you only if you turned them on. A web search gets only the question |
+| Your AI agents | Claude Code and Antigravity on your computer | Nothing by Peekoro. They ask their own service for the limits. To notice that Claude Code has asked you something, Peeko reads the end of its conversation files, and keeps and sends none of it |
 
 The chat needs your own API key and costs money on that account. The key stays in the password store of your system, and Peeko stops at the monthly budget you set (2 dollars unless you change it). Claude is never told which apps you have or what you listen to.
 
-## Build it
+## Build from source
 
 You need Rust through [rustup](https://rustup.rs/), a C++ compiler, Qt 6 and LayerShellQt. On Fedora:
 
@@ -70,15 +70,21 @@ The build starts many C++ compilers at once. With little memory, choose a lower 
 
 After the start, touch the right edge of the screen with the pointer. The settings are behind the gear on the panel.
 
-## Take part
+## Contributing
 
-Bug reports, ideas and languages are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). [AGENTS.md](AGENTS.md) explains how the code is laid out and the rules it follows, [design/README.md](design/README.md) how Peeko is drawn.
+Bug reports, code, drawings and translations are welcome, and you do not have to be a programmer to give Peeko a new hat. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+| Document | About |
+| --- | --- |
+| [docs/architecture.md](docs/architecture.md) | Where things are |
+| [docs/development.md](docs/development.md) | Building, testing and adding things |
+| [docs/principles.md](docs/principles.md) | What Peeko promises, and why |
+| [design/README.md](design/README.md) | How Peeko looks, moves and talks |
 
 ## License
 
-The code is free software under the [GNU GPL, version 3](LICENSE).
-
-**Peeko is not.** The drawings and the character belong to Kemal Aslıyüksek, all rights reserved. You may pass them on as a part of Peekoro, but not use them in something else: see [ARTWORK.md](ARTWORK.md).
+- **Code:** [GPL 3.0](LICENSE), with a [permission](ARTWORK.md#together-with-the-gpl) to combine it with the drawings
+- **Drawings:** [CC BY-NC-SA 4.0](ARTWORK.md). Draw Peeko, dress it up, remix it and share it, just don't sell it. Because of that last condition, the drawings are not open source in the strict sense. The code is.
 
 Weather data by [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), places from [GeoNames](https://www.geonames.org/). Peekoro is not affiliated with Anthropic, Google or KDE.
 

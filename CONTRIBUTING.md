@@ -1,53 +1,54 @@
-# Taking part in Peekoro
+# Contributing to Peekoro
 
-Thank you for looking after Peeko!
+Thank you for helping Peeko along. Bug reports, code, drawings, translations and better documentation are all welcome. Everybody here follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Something is wrong
+## Reporting a bug
 
-Open an issue and say what you did, what happened and what you expected. These help: the version (below the menu in the window), your distribution and desktop, the scale of your screen, and what Peekoro prints when you start it in a terminal. Quit the running copy first, because only one runs per user.
+Look through the open issues first, then open a new one with the bug template. The output of Peekoro in a terminal often helps. Read it before you paste it and leave out anything private.
 
-Read what you paste before you send it, and leave out your API key and anything private.
+Report security problems as described in [SECURITY.md](SECURITY.md), not in an issue.
 
-Something that puts users at risk does not belong in a public issue. Write to <kemal@kemalasliyuksek.com>.
+## Proposing a change
 
-## You have an idea
+Small fixes can go straight into a pull request. For anything larger, open an issue first, so that you do not work on something that cannot be merged. [docs/principles.md](docs/principles.md) explains what Peeko does and does not do, and why.
 
-Open an issue before you write code for anything larger than a fix, so that nobody works for nothing. Some things are left out on purpose. Peeko never:
+## Pull requests
 
-- does what loses work or cannot be undone
-- asks the internet or another program before the user has turned that on
-- hints at buying or selling a currency
-- takes money for shells
-
-## You want to change the code
-
-1. Read [AGENTS.md](AGENTS.md). It is written for AI agents and people alike: the layout, the commands, and the rules with their reasons. Most of Peekoro's code is written with AI agents. You may use them too, but you answer for what you send: read it, run it and be able to explain it.
-2. Make one change per pull request, with a title like `fix: keep the panel open while dragging` ([Conventional Commits](https://www.conventionalcommits.org/)). Code, comments and commits are in English.
-3. Run the checks:
+1. Fork the repository and create a branch.
+2. Make your change. [docs/architecture.md](docs/architecture.md) shows where things are, [docs/development.md](docs/development.md) how to build, test and add things.
+3. Add a test when you change logic.
+4. Run the checks:
 
    ```bash
    export CARGO_BUILD_JOBS=8
    cargo fmt --all --check
    cargo clippy --locked --workspace --all-targets -- -D warnings
-   cargo test --locked -p peekoro -p peekoro-core -p peekoro-agents -p peekoro-apps -p peekoro-chat -p peekoro-music -p peekoro-rates -p peekoro-system -p peekoro-weather -p peekoro-web
+   cargo test --locked --workspace
    ```
 
-4. If it can be seen, look at it in the running app and add a screenshot.
+5. Open the pull request with a title in the style of [Conventional Commits](https://www.conventionalcommits.org/), such as `fix: keep the panel open while dragging`. Add a screenshot or a GIF if the change can be seen.
 
-## You speak another language
+Keep to one topic per pull request. Code, comments and commits are in English.
 
-"Adding a language" in [AGENTS.md](AGENTS.md) has the steps. Write it anew in Peeko's voice instead of translating word by word.
+## Drawings
 
-## You want to draw
+New hats, acts, themes and animations are very welcome. [design/README.md](design/README.md) explains how Peeko is drawn and how a drawing gets into the app. Post a GIF or a sketch in an issue early: it is easier to change a sketch than a finished animation, and not every good drawing fits Peeko.
 
-Read [design/README.md](design/README.md) and show a GIF in an issue first. How Peeko looks is decided by Kemal, so a good drawing may still be turned down.
+You do not need to write Python for that. A pixel drawing in an issue is a good start.
 
-## The rights to what you send
+## Translations
 
-You keep the copyright to your work. By opening a pull request you confirm that you may give it away, and you agree that:
+[docs/development.md](docs/development.md#a-language) has the steps. Peeko's jokes rarely survive a literal translation, so write what Peeko would say in your language.
 
-- your code and texts are published under the [GNU GPL, version 3](LICENSE)
-- your drawings are published under the terms in [ARTWORK.md](ARTWORK.md)
-- Kemal Aslıyüksek may also publish your contribution, changed or not, under other terms, including paid ones. This right is worldwide, free of charge and cannot be taken back.
+## AI tools
 
-The last point keeps it possible to sell a ready-made version one day, for example for Windows. What has been published under the GPL stays under the GPL.
+You may use them, as this project does. You are responsible for what you submit: understand it, test it, and answer questions about it yourself. Pull requests and issues that nobody has read before sending are closed.
+
+## License of your contribution
+
+You keep the copyright to your work and publish it under the license of the part you change:
+
+- code and texts under the [GPL 3.0](LICENSE), with the permission in [ARTWORK.md](ARTWORK.md#together-with-the-gpl) to combine them with the artwork
+- drawings and everything in `design/` under [CC BY-NC-SA 4.0 with additional permissions](ARTWORK.md). You also allow Kemal Aslıyüksek, who maintains Peekoro, to include them in official builds that cost money, for example in an app store. That could help pay for the project one day. The source stays free.
+
+Only submit what you made yourself or may publish under these terms, and name your sources.

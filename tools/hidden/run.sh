@@ -16,7 +16,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
 mkdir -p "$1"; out=$(realpath "$1"); name=$2; steps=$3
 probe=$root/build/edge-box
-[[ -x $probe/probe ]] || { cmake -S "$root/spikes/edge-box" -B "$probe" -G Ninja && cmake --build "$probe"; } >&2
+[[ -x $probe/probe ]] || { cmake -S "$root/tools/edge-box" -B "$probe" -G Ninja && cmake --build "$probe"; } >&2
 export PEEKO=${APP:-$root/target/release/peekoro} SETTINGS=${SETTINGS:-} SETUP=${SETUP:-}
 start=$out/$name.start.sh
 trap 'rm -f "$start"' EXIT
@@ -35,6 +35,6 @@ rm -f "$out/$name"-*.png "$out/$name.log"
 # Screenshots that overlap have made Spectacle fill 25 GB, and the kernel then ended other programs
 APP=$start STEPS=$steps RAW=1 LIMIT=${LIMIT:-85} QT_FORCE_STDERR_LOGGING=1 \
   systemd-run --user --scope --quiet --collect -p MemoryMax=4G -p MemorySwapMax=0 \
-  "$root/spikes/edge-box/run.sh" "$probe" app "${SCALE:-1}" > "$out/$name.log" 2>&1 || true
+  "$root/tools/edge-box/run.sh" "$probe" app "${SCALE:-1}" > "$out/$name.log" 2>&1 || true
 grep -aE '\.qml|panicked|peekoro:' "$out/$name.log" || true
 ls "$out/$name"-*.png

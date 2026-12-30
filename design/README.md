@@ -1,6 +1,6 @@
 # Peeko character design
 
-Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art prototypes.
+Peeko is an axolotl, the pet of Peekoro. It is drawn in Python, pixel by pixel, and this folder is the source of every drawing in the app. [ARTWORK.md](../ARTWORK.md) has the license.
 
 - `poses.py`: 16 poses, 8 colour morphs, and the side-view desk scene kept for later use
 - `edge_peek.py`: the opening move, when the mouse reaches the screen edge
@@ -14,7 +14,7 @@ Peeko is an axolotl, the default pet of Peekoro. This folder holds the pixel-art
 - `held.py`: hanging in the user's hand
 - `corners.py`: little things at the edge while it hides
 - `focus.py`: reading there while the user focuses
-- `stage.py`: what acts with things in them share: telling them frame by frame, holding, throwing, turning, waving
+- `stage.py`: helpers for acts with props: a timeline of frames, holding, throwing, turning, waving
 - `pastimes.py`: bubbles, a paper plane, a butterfly, a sneeze, a ball, a console game, a book, a somersault and a telescope
 - `hobbies.py`: painting, a magic hat, a kite, a skipping rope, a ukulele, cocoa, a Peeko of snow, tag with the robot fish and the plant
 - `shell.py`: the shell the sea brings, which is also the picture the window counts with
@@ -82,7 +82,7 @@ Peeko can wear one thing on the head, one on the face and one around the neck. `
 - Nothing covers the eyes or the mouth, and nothing red goes around the neck: there it looks like blood.
 - It has to stand out in every theme and on light and dark ground.
 
-To add one: draw it in `wear.py` and add it to `ITEMS`, run `wardrobe.py`, which stops when a layer does not fit, then `wardrobe.py show`, and look at every picture in which it turns. After Kemal's OK run `wardrobe.py export`, and add it to `Wear` and its choices in `crates/core/src/settings.rs`, to the list in `Sections.qml` in the same order, and its name to every language. The layers are made from the sheets, so export them anew after changing any drawing of Peeko.
+To add one: draw it in `wear.py` and add it to `ITEMS`, run `wardrobe.py`, which stops when a layer does not fit, then `wardrobe.py show`, and look at every picture in which it turns. Then run `wardrobe.py export`, and add it to `Wear` and its choices in `crates/core/src/settings.rs`, to the list in `Sections.qml` in the same order, and its name to every language. The layers are made from the sheets, so export them anew after changing any drawing of Peeko.
 
 ## Transitions
 
@@ -106,7 +106,7 @@ A small robot fish stands for an AI agent, and a food bowl for its limit. The fi
 
 Peeko comes out once for every piece of news: an agent that waits, a limit that runs low or starts anew, a job that is done after 30 seconds or more (a setting). An agent also waits when its last reply ends with a question mark. The fish shows at the edge what it is about (`peek_ask`, `peek_hungry`, `peek_fed`, `peek_done`), and Peeko looks at it. There too it pushes the bowl with its head, in from the right and out from the left. When Peeko comes out after that, it acts the news out first and says it. Trouble with the computer still comes before that, the weather after it.
 
-Each kind of agent gets its own robot sea animal. The mascots of other companies, such as Clawd, are not ours to use, and neither are look-alikes.
+Each kind of agent gets its own robot sea animal. Mascots of other companies, such as Clawd, belong to them, so please draw no look-alikes either.
 
 ## Exchange rates
 
@@ -210,4 +210,4 @@ While the user focuses it reads there instead (`focus.py`, the `Read…` sheets 
 
 - Sleeping and error look alike from a distance.
 - Paws stand out less on dark morphs.
-- Tilted sprites have slightly jagged edges and need hand cleanup for the final version.
+- Tilted sprites have slightly jagged edges.
