@@ -1,0 +1,85 @@
+# tools/rpm.sh fills in the version and the date
+
+# The release build has no debug information, so there is nothing to split off
+%global debug_package %{nil}
+# Rust links the program, and cannot read what GCC leaves for its own link-time optimization
+%global _lto_cflags %{nil}
+
+Name:           peekoro
+Version:        @VERSION@
+Release:        1%{?dist}
+Summary:        A desktop pet at the edge of the screen
+
+# Code: GPL-3.0-only. Drawings: CC-BY-SA-4.0. The rest are the crates in the program
+License:        GPL-3.0-only AND CC-BY-SA-4.0 AND Apache-2.0 AND BSD-3-Clause AND CDLA-Permissive-2.0 AND ISC AND MIT AND Unicode-3.0 AND Zlib AND (MIT OR Apache-2.0) AND (Unlicense OR MIT)
+URL:            https://github.com/kemalasliyuksek/peekoro
+Source0:        %{name}-%{version}.tar.gz
+Source1:        %{name}-%{version}-vendor.tar.xz
+
+ExclusiveArch:  x86_64
+
+BuildRequires:  appstream
+BuildRequires:  cargo >= 1.100
+BuildRequires:  desktop-file-utils
+BuildRequires:  gcc-c++
+# CXX-Qt picks it up by itself. Fedora's Rust would use ld.bfd, which loses a Qt library
+BuildRequires:  mold
+BuildRequires:  python3
+BuildRequires:  qt6-qtbase-devel
+BuildRequires:  qt6-qtdeclarative-devel
+BuildRequires:  rust >= 1.100
+
+Requires:       hicolor-icon-theme
+# Loaded by QML, so RPM does not find them by itself
+Requires:       layer-shell-qt%{?_isa}
+Requires:       qt6-qtdeclarative%{?_isa}
+# Sound, the volume of the player, icons of other apps, and bringing windows to the front
+Recommends:     pipewire-utils
+Recommends:     pulseaudio-utils
+Recommends:     qt6-qtsvg%{?_isa}
+Recommends:     (kde-cli-tools if plasma-workspace)
+
+%description
+Peeko is an axolotl that lives behind the edge of your screen. It keeps an eye
+on your computer, your AI agents, the weather and your time, and comes out when
+there is something to say. Made for KDE Plasma on Wayland.
+
+%prep
+%autosetup -a 1
+mkdir -p .cargo
+cat > .cargo/config.toml <<EOF
+[source.crates-io]
+replace-with = "vendored-sources"
+[source.vendored-sources]
+directory = "vendor"
+EOF
+
+%build
+export CARGO_HOME=$PWD/.cargo-home CARGO_BUILD_JOBS=%{_smp_build_ncpus}
+export RUSTFLAGS="%{build_rustflags} -Cdebuginfo=0 -Cstrip=symbols"
+cargo build --release --locked --offline -p peekoro
+python3 tools/notices.py THIRD_PARTY_LICENSES.txt
+
+%install
+install -Dm755 target/release/peekoro %{buildroot}%{_bindir}/peekoro
+install -Dm644 packaging/linux/dev.peekoro.app.desktop -t %{buildroot}%{_datadir}/applications
+install -Dm644 packaging/linux/dev.peekoro.app.metainfo.xml -t %{buildroot}%{_metainfodir}
+mkdir -p %{buildroot}%{_datadir}/icons
+cp -r packaging/linux/icons/hicolor %{buildroot}%{_datadir}/icons/
+cp -p design/LICENSE LICENSE-CC-BY-SA-4.0
+
+%check
+desktop-file-validate %{buildroot}%{_datadir}/applications/dev.peekoro.app.desktop
+appstreamcli validate --no-net %{buildroot}%{_metainfodir}/dev.peekoro.app.metainfo.xml
+
+%files
+%license LICENSE LICENSE-CC-BY-SA-4.0 ARTWORK.md THIRD_PARTY_LICENSES.txt
+%doc README.md
+%{_bindir}/peekoro
+%{_datadir}/applications/dev.peekoro.app.desktop
+%{_datadir}/icons/hicolor/*/apps/dev.peekoro.app.png
+%{_metainfodir}/dev.peekoro.app.metainfo.xml
+
+%changelog
+* @DATE@ Kemal Aslıyüksek <kemal@kemalasliyuksek.com> - @VERSION@-1
+- See https://github.com/kemalasliyuksek/peekoro/releases

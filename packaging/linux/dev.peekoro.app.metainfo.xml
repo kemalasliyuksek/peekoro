@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.peekoro.app</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only AND CC-BY-SA-4.0</project_license>
+  <name>Peekoro</name>
+  <summary>A desktop pet at the edge of the screen</summary>
+  <summary xml:lang="tr">Ekranın kenarında yaşayan bir masaüstü dostu</summary>
+  <developer id="io.github.kemalasliyuksek">
+    <name>Kemal Aslıyüksek</name>
+  </developer>
+  <description>
+    <p>Peeko is an axolotl that lives behind the edge of your screen. It keeps an eye on your computer, your AI agents, the weather and your time, and comes out when there is something to say.</p>
+    <p xml:lang="tr">Peeko, ekranının kenarında yaşayan bir aksolotl. Bilgisayarına, AI agent'larına, havaya ve zamanına göz kulak olur, söyleyecek bir şeyi olunca ortaya çıkar.</p>
+    <ul>
+      <li>Shows processor, graphics card, memory, disk, battery, network and fans, and what keeps them busy</li>
+      <li xml:lang="tr">İşlemciyi, ekran kartını, belleği, diski, pili, ağı ve fanları, bir de onları neyin yorduğunu gösterir</li>
+      <li>Tells you when Claude Code waits for an answer or a limit runs low</li>
+      <li xml:lang="tr">Claude Code cevap beklediğinde ya da limit azaldığında haber verir</li>
+      <li>Warns before rain, and shows daily exchange rates</li>
+      <li xml:lang="tr">Yağmurdan önce uyarır, günlük kurları gösterir</li>
+      <li>Keeps countdowns, alarms and the time to focus</li>
+      <li xml:lang="tr">Geri sayımları, alarmları ve odak süresini tutar</li>
+      <li>Chats with your own Claude API key</li>
+      <li xml:lang="tr">Kendi Claude API anahtarınla sohbet eder</li>
+    </ul>
+    <p>Whatever asks the internet or another program is off until you turn it on.</p>
+    <p xml:lang="tr">İnternete ya da başka bir programa soran her şey, sen açana kadar kapalıdır.</p>
+  </description>
+  <launchable type="desktop-id">dev.peekoro.app.desktop</launchable>
+  <url type="homepage">https://github.com/kemalasliyuksek/peekoro</url>
+  <url type="bugtracker">https://github.com/kemalasliyuksek/peekoro/issues</url>
+  <url type="vcs-browser">https://github.com/kemalasliyuksek/peekoro</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Peeko on its panel</caption>
+      <caption xml:lang="tr">Peeko panelinin üstünde</caption>
+      <image>https://raw.githubusercontent.com/kemalasliyuksek/peekoro/main/design/panel.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.47.0" date="2026-12-30"/>
+  </releases>
+</component>

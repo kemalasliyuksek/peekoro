@@ -82,9 +82,17 @@ It does not see code behind `cfg(windows)`, and not whether the app starts there
 - **Turning drawings:** look at every single frame. Four bent blades looked like a swastika in some of them.
 - **Dependencies** have to fit the GPL 3.0 and allow commercial use.
 
+## Fedora package
+
+```bash
+tools/rpm.sh          # build/rpm/peekoro-<version>-1.fc45.x86_64.rpm and the source package
+```
+
+It builds the last commit in a clean Fedora container with Fedora's own Rust, so it needs Docker, and never contains uncommitted changes. `packaging/fedora/peekoro.spec.in` is the recipe. The crates are in a second source archive, because the build has no network.
+
 ## Version
 
-It is in the root `Cargo.toml`, and the window shows it. Raise it, together with `Cargo.lock`, in the commit that changes something users notice: the last number for a fix, the middle one for something new.
+It is in the root `Cargo.toml`, and the window shows it. Raise it, together with `Cargo.lock`, in the commit that changes something users notice: the last number for a fix, the middle one for something new. A version that is released also needs a `<release>` in `packaging/linux/dev.peekoro.app.metainfo.xml`, or `tools/rpm.sh` stops.
 
 ## Adding things
 
