@@ -772,6 +772,15 @@ page-tray_minutes = min
 page-tray_focus_end = End the focus
 page-tray_quit = Quit Peekoro
 
+## Shown instead of Peeko where the desktop cannot keep a window at the edge of the screen
+
+no-edge =
+    Peeko can't live on this desktop yet.
+
+    It sits at the edge of the screen, and that takes a desktop that lets it, such as KDE Plasma 6 on Wayland. Plasma 5, GNOME and X11 sessions don't.
+
+    If you have Plasma 6, choose "Plasma (Wayland)" when you log in.
+
 ## Tips, for when there is nothing else to say. At most 48 characters.
 
 tip-weather = Tell me your city and I'll warn you about rain.

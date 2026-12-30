@@ -14,7 +14,7 @@ When there is nothing to say, it stays behind the edge and minds its own busines
 </div>
 
 > [!NOTE]
-> Peekoro is young and has no release yet. It is made for **Linux with KDE Plasma on Wayland**. It builds on Windows and macOS too, but nobody has tried it there by hand, and part of it only works on Linux.
+> Peekoro is young and has no release yet. It is made for **Linux with KDE Plasma 6 on Wayland**. It builds on Windows and macOS too, but nobody has tried it there by hand, and part of it only works on Linux.
 
 ## What Peeko does
 
@@ -47,6 +47,14 @@ Peekoro has no account, no tracking and no server of its own. Whatever asks the 
 | Your AI agents | Claude Code and Antigravity on your computer | Nothing by Peekoro. They ask their own service for the limits. To notice that Claude Code has asked you something, Peeko reads the end of its conversation files, and keeps and sends none of it |
 
 The chat needs your own API key and costs money on that account. The key stays in the password store of your system, and Peeko stops at the monthly budget you set (2 dollars unless you change it). Claude is never told which apps you have or what you listen to.
+
+## Where Peeko can live
+
+| Desktop | |
+| --- | --- |
+| KDE Plasma 6 on Wayland | Made for it |
+| Sway, Hyprland and others with `wlr-layer-shell` | Should work, but nobody has tried it. Locking the screen, brightness and screenshots are for KDE |
+| GNOME, Plasma 5, any desktop on X11 | Not yet: they do not let Peeko sit at the edge of the screen. It tells you so when you start it |
 
 ## Build from source
 

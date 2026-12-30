@@ -63,7 +63,10 @@ mod system {
                 _ => Ok(()),
             };
         }
-        let program = env::current_exe()?;
+        // An AppImage is unpacked somewhere else at every start. Its AppRun says where it is
+        let image = env::var_os("PEEKORO_APPIMAGE").map(PathBuf::from);
+        let image = image.filter(|image| image.is_absolute());
+        let program = image.map_or_else(env::current_exe, Ok)?;
         let program = program.to_str().ok_or(io::ErrorKind::InvalidData)?;
         if let Some(folder) = file.parent() {
             fs::create_dir_all(folder)?;

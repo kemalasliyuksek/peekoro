@@ -84,6 +84,8 @@ Linux with KDE Plasma on Wayland is the main platform.
 | Linux and Windows | NVIDIA cards |
 | KDE | Lock, brightness, screenshots and Do Not Disturb, bringing a window to the front |
 
+Peeko needs a compositor with `wlr-layer-shell` (version 4) to stay at the edge. Plasma 6 has it, while Plasma 5, GNOME and X11 do not. `main.rs` asks for it at the start and shows a message instead of Peeko where it is missing, or only ends if Peekoro was started together with the computer.
+
 Other systems get a stand-in with the same functions. "Code for other systems" in [development.md](development.md) shows how to check it.
 
 ## The website

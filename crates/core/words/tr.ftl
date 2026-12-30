@@ -724,6 +724,15 @@ page-tray_minutes = dk
 page-tray_focus_end = Odağı bitir
 page-tray_quit = Peekoro'yu kapat
 
+## Shown instead of Peeko where the desktop cannot keep a window at the edge of the screen
+
+no-edge =
+    Peeko bu masaüstünde henüz yaşayamıyor.
+
+    Ekranın kenarında duruyor, bunun için de buna izin veren bir masaüstü gerekiyor. Wayland üzerinde KDE Plasma 6 izin veriyor. Plasma 5, GNOME ve X11 oturumları vermiyor.
+
+    Bilgisayarında Plasma 6 varsa oturum açarken "Plasma (Wayland)" seçeneğini seç.
+
 ## Tips, for when there is nothing else to say. At most 48 characters.
 
 tip-weather = Şehrini söylersen yağmuru önceden haber veririm.

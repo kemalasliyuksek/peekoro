@@ -3,6 +3,8 @@
 #[cfg(target_os = "linux")]
 pub mod control;
 #[cfg(target_os = "linux")]
+pub mod desktop;
+#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(any(target_os = "linux", windows))]
 mod nvidia;
@@ -42,6 +44,14 @@ pub mod control {
         pub fn end(_: Option<Self>) -> Result<(), Refusal> {
             nothing()
         }
+    }
+}
+
+/// Any window can be put anywhere there.
+#[cfg(not(target_os = "linux"))]
+pub mod desktop {
+    pub fn has_edge() -> bool {
+        true
     }
 }
 

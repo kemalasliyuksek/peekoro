@@ -29,15 +29,19 @@ fn connect() -> Result<Connected, Box<dyn Error>> {
     Ok((connection, globals, queue))
 }
 
-/// Whether the compositor can tell at all.
-pub fn can_tell() -> bool {
+/// Whether there is a compositor that knows this protocol well enough.
+pub(crate) fn offers(name: &str, version: u32) -> bool {
     connect().is_ok_and(|(_, globals, _)| {
         globals.contents().with_list(|list| {
-            let name = ExtIdleNotifierV1::interface().name;
             let mut list = list.iter();
-            list.any(|global| global.interface == name && global.version >= VERSION)
+            list.any(|global| global.interface == name && global.version >= version)
         })
     })
+}
+
+/// Whether the compositor can tell at all.
+pub fn can_tell() -> bool {
+    offers(ExtIdleNotifierV1::interface().name, VERSION)
 }
 
 /// Listens until it is dropped.

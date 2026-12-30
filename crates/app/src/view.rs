@@ -108,6 +108,17 @@ pub mod ffi {
         fn set_icon();
 
         #[namespace = "peekoro"]
+        #[cxx_name = "hasScreen"]
+        fn has_screen() -> bool;
+
+        #[namespace = "peekoro"]
+        #[cxx_name = "isOnWayland"]
+        fn is_on_wayland() -> bool;
+
+        #[namespace = "peekoro"]
+        fn tell(title: &QString, text: &QString, close: &QString);
+
+        #[namespace = "peekoro"]
         #[cxx_name = "giveMemoryBack"]
         fn give_memory_back();
 
@@ -1198,7 +1209,7 @@ fn system_languages() -> Vec<String> {
     languages.iter().map(ToString::to_string).collect()
 }
 
-fn system_language() -> Language {
+pub fn system_language() -> Language {
     Language::preferred(system_languages())
 }
 

@@ -14,6 +14,7 @@
 #include <QtNetwork/QLocalSocket>
 #include <QtQuick/QQuickWindow>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QMessageBox>
 #include <QtWidgets/QSystemTrayIcon>
 
 #include <memory>
@@ -58,7 +59,7 @@ inline std::unique_ptr<QApplication> newApplication(const QString &id, const QSt
     // seven times as much of the CPU with the weather open
     if (!qEnvironmentVariableIsSet("QSG_SOFTWARE_RENDERER_FORCE_PARTIAL_UPDATES"))
         qputenv("QSG_SOFTWARE_RENDERER_FORCE_PARTIAL_UPDATES", "1");
-    // No widget is ever drawn, so the desktop's own style would only take memory
+    // No widget is drawn but the message below, so the desktop's own style would only take memory
     QApplication::setStyle(QStringLiteral("fusion"));
     static int count = 1;
     static char name[] = "peekoro";
@@ -69,6 +70,29 @@ inline std::unique_ptr<QApplication> newApplication(const QString &id, const QSt
 inline void run()
 {
     QApplication::exec();
+}
+
+// Whether windows end up on a real screen, and not nowhere as in tests.
+inline bool hasScreen()
+{
+    const QString platform = QGuiApplication::platformName();
+    return platform != QLatin1String("offscreen") && platform != QLatin1String("minimal");
+}
+
+// Returns when the user has read it.
+inline void tell(const QString &title, const QString &text, const QString &close)
+{
+    QMessageBox box(QMessageBox::NoIcon, title, text);
+    box.addButton(close, QMessageBox::RejectRole);
+    box.setIconPixmap(QGuiApplication::windowIcon().pixmap(64));
+    box.setTextFormat(Qt::PlainText);
+    box.exec();
+}
+
+// Whether Qt speaks Wayland. Under X11 it cannot keep a window at the edge, whatever the desktop.
+inline bool isOnWayland()
+{
+    return QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
 }
 
 inline void setIcon()
