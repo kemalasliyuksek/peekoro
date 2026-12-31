@@ -18,7 +18,8 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     container: fedora:45
-    timeout-minutes: 20
+    # Without a cache it takes over 20 minutes, and a run that is cut off saves none for the next one
+    timeout-minutes: 45
     steps:
       - run: dnf -y --setopt=install_weak_deps=False install git gcc-c++ rustup tar qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
