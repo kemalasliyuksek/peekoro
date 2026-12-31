@@ -535,9 +535,10 @@ pub mod ffi {
         #[qinvokable]
         fn begin_focus(self: Pin<&mut Self>, minutes: i32);
 
-        /// One step up or down, by the name it has in `Dial`. `far` while the button is held.
+        /// One step up or down, by the name it has in `Dial`. `held` while the button stays down.
+        /// Not called `far`: `windows.h` defines that word away.
         #[qinvokable]
-        fn turn_dial(self: Pin<&mut Self>, dial: &QString, up: bool, far: bool);
+        fn turn_dial(self: Pin<&mut Self>, dial: &QString, up: bool, held: bool);
 
         /// Takes what was typed for one of them.
         #[qinvokable]
@@ -1961,9 +1962,9 @@ impl ffi::PetView {
         }
     }
 
-    fn turn_dial(mut self: Pin<&mut Self>, dial: &QString, up: bool, far: bool) {
+    fn turn_dial(mut self: Pin<&mut Self>, dial: &QString, up: bool, held: bool) {
         if let Some(dial) = Dial::from_name(&dial.to_string()) {
-            self.as_mut().rust_mut().turned.turn(dial, up, far);
+            self.as_mut().rust_mut().turned.turn(dial, up, held);
             self.publish();
         }
     }
