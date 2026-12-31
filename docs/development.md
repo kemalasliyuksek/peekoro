@@ -62,7 +62,7 @@ After a change to anything that takes the keyboard, check that it is given back:
 
 ## Code for other systems
 
-CI builds pull requests on Linux, Windows and macOS. Stand-ins for Linux code (`nowhere` in `music`, for example) are not compiled on Linux. After changing something behind `cfg(target_os = "linux")` or a function with such a twin, check it in a copy in which no code is for Linux:
+CI builds every push to `main` and every pull request on Linux, Windows and macOS. Stand-ins for Linux code (`nowhere` in `music`, for example) are not compiled on Linux. After changing something behind `cfg(target_os = "linux")` or a function with such a twin, check it in a copy in which no code is for Linux:
 
 ```bash
 T=~/.cache/peekoro/nowhere; mkdir -p "$T" && cp -r crates Cargo.toml Cargo.lock rust-toolchain.toml packaging design "$T"

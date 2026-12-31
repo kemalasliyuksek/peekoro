@@ -34,9 +34,7 @@ jobs:
       - run: cargo build --locked --release
       - run: .github/smoke.sh target/release/peekoro
 
-  # Slower, so only for pull requests and by hand
   desktop:
-    if: github.event_name != 'push'
     strategy:
       fail-fast: false
       matrix:
