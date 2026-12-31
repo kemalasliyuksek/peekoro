@@ -9,12 +9,12 @@
 Peeko is an axolotl that keeps an eye on your computer, your AI agents, the weather and your time.<br>
 When there is nothing to say, it stays behind the edge and minds its own business.
 
-<img src="design/gifs/edge-peek.gif" width="300" alt="The pointer touches the edge of the screen and Peeko looks around it">
+<img src="design/demo.gif" width="720" alt="The pointer touches the edge of the screen and Peeko comes out. Its panel shows the computer, then the AI agents. Later Peeko comes back by itself with a robot fish: an agent waits for an answer">
 
 </div>
 
 > [!NOTE]
-> Peekoro is young and has no release yet. It is made for **Linux with KDE Plasma 6 on Wayland**. It builds on Windows and macOS too, but nobody has tried it there by hand, and part of it only works on Linux.
+> Peekoro is very new: its first commit is from December 23, 2026. Expect rough edges. It is made for **Linux with KDE Plasma 6 on Wayland**. It builds on Windows and macOS too, but nobody has tried it there by hand, and part of it only works on Linux.
 
 ## What Peeko does
 
@@ -29,7 +29,7 @@ When there is nothing to say, it stays behind the edge and minds its own busines
 - **Chat:** Claude answers as Peeko. If you allow it, Peeko also sets alarms, opens apps, looks things up on the web, or locks the screen.
 - **Everything else:** it paints, flies a kite, waters a plant, and collects shells to buy hats with.
 
-It speaks English and Turkish.
+It speaks English and Turkish. While it hides, it takes about 0.5 % of one processor core and 100 MB of memory, measured on one laptop.
 
 <div align="center">
 <img src="design/gifs/agents.gif" width="700" alt="Peeko with the robot fish: working, waiting for an answer, done, hungry and fed">
@@ -56,6 +56,27 @@ The chat needs your own API key and costs money on that account. The key stays i
 | Sway, Hyprland and others with `wlr-layer-shell` | Should work, but nobody has tried it. Locking the screen, brightness and screenshots are for KDE |
 | GNOME, Plasma 5, any desktop on X11 | Not yet: they do not let Peeko sit at the edge of the screen. It tells you so when you start it |
 
+## Install
+
+You need KDE Plasma 6 on Wayland and a 64-bit Intel or AMD processor. The files are on the [releases page](https://github.com/kemalasliyuksek/peekoro/releases/latest).
+
+**Fedora 45 and 44:** download the `.rpm` for your release and install it:
+
+```bash
+sudo dnf install ./peekoro-*.fc45.x86_64.rpm    # fc44 on Fedora 44
+```
+
+**Other distributions:** download the `.AppImage`, put it where it can stay, and start it:
+
+```bash
+chmod +x Peekoro-*.AppImage
+./Peekoro-*.AppImage
+```
+
+It needs glibc 2.39 or newer and does not update itself. It was tried in containers with the KWin of Arch, openSUSE Tumbleweed, Debian 13 and Ubuntu 26.10, but not yet on a real desktop there. Ubuntu 24.04 still has Plasma 5, so Peeko cannot live there.
+
+Then touch the right edge of the screen with the pointer, towards the top. The settings are behind the gear on the panel. To quit, use the icon in the system tray.
+
 ## Build from source
 
 You need Rust through [rustup](https://rustup.rs/), a C++ compiler, Qt 6 and LayerShellQt. On Fedora:
@@ -76,11 +97,11 @@ tools/install.sh
 
 The build starts many C++ compilers at once. With little memory, choose a lower number than 8. `tools/install.sh` installs Peekoro for the current user, with an entry in the menu. `tools/install.sh --remove` undoes it and keeps your settings.
 
-After the start, touch the right edge of the screen with the pointer. The settings are behind the gear on the panel.
-
 ## Contributing
 
 Bug reports, code, drawings and translations are welcome, and you do not have to be a programmer to give Peeko a new hat. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Most of the code was written with AI tools. What Peeko does, how it behaves and what goes in is decided by a person.
 
 | Document | About |
 | --- | --- |
